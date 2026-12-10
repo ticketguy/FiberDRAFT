@@ -325,7 +325,7 @@ export default function App() {
               ...(meta.rootReferenceId ? { rootReferenceId: meta.rootReferenceId } : {}),
               headRevisionId: saved.revisionId,
             },
-            Boolean(meta.rootRevision)
+            false
           );
           return saved.revisionId;
         } catch (err) {
@@ -743,6 +743,10 @@ export default function App() {
 
     try {
       const baseline = buildBaselineFromKmz(kmz, options);
+      await recordTrainingRevision(baseline, {
+        kind: 'deterministic_baseline',
+        instruction: options.brief || 'Deterministic baseline generated from uploaded HLD/KMZ input.',
+      });
       const response = await fetch('/api/design/generate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -948,7 +952,12 @@ export default function App() {
 
       commitPackageChange(
         completePkg,
-        `Generated ${buildSheetIndex(completePkg).length}-sheet ${completePkg.meta.stage} package from ${kmz.fileName}.`
+        `Generated ${buildSheetIndex(completePkg).length}-sheet ${completePkg.meta.stage} package from ${kmz.fileName}.`,
+        {
+          kind: 'model_inference',
+          instruction: options.brief || 'Generate a fibre engineering package from the supplied HLD/KMZ.',
+          modelContext: { provider: 'Google', modelId: customModelId || 'gemini-4-hydrogen' },
+        }
       );
       setActiveSheetNumber(5);
       setActiveTab('sheets');
@@ -1146,7 +1155,11 @@ export default function App() {
       next.aiSummary = patch.changeSummary || 'Updated engineering package.';
       next.updatedAt = new Date().toISOString();
 
-      commitPackageChange(next, next.aiSummary);
+      commitPackageChange(next, next.aiSummary, {
+        kind: 'gemini_edit',
+        instruction,
+        modelContext: { provider: 'Google', modelId: customModelId || 'gemini-4-hydrogen' },
+      });
     } catch (err) {
       setErrorMessage(
         err instanceof Error ? err.message : 'Unable to apply design instruction.'
