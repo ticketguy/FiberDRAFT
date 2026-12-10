@@ -1,5 +1,6 @@
 import React from 'react';
 import { EngineeringPackage } from '../../types/engineering';
+import { getPackageRoutePolylines } from '../../lib/utmGeometry';
 import { TitleBlockSvg } from './TitleBlockSvg';
 
 interface BaseSheetProps {
@@ -653,11 +654,17 @@ export const HldOverviewSheetSvg: React.FC<BaseSheetProps> = ({
   sheetNumber,
   totalSheets,
 }) => {
-  const { meta, polyline, sites, nodes } = pkg;
+  const { meta, sites, nodes } = pkg;
+  const routePolylines = getPackageRoutePolylines(pkg);
 
-  // Compute SVG projection for vector HLD overview when no custom Google Earth screenshot is attached
-  const lats = polyline.map((p) => p[0]);
-  const lons = polyline.map((p) => p[1]);
+  // Compute SVG projection across all independent routes, sites, and nodes
+  const allPts: Array<[number, number]> = [
+    ...routePolylines.flat(),
+    ...sites.map((s) => [s.lat, s.lon] as [number, number]),
+    ...nodes.map((n) => [n.lat, n.lon] as [number, number]),
+  ];
+  const lats = allPts.length > 0 ? allPts.map((p) => p[0]) : [5.55];
+  const lons = allPts.length > 0 ? allPts.map((p) => p[1]) : [6.95];
   const minLat = Math.min(...lats);
   const maxLat = Math.max(...lats);
   const minLon = Math.min(...lons);
@@ -737,20 +744,23 @@ export const HldOverviewSheetSvg: React.FC<BaseSheetProps> = ({
             );
           })}
 
-          {/* Yellow KMZ HLD Fiber Route */}
-          <polyline
-            points={polyline
-              .map(([lat, lon]) => {
-                const pt = project(lat, lon);
-                return `${pt.x},${pt.y}`;
-              })
-              .join(' ')}
-            fill="none"
-            stroke="#facc15"
-            strokeWidth={6}
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
+          {/* Yellow KMZ HLD Fiber Routes (rendered independently — never bridged across disconnected legs) */}
+          {routePolylines.map((pts, routeIdx) => (
+            <polyline
+              key={`hld-route-${routeIdx}`}
+              points={pts
+                .map(([lat, lon]) => {
+                  const pt = project(lat, lon);
+                  return `${pt.x},${pt.y}`;
+                })
+                .join(' ')}
+              fill="none"
+              stroke="#facc15"
+              strokeWidth={6}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          ))}
 
           {/* Manhole Squares along Route */}
           {nodes.map((node, idx) => {

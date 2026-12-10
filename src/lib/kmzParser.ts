@@ -1,20 +1,39 @@
 import JSZip from 'jszip';
 import {
+  AssetLifecycleStatus,
+  CoordinatePoint3D,
+  CoordinateValidationIssue,
   CrossingKind,
   DesignStage,
   EngineeringPackage,
   HandholeNode,
   ParsedKmzCrossing,
   ParsedKmzData,
+  RouteGeometry,
   RouteLandmark,
+  RouteSegment,
   SheetDescriptor,
   ThrustBoringCrossing,
   TowerSite,
   TracedRoad,
 } from '../types/engineering';
 import {
+  extractExtendedData,
+  findDescendants,
+  getDirectChild,
+  getDirectChildText,
+  getUtmZone,
+  parseKmlCoordinatesWithDiagnostics,
+  parseXmlDocument,
+  validateCoordinateSystem,
+  validateWgs84Coordinate,
+  XmlElementNode,
+} from './kmlXmlParser';
+import {
+  getPackageRoutePolylines,
   inferLandmarkCategoryFromName,
   projectPointOntoRoute,
+  projectPointOntoRoutes,
   scoreAndSelectLandmarks,
 } from './utmGeometry';
 
@@ -25,6 +44,16 @@ export function haversineMeters(
   lat2: number,
   lon2: number
 ): number {
+  if (
+    !Number.isFinite(lat1) ||
+    !Number.isFinite(lon1) ||
+    !Number.isFinite(lat2) ||
+    !Number.isFinite(lon2)
+  ) {
+    throw new Error(
+      `Invalid non-finite coordinate passed to haversineMeters: (${lat1}, ${lon1}) -> (${lat2}, ${lon2}).`
+    );
+  }
   const R = 6371000;
   const toRad = (deg: number) => (deg * Math.PI) / 180;
   const dLat = toRad(lat2 - lat1);
@@ -48,26 +77,6 @@ export function polylineLengthMeters(points: Array<[number, number]>): number {
   return Math.round(total);
 }
 
-function parseKmlCoordinates(coordText: string): Array<[number, number]> {
-  const result: Array<[number, number]> = [];
-  const tokens = coordText
-    .trim()
-    .split(/\s+/)
-    .filter(Boolean);
-  for (const token of tokens) {
-    const parts = token.split(',').map(Number);
-    if (parts.length >= 2 && Number.isFinite(parts[0]) && Number.isFinite(parts[1])) {
-      // KML stores lon,lat[,alt]
-      const lon = parts[0];
-      const lat = parts[1];
-      if (Math.abs(lat) <= 90 && Math.abs(lon) <= 180) {
-        result.push([lat, lon]);
-      }
-    }
-  }
-  return result;
-}
-
 type KmzFolderRole = 'sites' | 'manholes' | 'route' | 'roads' | 'landmarks' | 'crossings' | 'unknown';
 
 function classifyFolderName(folderName: string): KmzFolderRole {
@@ -78,24 +87,48 @@ function classifyFolderName(folderName: string): KmzFolderRole {
   if (/^(roads?|streets?|highways?|traced\s*roads?)\b/.test(norm)) return 'roads';
   if (/^(landmarks?|pois?|cues?|navigation)\b/.test(norm)) return 'landmarks';
   if (/^(crossings?|thrust[- ]?bor|culverts?|drainage)\b/.test(norm)) return 'crossings';
-  if (/^(route|fiber\s*route|fibre\s*route|corridor|path|track)\b/.test(norm)) return 'route';
+  if (/^(route|routes|fiber\s*route|fibre\s*route|corridor|path|track|backbone|spurs?|legs?)\b/.test(norm)) return 'route';
   return 'unknown';
 }
 
-function getParentFolderName(el: Element): string {
-  let cur: Node | null = el.parentNode;
-  while (cur) {
-    if (cur.nodeType === 1 && (cur as Element).tagName.toLowerCase().endsWith('folder')) {
-      const folderEl = cur as Element;
-      for (const child of Array.from(folderEl.children)) {
-        if (child.tagName.toLowerCase().endsWith('name')) {
-          return child.textContent?.trim() || '';
-        }
-      }
-    }
-    cur = cur.parentNode;
+/** Walks nested folder path from innermost folder outward to determine semantic KMZ role. */
+function classifyFolderPath(folderPath: string[]): KmzFolderRole {
+  for (let i = folderPath.length - 1; i >= 0; i--) {
+    const role = classifyFolderName(folderPath[i]);
+    if (role !== 'unknown') return role;
   }
-  return '';
+  return 'unknown';
+}
+
+/**
+ * Determines lifecycle status strictly from explicit KMZ metadata (folder names, description, ExtendedData).
+ * Defaults to 'supplied' — NEVER promotes unverified data to 'verified' automatically.
+ */
+function inferAssetLifecycleStatus(
+  folderPath: string[],
+  description: string,
+  extendedData?: Record<string, string>
+): AssetLifecycleStatus {
+  const statusHint = [
+    extendedData?.status,
+    extendedData?.assetStatus,
+    extendedData?.lifecycle,
+    extendedData?.verification,
+    ...folderPath,
+    description,
+  ]
+    .filter(Boolean)
+    .join(' ')
+    .toLowerCase();
+
+  if (/\b(field[- ]?verified|physically[- ]?verified|as[- ]?built[- ]?verified|verified\s*[:=]\s*true)\b/.test(statusHint)) {
+    return 'verified';
+  }
+  if (/\binstalled\b/.test(statusHint)) return 'installed';
+  if (/\bsurveyed\b/.test(statusHint)) return 'surveyed';
+  if (/\bexisting\b/.test(statusHint)) return 'existing';
+  if (/\b(proposed|planned)\b/.test(statusHint)) return 'proposed';
+  return 'supplied';
 }
 
 function inferPlacemarkType(
@@ -155,6 +188,45 @@ function parseCrossingMetadata(name: string, description: string): {
 }
 
 /**
+ * Computes minimum distance (in meters) from either endpoint of `candidatePts` to any vertex or segment
+ * of all previously parsed route polylines. Used to accurately detect connected branches/junctions vs
+ * disconnected route geometries without ever concatenating them.
+ */
+function minDistanceToPriorRoutesMeters(
+  candidatePts: Array<[number, number]>,
+  priorPolylines: Array<Array<[number, number]>>
+): number {
+  if (priorPolylines.length === 0 || candidatePts.length === 0) return 0;
+  const endpoints = [candidatePts[0], candidatePts[candidatePts.length - 1]];
+  let minDist = Infinity;
+
+  for (const prior of priorPolylines) {
+    if (prior.length < 2) continue;
+    for (const ep of endpoints) {
+      // Fast check against vertices first; also project onto prior polyline when within same hemisphere/region
+      for (const v of prior) {
+        const d = haversineMeters(ep[0], ep[1], v[0], v[1]);
+        if (d < minDist) minDist = d;
+      }
+      // If reasonably close (< 5km), check exact perpendicular projection onto segments (catches T-junctions mid-segment)
+      const coarseDist = haversineMeters(ep[0], ep[1], prior[0][0], prior[0][1]);
+      if (coarseDist < 200000) {
+        try {
+          const proj = projectPointOntoRoute(ep[0], ep[1], prior);
+          if (proj.offsetMeters < minDist) {
+            minDist = proj.offsetMeters;
+          }
+        } catch {
+          // Cross-domain projection fallback handled by vertex Haversine above
+        }
+      }
+    }
+  }
+
+  return Number.isFinite(minDist) ? Math.round(minDist) : 0;
+}
+
+/**
  * Unpacks a real .kmz archive (ZIP containing doc.kml) or parses a raw .kml text file.
  */
 export async function parseKmzOrKmlFile(file: File): Promise<ParsedKmzData> {
@@ -181,119 +253,279 @@ export async function parseKmzOrKmlFile(file: File): Promise<ParsedKmzData> {
 }
 
 /**
- * Parses a KML string strictly respecting KMZ Folder Schema:
+ * Parses a KML string strictly respecting nested KMZ Folder Schema:
  * Sites, Manholes (or HH), Route, Roads, Landmarks, Crossings.
+ * Runs deterministically in both Browser and Node.js without DOMParser.
+ * Preserves every independent LineString (including inside MultiGeometry) without concatenation,
+ * full folder hierarchy, ExtendedData, original 3D coordinates, and coordinate diagnostics.
  */
 export function parseKmlString(kmlText: string, fileName: string): ParsedKmzData {
-  const parser = new DOMParser();
-  const doc = parser.parseFromString(kmlText, 'text/xml');
-  const parseError = doc.querySelector('parsererror');
-  if (parseError) {
-    throw new Error('The KML file contains invalid XML and could not be parsed.');
+  const root = parseXmlDocument(kmlText);
+  if (root.localName !== 'kml' && root.localName !== 'document') {
+    throw new Error(
+      `Invalid KML root element <${root.tag}>. Expected a valid KML <kml> document.`
+    );
   }
 
+  const documentNode =
+    root.localName === 'document' ? root : getDirectChild(root, 'document') || root;
   const docName =
-    doc.querySelector('Document > name')?.textContent?.trim() ||
-    fileName.replace(/\.(kmz|kml)$/i, '');
+    getDirectChildText(documentNode, 'name') || fileName.replace(/\.(kmz|kml)$/i, '');
 
-  const placemarks = Array.from(doc.getElementsByTagName('Placemark'));
   const polylines: ParsedKmzData['polylines'] = [];
   const roads: TracedRoad[] = [];
   const crossings: ParsedKmzCrossing[] = [];
   const extractedPoints: ParsedKmzData['placemarks'] = [];
+  const parseDiagnostics: CoordinateValidationIssue[] = [];
 
-  for (const pm of placemarks) {
-    const name = pm.getElementsByTagName('name')[0]?.textContent?.trim() || '';
-    const description = pm.getElementsByTagName('description')[0]?.textContent?.trim() || '';
-    const folderName = getParentFolderName(pm);
-    const folderRole = classifyFolderName(folderName);
+  const DISCONNECTED_GAP_THRESHOLD_METERS = 50;
 
-    const lineStrings = Array.from(pm.getElementsByTagName('LineString'));
-    for (const ls of lineStrings) {
-      const coordEl = ls.getElementsByTagName('coordinates')[0];
-      if (!coordEl?.textContent) continue;
-      const pts = parseKmlCoordinates(coordEl.textContent);
-      if (pts.length < 2) continue;
+  const visitContainer = (node: XmlElementNode, folderPath: string[]) => {
+    for (const child of node.children) {
+      if (child.localName === 'folder') {
+        const folderName = getDirectChildText(child, 'name') || 'Unnamed Folder';
+        visitContainer(child, [...folderPath, folderName]);
+        continue;
+      }
 
-      if (folderRole === 'roads') {
-        if (name) {
-          roads.push({
-            id: `road-kmz-${roads.length + 1}`,
-            name,
-            points: pts,
-            source: 'pinned',
+      if (child.localName === 'document') {
+        visitContainer(child, folderPath);
+        continue;
+      }
+
+      if (child.localName !== 'placemark') continue;
+
+      const name = getDirectChildText(child, 'name') || '';
+      const description = getDirectChildText(child, 'description') || '';
+      const extendedData = extractExtendedData(child);
+      const folderName = folderPath[folderPath.length - 1] || undefined;
+      const folderRole = classifyFolderPath(folderPath);
+      const assetStatus = inferAssetLifecycleStatus(folderPath, description, extendedData);
+
+      // Extract EVERY LineString (direct child or nested inside MultiGeometry) independently
+      const lineStrings = findDescendants(child, 'linestring');
+      lineStrings.forEach((ls, lsIdx) => {
+        const coordEl = getDirectChild(ls, 'coordinates');
+        const featureName =
+          lineStrings.length > 1
+            ? `${name || docName} (Part ${lsIdx + 1})`
+            : name || docName;
+
+        if (!coordEl || !coordEl.text.trim()) {
+          parseDiagnostics.push({
+            severity: 'warning',
+            code: 'EMPTY_LINESTRING',
+            message: `LineString "${featureName}" has no <coordinates> text and was skipped.`,
+            featureName,
+            folderPath,
+          });
+          return;
+        }
+
+        const parsed = parseKmlCoordinatesWithDiagnostics(coordEl.text, {
+          featureName,
+          folderPath,
+        });
+        parseDiagnostics.push(...parsed.diagnostics);
+
+        if (parsed.points.length < 2) {
+          parseDiagnostics.push({
+            severity: 'error',
+            code: 'DEGENERATE_LINESTRING',
+            message: `LineString "${featureName}" has fewer than 2 valid vertices (${parsed.points.length}) and cannot form a route geometry.`,
+            featureName,
+            folderPath,
+          });
+          return;
+        }
+
+        if (folderRole === 'roads') {
+          if (name) {
+            roads.push({
+              id: `road-kmz-${roads.length + 1}`,
+              name: lineStrings.length > 1 ? `${name} (${lsIdx + 1})` : name,
+              points: parsed.points,
+              source: 'pinned',
+              folderPath: [...folderPath],
+              description: description || undefined,
+              originalCoordinates: parsed.originalCoordinates,
+            });
+          }
+        } else {
+          const gapFromPreviousMeters =
+            polylines.length === 0
+              ? 0
+              : minDistanceToPriorRoutesMeters(
+                  parsed.points,
+                  polylines.map((p) => p.points)
+                );
+          const connectedToPrevious =
+            polylines.length === 0 || gapFromPreviousMeters <= DISCONNECTED_GAP_THRESHOLD_METERS;
+
+          polylines.push({
+            id: `route-geo-${polylines.length + 1}`,
+            name: featureName,
+            folderName,
+            folderPath: [...folderPath],
+            description: description || undefined,
+            points: parsed.points,
+            originalCoordinates: parsed.originalCoordinates,
+            lengthMeters: polylineLengthMeters(parsed.points),
+            connectedToPrevious,
+            gapFromPreviousMeters,
+            source: 'kmz',
+            extendedData,
           });
         }
-      } else {
-        polylines.push({
-          name: name || docName,
-          folderName: folderName || undefined,
-          points: pts,
-          lengthMeters: polylineLengthMeters(pts),
-        });
-      }
-    }
+      });
 
-    const pointEls = Array.from(pm.getElementsByTagName('Point'));
-    for (const ptEl of pointEls) {
-      const coordEl = ptEl.getElementsByTagName('coordinates')[0];
-      if (!coordEl?.textContent) continue;
-      const pts = parseKmlCoordinates(coordEl.textContent);
-      if (pts.length < 1) continue;
+      // Extract EVERY Point (direct child or nested inside MultiGeometry)
+      const pointEls = findDescendants(child, 'point');
+      pointEls.forEach((ptEl, ptIdx) => {
+        const coordEl = getDirectChild(ptEl, 'coordinates');
+        const featureName =
+          pointEls.length > 1
+            ? `${name || 'Unnamed'} (${ptIdx + 1})`
+            : name || 'Unnamed';
 
-      const inferredType = inferPlacemarkType(name || 'Unnamed', folderRole);
-      if (inferredType === 'crossing') {
-        const meta = parseCrossingMetadata(name || 'Crossing', description);
-        crossings.push({
-          name: name || 'Road Crossing',
-          description,
-          lat: pts[0][0],
-          lon: pts[0][1],
-          lengthMeters: meta.lengthMeters,
-          method: meta.method,
-          sleeve: meta.sleeve,
+        if (!coordEl || !coordEl.text.trim()) {
+          parseDiagnostics.push({
+            severity: 'warning',
+            code: 'EMPTY_POINT',
+            message: `Point placemark "${featureName}" has no <coordinates> text and was skipped.`,
+            featureName,
+            folderPath,
+          });
+          return;
+        }
+
+        const parsed = parseKmlCoordinatesWithDiagnostics(coordEl.text, {
+          featureName,
+          folderPath,
         });
-      } else {
-        extractedPoints.push({
-          name: name || 'Unnamed',
-          description,
-          folderName: folderName || undefined,
-          lat: pts[0][0],
-          lon: pts[0][1],
-          inferredType,
-        });
-      }
+        parseDiagnostics.push(...parsed.diagnostics);
+
+        if (parsed.points.length < 1) return;
+
+        const [lat, lon] = parsed.points[0];
+        const alt = parsed.originalCoordinates[0]?.alt;
+        const inferredType = inferPlacemarkType(featureName, folderRole);
+
+        if (inferredType === 'crossing') {
+          const meta = parseCrossingMetadata(featureName, description);
+          crossings.push({
+            name: name || 'Road Crossing',
+            description,
+            lat,
+            lon,
+            alt,
+            folderName,
+            folderPath: [...folderPath],
+            lengthMeters: meta.lengthMeters,
+            method: meta.method,
+            sleeve: meta.sleeve,
+            extendedData,
+          });
+        } else {
+          extractedPoints.push({
+            name: featureName,
+            description,
+            folderName,
+            folderPath: [...folderPath],
+            lat,
+            lon,
+            alt,
+            inferredType,
+            assetStatus,
+            extendedData,
+          });
+        }
+      });
     }
-  }
+  };
+
+  visitContainer(documentNode, []);
 
   if (polylines.length === 0 && extractedPoints.length < 2) {
-    throw new Error('No fiber route LineStrings or site coordinates were found in this KMZ/KML.');
+    throw new Error('No valid fiber route LineStrings or site coordinates were found in this KMZ/KML.');
   }
 
-  // If no explicit Route LineString exists, synthesize route track from ordered sites/manholes
+  // If no explicit Route LineString exists, synthesize a proposed track from ordered sites/manholes
   if (polylines.length === 0 && extractedPoints.length >= 2) {
-    const routePts = extractedPoints
-      .filter((p) => p.inferredType === 'site' || p.inferredType === 'manhole')
-      .map((p) => [p.lat, p.lon] as [number, number]);
-    const pts =
-      routePts.length >= 2
-        ? routePts
-        : extractedPoints.map((p) => [p.lat, p.lon] as [number, number]);
+    const routeSourcePts = extractedPoints.filter(
+      (p) => p.inferredType === 'site' || p.inferredType === 'manhole'
+    );
+    const chosen = routeSourcePts.length >= 2 ? routeSourcePts : extractedPoints;
+    const pts = chosen.map((p) => [p.lat, p.lon] as [number, number]);
+    const orig: CoordinatePoint3D[] = chosen.map((p) => ({
+      lat: p.lat,
+      lon: p.lon,
+      alt: p.alt,
+    }));
+
     polylines.push({
+      id: 'route-geo-1',
       name: docName,
+      folderPath: [],
       points: pts,
+      originalCoordinates: orig,
       lengthMeters: polylineLengthMeters(pts),
+      connectedToPrevious: true,
+      gapFromPreviousMeters: 0,
+      source: 'synthesized',
+    });
+
+    parseDiagnostics.push({
+      severity: 'warning',
+      code: 'SYNTHESIZED_ROUTE_FROM_POINTS',
+      message:
+        'No explicit <LineString> route found in KMZ; synthesized preliminary corridor from ordered point placemarks.',
     });
   }
 
-  const allPts: Array<[number, number]> = [
-    ...polylines.flatMap((pl) => pl.points),
-    ...roads.flatMap((r) => r.points),
-    ...extractedPoints.map((p) => [p.lat, p.lon] as [number, number]),
+  const allCoordSamples: Array<{
+    lat: number;
+    lon: number;
+    featureName?: string;
+    folderPath?: string[];
+  }> = [
+    ...polylines.flatMap((pl) =>
+      pl.points.map(([lat, lon]) => ({
+        lat,
+        lon,
+        featureName: pl.name,
+        folderPath: pl.folderPath,
+      }))
+    ),
+    ...roads.flatMap((r) =>
+      r.points.map(([lat, lon]) => ({
+        lat,
+        lon,
+        featureName: r.name,
+        folderPath: r.folderPath,
+      }))
+    ),
+    ...extractedPoints.map((p) => ({
+      lat: p.lat,
+      lon: p.lon,
+      featureName: p.name,
+      folderPath: p.folderPath,
+    })),
+    ...crossings.map((c) => ({
+      lat: c.lat,
+      lon: c.lon,
+      featureName: c.name,
+      folderPath: c.folderPath,
+    })),
   ];
 
-  const lats = allPts.map((p) => p[0]);
-  const lons = allPts.map((p) => p[1]);
+  const coordinateSystem = validateCoordinateSystem(allCoordSamples);
+
+  const lats = allCoordSamples.map((p) => p.lat);
+  const lons = allCoordSamples.map((p) => p.lon);
+  const disconnectedRouteCount = polylines.filter(
+    (p, idx) => idx > 0 && !p.connectedToPrevious
+  ).length;
 
   return {
     fileName,
@@ -310,6 +542,9 @@ export function parseKmlString(kmlText: string, fileName: string): ParsedKmzData
       landmarks: extractedPoints.filter((p) => p.inferredType === 'landmark').length,
       crossings: crossings.length,
     },
+    disconnectedRouteCount,
+    parseDiagnostics,
+    coordinateSystem,
     totalLengthMeters: polylines.reduce((sum, p) => sum + p.lengthMeters, 0),
     bounds: {
       minLat: Math.min(...lats),
@@ -321,8 +556,9 @@ export function parseKmlString(kmlText: string, fileName: string): ParsedKmzData
 }
 
 /**
- * Samples evenly spaced handholes along a GPS polyline when an HLD KMZ only contains a path
- * or fewer manholes than required by spacing rules.
+ * Samples evenly spaced PROPOSED handholes along a single continuous GPS polyline.
+ * Automatically generated handholes are ALWAYS marked `verified: false`, `assetStatus: 'proposed'`,
+ * and `isAutoGenerated: true` — NEVER physically verified!
  */
 export function sampleNodesAlongPolyline(
   polyline: Array<[number, number]>,
@@ -330,15 +566,27 @@ export function sampleNodesAlongPolyline(
   jointEveryMeters: number,
   defaultRoadName: string,
   nodePrefix: 'HH' | 'MH' | 'EO-' | 'JE-' = 'HH',
-  tracedRoads: TracedRoad[] = []
+  tracedRoads: TracedRoad[] = [],
+  samplingOptions?: {
+    routeGeometryId?: string;
+    startIndex?: number;
+    startCumulativeMeters?: number;
+    startSheetGroup?: number;
+    startJointIndex?: number;
+  }
 ): HandholeNode[] {
   if (polyline.length < 2) return [];
+  const startIndex = samplingOptions?.startIndex ?? 1;
+  const startCumulativeMeters = samplingOptions?.startCumulativeMeters ?? 0;
+  const startSheetGroup = samplingOptions?.startSheetGroup ?? 1;
+  const routeGeometryId = samplingOptions?.routeGeometryId;
+
   const nodes: HandholeNode[] = [];
-  let cumulative = 0;
+  let legCumulative = 0;
   let nextSampleAt = Math.min(35, Math.max(15, Math.round(spacingMeters * 0.08)));
-  let lastNodeCum = 0;
+  let lastLegNodeCum = 0;
   let lastJointCum = 0;
-  let jointIdx = 0;
+  let jointIdx = samplingOptions?.startJointIndex ?? 0;
 
   // Resolve real road name ONLY from user-traced KMZ Roads folder (never invent!)
   const resolveRoadName = (lat: number, lon: number): string => {
@@ -355,29 +603,39 @@ export function sampleNodesAlongPolyline(
     return bestRoad;
   };
 
-  const pushNode = (lat: number, lon: number, cum: number) => {
-    const idx = nodes.length + 1;
-    const interval = idx === 1 ? Math.max(15, Math.round(cum)) : Math.max(10, Math.round(cum - lastNodeCum));
-    const isJoint = cum - lastJointCum >= jointEveryMeters && idx > 2;
+  const pushNode = (lat: number, lon: number, legCum: number) => {
+    const localIdx = nodes.length;
+    const globalIdx = startIndex + localIdx;
+    const interval =
+      localIdx === 0
+        ? Math.max(15, Math.round(legCum))
+        : Math.max(10, Math.round(legCum - lastLegNodeCum));
+    const isJoint = legCum - lastJointCum >= jointEveryMeters && localIdx >= 2;
     if (isJoint) {
       jointIdx += 1;
-      lastJointCum = cum;
+      lastJointCum = legCum;
     }
+
+    const roundedLegCum = Math.round(legCum);
     nodes.push({
-      id: `${nodePrefix}${String(idx).padStart(2, '0')}`,
+      id: `${nodePrefix}${String(globalIdx).padStart(2, '0')}`,
       intervalMeters: interval,
-      cumulativeMeters: Math.round(cum),
+      cumulativeMeters: Math.round(startCumulativeMeters + roundedLegCum),
+      legChainageMeters: roundedLegCum,
       lat: Number(lat.toFixed(6)),
       lon: Number(lon.toFixed(6)),
       isJointBox: isJoint,
       jointCode: isJoint ? `JO${jointIdx}` : undefined,
-      jointSerial: isJoint ? String(idx).padStart(3, '0') : undefined,
+      jointSerial: isJoint ? String(globalIdx).padStart(3, '0') : undefined,
       roadName: resolveRoadName(lat, lon),
-      sheetGroup: Math.floor((idx - 1) / 3) + 1,
+      sheetGroup: startSheetGroup + Math.floor(localIdx / 3),
       nodeType: isJoint ? 'JOINT_BOX' : nodePrefix === 'MH' ? 'MANHOLE' : 'HANDHOLE',
-      verified: false,
+      verified: false, // Auto-sampled nodes MUST NEVER be marked physically verified
+      assetStatus: 'proposed',
+      isAutoGenerated: true,
+      routeGeometryId,
     });
-    lastNodeCum = cum;
+    lastLegNodeCum = legCum;
   };
 
   for (let i = 1; i < polyline.length; i++) {
@@ -386,19 +644,19 @@ export function sampleNodesAlongPolyline(
     const segLen = haversineMeters(lat1, lon1, lat2, lon2);
     if (segLen <= 0.1) continue;
 
-    while (cumulative + segLen >= nextSampleAt) {
-      const ratio = (nextSampleAt - cumulative) / segLen;
+    while (legCumulative + segLen >= nextSampleAt) {
+      const ratio = (nextSampleAt - legCumulative) / segLen;
       const lat = lat1 + (lat2 - lat1) * ratio;
       const lon = lon1 + (lon2 - lon1) * ratio;
       pushNode(lat, lon, nextSampleAt);
       nextSampleAt += spacingMeters;
     }
-    cumulative += segLen;
+    legCumulative += segLen;
   }
 
   const endPt = polyline[polyline.length - 1];
-  if (cumulative - lastNodeCum >= 15 || nodes.length === 0) {
-    pushNode(endPt[0], endPt[1], cumulative);
+  if (legCumulative - lastLegNodeCum >= 15 || nodes.length === 0) {
+    pushNode(endPt[0], endPt[1], legCumulative);
   }
 
   return nodes;
@@ -406,8 +664,11 @@ export function sampleNodesAlongPolyline(
 
 /**
  * Builds a clean, deterministic EngineeringPackage baseline from a parsed KMZ.
- * Strictly honors KMZ folder ground truth (Sites, Manholes, Route, Roads, Landmarks, Crossings)
- * and NEVER invents road or landmark names.
+ * - Preserves independent RouteGeometries (NEVER concatenates disconnected LineStrings)
+ * - Validates coordinate system prior to UTM calculations
+ * - Preserves full KMZ folder hierarchy, metadata, and original coordinates
+ * - Separates supplied infrastructure from automatically proposed assets
+ * - NEVER marks automatically proposed handholes as physically verified
  */
 export function buildBaselineFromKmz(
   kmz: ParsedKmzData,
@@ -423,8 +684,25 @@ export function buildBaselineFromKmz(
     distributionStyle?: 'INLINE' | 'STACKED_WITH_LENGTHS';
   }
 ): EngineeringPackage {
-  const mergedPolyline = kmz.polylines.flatMap((pl) => pl.points);
-  const totalMeters = polylineLengthMeters(mergedPolyline);
+  if (kmz.polylines.length === 0) {
+    throw new Error('Cannot build engineering package: KMZ contains no valid route geometries.');
+  }
+
+  // Validate coordinate system before running any UTM metric projections
+  const crsCheck =
+    kmz.coordinateSystem ||
+    validateCoordinateSystem(
+      kmz.polylines.flatMap((pl) =>
+        pl.points.map(([lat, lon]) => ({ lat, lon, featureName: pl.name }))
+      )
+    );
+  if (!crsCheck.valid) {
+    const firstErr = crsCheck.issues.find((i) => i.severity === 'error');
+    throw new Error(
+      `Coordinate system validation failed before metric calculation: ${firstErr?.message || 'Invalid WGS84/UTM coordinates.'}`
+    );
+  }
+
   const prefix = options.nodePrefix || 'HH';
   const titleBlockStyle = options.titleBlockStyle || 'BAYOBAB_ICHIEM';
   const draftingStyle = options.draftingStyle || 'VECTOR_URBAN';
@@ -432,113 +710,262 @@ export function buildBaselineFromKmz(
     options.distributionStyle ||
     (draftingStyle === 'HIGHWAY_LONGHAUL' ? 'STACKED_WITH_LENGTHS' : 'INLINE');
 
+  // Build authoritative independent RouteGeometries (NEVER flatMap / concatenate!)
+  const routeGeometries: RouteGeometry[] = kmz.polylines.map((pl, idx) => {
+    const firstPt = pl.points[0];
+    const issue = validateWgs84Coordinate(firstPt[0], firstPt[1], { requireUtmDomain: true });
+    if (issue) {
+      throw new Error(`Invalid route vertex in "${pl.name}": ${issue.message}`);
+    }
+    const legLength = polylineLengthMeters(pl.points);
+    return {
+      id: pl.id || `route-geo-${idx + 1}`,
+      name: pl.name,
+      folderPath: pl.folderPath || (pl.folderName ? [pl.folderName] : []),
+      description: pl.description,
+      points: pl.points,
+      originalCoordinates:
+        pl.originalCoordinates || pl.points.map(([lat, lon]) => ({ lat, lon })),
+      lengthMeters: legLength,
+      utmZone: getUtmZone(firstPt[1]),
+      hemisphere: firstPt[0] >= 0 ? 'N' : 'S',
+      connectedToPrevious: idx === 0 ? true : pl.connectedToPrevious,
+      gapFromPreviousMeters: idx === 0 ? 0 : pl.gapFromPreviousMeters,
+      assetStatus: pl.source === 'synthesized' ? 'proposed' : 'supplied',
+      source: pl.source || 'kmz',
+      extendedData: pl.extendedData,
+    };
+  });
+
+  // Authoritative total length = sum of independent route lengths (ZERO phantom gap distances!)
+  const totalMeters = routeGeometries.reduce((sum, rg) => sum + rg.lengthMeters, 0);
+
   const sitePlacemarks = kmz.placemarks.filter((p) => p.inferredType === 'site');
   const mhPlacemarks = kmz.placemarks.filter((p) => p.inferredType === 'manhole');
   const lmPlacemarks = kmz.placemarks.filter((p) => p.inferredType === 'landmark');
 
-  const startPt = mergedPolyline[0];
-  const endPt = mergedPolyline[mergedPolyline.length - 1];
-
   const defaultRoadLabel =
-    kmz.roads[0]?.name || kmz.polylines[0]?.name || 'Unnamed Corridor (Add in KMZ Roads)';
+    kmz.roads[0]?.name || routeGeometries[0]?.name || 'Unnamed Corridor (Add in KMZ Roads)';
 
-  const sites: TowerSite[] =
-    sitePlacemarks.length >= 2
-      ? sitePlacemarks.slice(0, 6).map((s, idx, arr) => ({
-          siteId: s.name.replace(/\s+/g, '').slice(0, 10).toUpperCase(),
-          port: String.fromCharCode(65 + idx),
-          lat: Number(s.lat.toFixed(6)),
-          lon: Number(s.lon.toFixed(6)),
-          role: idx === 0 ? 'A-END' : idx === arr.length - 1 ? 'B-END' : 'INTERMEDIATE',
-          hasOdf: true,
-        }))
-      : [
-          {
-            siteId: 'SITE-A',
-            port: 'A',
-            lat: Number(startPt[0].toFixed(6)),
-            lon: Number(startPt[1].toFixed(6)),
-            role: 'A-END',
-            hasOdf: true,
-          },
-          {
-            siteId: 'SITE-B',
-            port: 'B',
-            lat: Number(endPt[0].toFixed(6)),
-            lon: Number(endPt[1].toFixed(6)),
-            role: 'B-END',
-            hasOdf: true,
-          },
-        ];
-
-  let nodes: HandholeNode[] = [];
-  if (mhPlacemarks.length >= 3) {
-    // Project each user-pinned manhole onto the route to get exact UTM chainage!
-    const projected = mhPlacemarks
-      .map((m) => ({
-        pm: m,
-        proj: projectPointOntoRoute(m.lat, m.lon, mergedPolyline),
-      }))
-      .sort((a, b) => a.proj.chainage - b.proj.chainage);
-
-    let lastChainage = 0;
-    let lastJoint = 0;
-    let jointCount = 0;
-
-    nodes = projected.map(({ pm: m, proj }, idx) => {
-      const cum = Math.max(idx === 0 ? 15 : lastChainage + 10, proj.chainage);
-      const dist = idx === 0 ? cum : Math.max(10, cum - lastChainage);
-      lastChainage = cum;
-
-      const isJoint = cum - lastJoint >= 2500 && idx > 1;
-      if (isJoint) {
-        jointCount += 1;
-        lastJoint = cum;
+  const resolveRoadName = (lat: number, lon: number, fallback: string): string => {
+    let bestRoad = fallback;
+    let bestDist = 120;
+    for (const r of kmz.roads) {
+      if (r.points.length < 2) continue;
+      const rProj = projectPointOntoRoute(lat, lon, r.points);
+      if (rProj.offsetMeters < bestDist) {
+        bestDist = rProj.offsetMeters;
+        bestRoad = r.name;
       }
+    }
+    return bestRoad;
+  };
 
-      // Match road name from traced KMZ Roads folder if within 120m
-      let roadName = defaultRoadLabel;
-      let bestRoadDist = 120;
-      for (const r of kmz.roads) {
-        if (r.points.length < 2) continue;
-        const rProj = projectPointOntoRoute(m.lat, m.lon, r.points);
-        if (rProj.offsetMeters < bestRoadDist) {
-          bestRoadDist = rProj.offsetMeters;
-          roadName = r.name;
-        }
+  // Preserve ALL supplied sites (no arbitrary 6-site cap!) and attach each to its true RouteGeometry
+  const sites: TowerSite[] = [];
+  if (sitePlacemarks.length >= 2) {
+    const projectedSites = sitePlacemarks.map((s) => ({
+      pm: s,
+      proj: projectPointOntoRoutes(s.lat, s.lon, routeGeometries),
+    }));
+    // Order sites by route geometry index, then by chainage along that route geometry
+    projectedSites.sort((a, b) =>
+      a.proj.routeIndex !== b.proj.routeIndex
+        ? a.proj.routeIndex - b.proj.routeIndex
+        : a.proj.legChainage - b.proj.legChainage
+    );
+
+    const usedSiteIds = new Set<string>();
+    projectedSites.forEach(({ pm: s, proj }, idx, arr) => {
+      const baseCode =
+        s.name
+          .replace(/[^A-Za-z0-9_-]+/g, '')
+          .slice(0, 12)
+          .toUpperCase() || `SITE-${idx + 1}`;
+      let siteId = baseCode;
+      let suffix = 2;
+      while (usedSiteIds.has(siteId)) {
+        siteId = `${baseCode.slice(0, 9)}-${suffix++}`;
       }
+      usedSiteIds.add(siteId);
 
-      return {
-        id: `${prefix}${String(idx + 1).padStart(2, '0')}`,
-        intervalMeters: dist,
-        cumulativeMeters: cum,
-        lat: Number(m.lat.toFixed(6)),
-        lon: Number(m.lon.toFixed(6)),
-        isJointBox: isJoint,
-        jointCode: isJoint ? `JO${jointCount}` : undefined,
-        jointSerial: isJoint ? String(idx + 1).padStart(3, '0') : undefined,
-        roadName,
-        sheetGroup: Math.floor(idx / 3) + 1,
-        nodeType: isJoint ? 'JOINT_BOX' : prefix === 'MH' ? 'MANHOLE' : 'HANDHOLE',
-        verified: options.stage === 'AS-BUILT',
-      };
+      sites.push({
+        siteId,
+        port: idx < 26 ? String.fromCharCode(65 + idx) : `P${idx + 1}`,
+        lat: Number(s.lat.toFixed(6)),
+        lon: Number(s.lon.toFixed(6)),
+        role: idx === 0 ? 'A-END' : idx === arr.length - 1 ? 'B-END' : 'INTERMEDIATE',
+        hasOdf: true,
+        routeGeometryId: proj.routeGeometryId,
+        assetStatus: s.assetStatus || 'supplied',
+        isAutoGenerated: false,
+        originalName: s.name,
+        folderPath: s.folderPath,
+        description: s.description || undefined,
+        originalCoordinates: { lat: s.lat, lon: s.lon, alt: s.alt },
+        extendedData: s.extendedData,
+      });
     });
   } else {
-    nodes = sampleNodesAlongPolyline(
-      mergedPolyline,
-      options.spacingMeters,
-      2500,
-      defaultRoadLabel,
-      prefix,
-      kmz.roads
-    ).map((n) => ({ ...n, verified: options.stage === 'AS-BUILT' }));
+    // Synthesize proposed endpoint placeholders per independent route geometry
+    let portIdx = 0;
+    routeGeometries.forEach((rg, rgIdx) => {
+      const aPt = rg.points[0];
+      const bPt = rg.points[rg.points.length - 1];
+      const prefixLabel = routeGeometries.length > 1 ? `L${rgIdx + 1}-` : '';
+      sites.push({
+        siteId: `${prefixLabel}SITE-A`,
+        port: portIdx < 26 ? String.fromCharCode(65 + portIdx++) : `P${portIdx++}`,
+        lat: Number(aPt[0].toFixed(6)),
+        lon: Number(aPt[1].toFixed(6)),
+        role: rgIdx === 0 ? 'A-END' : 'INTERMEDIATE',
+        hasOdf: true,
+        routeGeometryId: rg.id,
+        assetStatus: 'proposed',
+        isAutoGenerated: true,
+      });
+      sites.push({
+        siteId: `${prefixLabel}SITE-B`,
+        port: portIdx < 26 ? String.fromCharCode(65 + portIdx++) : `P${portIdx++}`,
+        lat: Number(bPt[0].toFixed(6)),
+        lon: Number(bPt[1].toFixed(6)),
+        role: rgIdx === routeGeometries.length - 1 ? 'B-END' : 'INTERMEDIATE',
+        hasOdf: true,
+        routeGeometryId: rg.id,
+        assetStatus: 'proposed',
+        isAutoGenerated: true,
+      });
+    });
   }
 
-  // Attach sites to closest handholes
+  // Group supplied manholes strictly by their nearest independent RouteGeometry
+  const suppliedByRoute = new Map<
+    string,
+    Array<{
+      pm: ParsedKmzData['placemarks'][number];
+      legChainage: number;
+      offsetMeters: number;
+    }>
+  >();
+  for (const rg of routeGeometries) {
+    suppliedByRoute.set(rg.id, []);
+  }
+  for (const m of mhPlacemarks) {
+    const proj = projectPointOntoRoutes(m.lat, m.lon, routeGeometries);
+    suppliedByRoute.get(proj.routeGeometryId)?.push({
+      pm: m,
+      legChainage: proj.legChainage,
+      offsetMeters: proj.offsetMeters,
+    });
+  }
+
+  // Build handholes per independent RouteGeometry (NEVER bridging disconnected routes!)
+  const nodes: HandholeNode[] = [];
+  let runningCumulativeBase = 0;
+  let nextSheetGroup = 1;
+  let globalJointCount = 0;
+
+  for (const rg of routeGeometries) {
+    const suppliedOnLeg = (suppliedByRoute.get(rg.id) || []).sort(
+      (a, b) => a.legChainage - b.legChainage
+    );
+    const legFallbackRoad = kmz.roads[0]?.name || rg.name || defaultRoadLabel;
+
+    if (suppliedOnLeg.length >= 2 || (suppliedOnLeg.length === 1 && rg.lengthMeters <= options.spacingMeters * 1.5)) {
+      let lastLegChainage = 0;
+      let lastJointLegChainage = 0;
+
+      suppliedOnLeg.forEach(({ pm: m, legChainage }, localIdx) => {
+        const clampedLegCum = Math.max(
+          localIdx === 0 ? Math.min(15, Math.max(0, legChainage)) : lastLegChainage + 10,
+          Math.min(rg.lengthMeters, legChainage)
+        );
+        const interval =
+          localIdx === 0 ? Math.max(10, Math.round(clampedLegCum)) : Math.max(10, Math.round(clampedLegCum - lastLegChainage));
+        lastLegChainage = clampedLegCum;
+
+        const isJoint = clampedLegCum - lastJointLegChainage >= 2500 && localIdx > 1;
+        if (isJoint) {
+          globalJointCount += 1;
+          lastJointLegChainage = clampedLegCum;
+        }
+
+        const globalIdx = nodes.length + 1;
+        const assetStatus = m.assetStatus || 'supplied';
+        // Only mark verified if explicitly tagged verified in KMZ metadata!
+        const isPhysicallyVerified = assetStatus === 'verified';
+
+        nodes.push({
+          id: `${prefix}${String(globalIdx).padStart(2, '0')}`,
+          intervalMeters: interval,
+          cumulativeMeters: Math.round(runningCumulativeBase + clampedLegCum),
+          legChainageMeters: Math.round(clampedLegCum),
+          lat: Number(m.lat.toFixed(6)),
+          lon: Number(m.lon.toFixed(6)),
+          isJointBox: isJoint,
+          jointCode: isJoint ? `JO${globalJointCount}` : undefined,
+          jointSerial: isJoint ? String(globalIdx).padStart(3, '0') : undefined,
+          roadName: resolveRoadName(m.lat, m.lon, legFallbackRoad),
+          sheetGroup: nextSheetGroup + Math.floor(localIdx / 3),
+          nodeType: isJoint ? 'JOINT_BOX' : prefix === 'MH' ? 'MANHOLE' : 'HANDHOLE',
+          verified: isPhysicallyVerified,
+          assetStatus,
+          isAutoGenerated: false,
+          routeGeometryId: rg.id,
+          originalName: m.name,
+          folderPath: m.folderPath,
+          description: m.description || undefined,
+          originalCoordinates: { lat: m.lat, lon: m.lon, alt: m.alt },
+          extendedData: m.extendedData,
+        });
+      });
+
+      const legGroupsUsed = Math.max(1, Math.ceil(suppliedOnLeg.length / 3));
+      nextSheetGroup += legGroupsUsed;
+    } else {
+      // Auto-sample proposed handholes along this single RouteGeometry ONLY.
+      // CRITICAL RULE: Auto-generated handholes are NEVER marked verified: true (even in AS-BUILT stage)!
+      const sampled = sampleNodesAlongPolyline(
+        rg.points,
+        options.spacingMeters,
+        2500,
+        legFallbackRoad,
+        prefix,
+        kmz.roads,
+        {
+          routeGeometryId: rg.id,
+          startIndex: nodes.length + 1,
+          startCumulativeMeters: runningCumulativeBase,
+          startSheetGroup: nextSheetGroup,
+          startJointIndex: globalJointCount,
+        }
+      );
+
+      for (const n of sampled) {
+        if (n.isJointBox) globalJointCount += 1;
+        nodes.push({
+          ...n,
+          verified: false,
+          assetStatus: 'proposed',
+          isAutoGenerated: true,
+          routeGeometryId: rg.id,
+        });
+      }
+
+      const legGroupsUsed = Math.max(1, Math.ceil(sampled.length / 3));
+      nextSheetGroup += legGroupsUsed;
+    }
+
+    runningCumulativeBase += rg.lengthMeters;
+  }
+
+  // Attach each site to its closest handhole (preferring handholes on the same RouteGeometry)
   sites.forEach((s) => {
-    let bestId = nodes[0]?.id;
+    const candidateNodes = nodes.filter((n) => n.routeGeometryId === s.routeGeometryId);
+    const pool = candidateNodes.length > 0 ? candidateNodes : nodes;
+    let bestId = pool[0]?.id;
     let bestDist = Infinity;
-    for (const n of nodes) {
+    for (const n of pool) {
       const d = haversineMeters(s.lat, s.lon, n.lat, n.lon);
       if (d < bestDist) {
         bestDist = d;
@@ -548,14 +975,16 @@ export function buildBaselineFromKmz(
     s.nearNodeId = bestId;
   });
 
-  // Project user-pinned KMZ Landmarks strictly onto route in UTM space (source: 'pinned')
+  // Project user-pinned KMZ Landmarks strictly onto independent RouteGeometries
   const rawPinnedLandmarks: RouteLandmark[] = lmPlacemarks
     .filter((lm) => lm.name && lm.name.trim() && lm.name.toLowerCase() !== 'unnamed')
     .map((lm, idx) => {
-      const proj = projectPointOntoRoute(lm.lat, lm.lon, mergedPolyline);
-      let bestId = nodes[0]?.id || `${prefix}01`;
+      const proj = projectPointOntoRoutes(lm.lat, lm.lon, routeGeometries);
+      const legNodes = nodes.filter((n) => n.routeGeometryId === proj.routeGeometryId);
+      const pool = legNodes.length > 0 ? legNodes : nodes;
+      let bestId = pool[0]?.id || `${prefix}01`;
       let bestDist = Infinity;
-      for (const n of nodes) {
+      for (const n of pool) {
         const d = haversineMeters(lm.lat, lm.lon, n.lat, n.lon);
         if (d < bestDist) {
           bestDist = d;
@@ -570,21 +999,29 @@ export function buildBaselineFromKmz(
         side: proj.side,
         lat: Number(lm.lat.toFixed(6)),
         lon: Number(lm.lon.toFixed(6)),
-        chainage: proj.chainage,
+        chainage: proj.cumulativeChainage,
         offsetMeters: proj.offsetMeters,
         source: 'pinned' as const,
         confirmed: true,
+        assetStatus: lm.assetStatus || 'supplied',
+        routeGeometryId: proj.routeGeometryId,
+        folderPath: lm.folderPath,
+        description: lm.description || undefined,
+        originalCoordinates: { lat: lm.lat, lon: lm.lon, alt: lm.alt },
+        extendedData: lm.extendedData,
       };
     });
 
-  const landmarks = scoreAndSelectLandmarks(rawPinnedLandmarks, nodes, mergedPolyline);
+  const landmarks = scoreAndSelectLandmarks(rawPinnedLandmarks, nodes, routeGeometries);
 
-  // Map user-pinned KMZ Crossings folder items to nearest preceding node
+  // Map user-pinned KMZ Crossings strictly onto their nearest RouteGeometry
   const crossings: ThrustBoringCrossing[] = kmz.crossings.map((cx, idx) => {
-    const proj = projectPointOntoRoute(cx.lat, cx.lon, mergedPolyline);
-    let afterNode = nodes[0];
-    for (const n of nodes) {
-      if (n.cumulativeMeters <= proj.chainage) {
+    const proj = projectPointOntoRoutes(cx.lat, cx.lon, routeGeometries);
+    const legNodes = nodes.filter((n) => n.routeGeometryId === proj.routeGeometryId);
+    const pool = legNodes.length > 0 ? legNodes : nodes;
+    let afterNode = pool[0];
+    for (const n of pool) {
+      if ((n.legChainageMeters ?? n.cumulativeMeters) <= proj.legChainage) {
         afterNode = n;
       }
     }
@@ -609,59 +1046,99 @@ export function buildBaselineFromKmz(
       lat: Number(cx.lat.toFixed(6)),
       lon: Number(cx.lon.toFixed(6)),
       source: 'pinned',
+      assetStatus: 'supplied',
+      routeGeometryId: proj.routeGeometryId,
+      folderPath: cx.folderPath,
+      description: cx.description || undefined,
+      originalCoordinates: { lat: cx.lat, lon: cx.lon, alt: cx.alt },
+      extendedData: cx.extendedData,
     };
   });
 
-  // Compute exact route segment lengths matching totalMeters so validation stays within 2%
-  const routes = [];
-  if (sites.length === 2) {
-    routes.push({
-      id: 'route-1',
-      routeId: `${sites[0].siteId}–${sites[1].siteId}`,
-      routeName: `${kmz.documentName} Leg 1`,
-      aEndSiteId: sites[0].siteId,
-      aEndLat: sites[0].lat,
-      aEndLon: sites[0].lon,
-      bEndSiteId: sites[1].siteId,
-      bEndLat: sites[1].lat,
-      bEndLon: sites[1].lon,
-      lengthMeters: totalMeters,
-      cableLengthMeters: Math.round(totalMeters * 1.11),
-      cableType: options.cableSpec,
-    });
-  } else {
-    const siteChainages = sites.map((s) =>
-      projectPointOntoRoute(s.lat, s.lon, mergedPolyline).chainage
-    );
-    for (let i = 0; i < sites.length - 1; i++) {
-      const a = sites[i];
-      const b = sites[i + 1];
-      const segLen = Math.max(
-        50,
-        Math.round(Math.abs((siteChainages[i + 1] ?? totalMeters) - (siteChainages[i] ?? 0)))
-      );
+  // Build RouteSegment records per independent RouteGeometry (preserving multi-site & disconnected-leg topology)
+  const routes: RouteSegment[] = [];
+  routeGeometries.forEach((rg, rgIdx) => {
+    const legSites = sites
+      .filter((s) => s.routeGeometryId === rg.id)
+      .map((s) => ({
+        site: s,
+        legChainage: projectPointOntoRoute(s.lat, s.lon, rg.points).chainage,
+      }))
+      .sort((a, b) => a.legChainage - b.legChainage);
+
+    if (legSites.length >= 2) {
+      // Split this RouteGeometry cleanly between consecutive sites along the leg
+      for (let i = 0; i < legSites.length - 1; i++) {
+        const a = legSites[i];
+        const b = legSites[i + 1];
+        const segLen =
+          legSites.length === 2
+            ? rg.lengthMeters
+            : Math.max(
+                10,
+                Math.round(
+                  i === legSites.length - 2
+                    ? Math.max(b.legChainage - a.legChainage, rg.lengthMeters - a.legChainage)
+                    : Math.abs(b.legChainage - a.legChainage)
+                )
+              );
+
+        routes.push({
+          id: `route-${routes.length + 1}`,
+          routeId: `${a.site.siteId}–${b.site.siteId}`,
+          routeName:
+            legSites.length === 2
+              ? rg.name || `${kmz.documentName} Leg ${rgIdx + 1}`
+              : `${rg.name || kmz.documentName} Seg ${i + 1}`,
+          aEndSiteId: a.site.siteId,
+          aEndLat: a.site.lat,
+          aEndLon: a.site.lon,
+          bEndSiteId: b.site.siteId,
+          bEndLat: b.site.lat,
+          bEndLon: b.site.lon,
+          lengthMeters: segLen,
+          cableLengthMeters: Math.round(segLen * 1.11),
+          cableType: options.cableSpec,
+          routeGeometryId: rg.id,
+          assetStatus: rg.assetStatus,
+          disconnectedFromPrevious: i === 0 && rgIdx > 0 ? !rg.connectedToPrevious : false,
+          gapFromPreviousMeters: i === 0 && rgIdx > 0 ? rg.gapFromPreviousMeters : 0,
+        });
+      }
+    } else {
+      const startPt = rg.points[0];
+      const endPt = rg.points[rg.points.length - 1];
+      const aId = legSites[0]?.site.siteId || `L${rgIdx + 1}-START`;
+      const bId = `L${rgIdx + 1}-END`;
       routes.push({
-        id: `route-${i + 1}`,
-        routeId: `${a.siteId}–${b.siteId}`,
-        routeName: `${kmz.documentName} Leg ${i + 1}`,
-        aEndSiteId: a.siteId,
-        aEndLat: a.lat,
-        aEndLon: a.lon,
-        bEndSiteId: b.siteId,
-        bEndLat: b.lat,
-        bEndLon: b.lon,
-        lengthMeters: segLen,
-        cableLengthMeters: Math.round(segLen * 1.11),
+        id: `route-${routes.length + 1}`,
+        routeId: `${aId}–${bId}`,
+        routeName: rg.name || `${kmz.documentName} Leg ${rgIdx + 1}`,
+        aEndSiteId: aId,
+        aEndLat: Number(startPt[0].toFixed(6)),
+        aEndLon: Number(startPt[1].toFixed(6)),
+        bEndSiteId: bId,
+        bEndLat: Number(endPt[0].toFixed(6)),
+        bEndLon: Number(endPt[1].toFixed(6)),
+        lengthMeters: rg.lengthMeters,
+        cableLengthMeters: Math.round(rg.lengthMeters * 1.11),
         cableType: options.cableSpec,
+        routeGeometryId: rg.id,
+        assetStatus: rg.assetStatus,
+        disconnectedFromPrevious: rgIdx > 0 ? !rg.connectedToPrevious : false,
+        gapFromPreviousMeters: rgIdx > 0 ? rg.gapFromPreviousMeters : 0,
       });
     }
-  }
+  });
 
   return {
     id: `kmz-${Date.now()}`,
     sourceFileName: kmz.fileName,
     updatedAt: new Date().toISOString(),
     kmzOriginalLengthMeters: totalMeters,
+    routeGeometries,
+    parseDiagnostics: kmz.parseDiagnostics,
+    coordinateSystem: crsCheck,
     tracedRoads: kmz.roads,
     sceneEdits: {},
     meta: {
@@ -694,7 +1171,8 @@ export function buildBaselineFromKmz(
     nodes,
     crossings,
     landmarks,
-    polyline: mergedPolyline,
+    // Primary continuous polyline only (NEVER concatenated across disconnected route geometries)
+    polyline: routeGeometries[0]?.points || [],
     qaIssues: [],
   };
 }
@@ -738,10 +1216,24 @@ export function buildSheetIndex(pkg: EngineeringPackage): SheetDescriptor[] {
 
   stripGroups.forEach((group, idx) => {
     const groupNodes = pkg.nodes.filter((n) => n.sheetGroup === group);
+    const prevGroupNodes =
+      idx > 0 ? pkg.nodes.filter((n) => n.sheetGroup === stripGroups[idx - 1]) : [];
+    const nextGroupNodes =
+      idx < stripGroups.length - 1
+        ? pkg.nodes.filter((n) => n.sheetGroup === stripGroups[idx + 1])
+        : [];
     const first = groupNodes[0]?.id || `HH${idx + 1}`;
     const last = groupNodes[groupNodes.length - 1]?.id || first;
-    const matchIn = idx > 0 ? String.fromCharCode(65 + idx - 1) : undefined;
-    const matchOut = idx < stripGroups.length - 1 ? String.fromCharCode(65 + idx) : undefined;
+    const sameRouteAsPrev =
+      idx > 0 &&
+      (!groupNodes[0]?.routeGeometryId ||
+        groupNodes[0]?.routeGeometryId === prevGroupNodes[0]?.routeGeometryId);
+    const sameRouteAsNext =
+      idx < stripGroups.length - 1 &&
+      (!groupNodes[0]?.routeGeometryId ||
+        groupNodes[0]?.routeGeometryId === nextGroupNodes[0]?.routeGeometryId);
+    const matchIn = sameRouteAsPrev ? String.fromCharCode(65 + idx - 1) : undefined;
+    const matchOut = sameRouteAsNext ? String.fromCharCode(65 + idx) : undefined;
     descriptors.push({
       sheetNumber: 5 + idx,
       totalSheets,
@@ -769,13 +1261,35 @@ export function buildSheetIndex(pkg: EngineeringPackage): SheetDescriptor[] {
 export function exportPackageToKml(pkg: EngineeringPackage): string {
   const esc = (s: string) =>
     s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-  const lineCoords = pkg.polyline.map(([lat, lon]) => `${lon},${lat},0`).join(' ');
+
+  // Export every independent RouteGeometry as its own Placemark<LineString> (never concatenating!)
+  const routePlacemarks =
+    pkg.routeGeometries && pkg.routeGeometries.length > 0
+      ? pkg.routeGeometries
+          .map(
+            (rg) => `      <Placemark>
+        <name>${esc(rg.name)}</name>
+        <description>Status: ${esc(rg.assetStatus)} | Length: ${rg.lengthMeters}m | UTM Zone ${rg.utmZone}${rg.hemisphere}</description>
+        <styleUrl>#fiberRoute</styleUrl>
+        <LineString><tessellate>1</tessellate><coordinates>${rg.points.map(([lat, lon]) => `${lon},${lat},0`).join(' ')}</coordinates></LineString>
+      </Placemark>`
+          )
+          .join('\n')
+      : getPackageRoutePolylines(pkg)
+          .map(
+            (pts, idx) => `      <Placemark>
+        <name>${esc(pkg.meta.fibreCode)}${idx > 0 ? ` Leg ${idx + 1}` : ''}</name>
+        <styleUrl>#fiberRoute</styleUrl>
+        <LineString><tessellate>1</tessellate><coordinates>${pts.map(([lat, lon]) => `${lon},${lat},0`).join(' ')}</coordinates></LineString>
+      </Placemark>`
+          )
+          .join('\n');
 
   const sitePlacemarks = pkg.sites
     .map(
       (s) => `    <Placemark>
       <name>${esc(s.siteId)}</name>
-      <description>${esc(s.role)} Site (Port ${esc(s.port)}) — ${esc(pkg.meta.cableSpec)}</description>
+      <description>${esc(s.role)} Site (Port ${esc(s.port)}) | Status: ${esc(s.assetStatus || 'supplied')} — ${esc(pkg.meta.cableSpec)}</description>
       <Point><coordinates>${s.lon},${s.lat},0</coordinates></Point>
     </Placemark>`
     )
@@ -785,7 +1299,7 @@ export function exportPackageToKml(pkg: EngineeringPackage): string {
     .map(
       (n) => `    <Placemark>
       <name>${esc(n.id)}${n.jointCode ? ` (${esc(n.jointCode)})` : ''}</name>
-      <description>Interval: ${n.intervalMeters}m | Cumulative: ${n.cumulativeMeters}m | Road: ${esc(n.roadName)}</description>
+      <description>Interval: ${n.intervalMeters}m | Cumulative: ${n.cumulativeMeters}m | Road: ${esc(n.roadName)} | Status: ${esc(n.assetStatus || (n.verified ? 'verified' : 'proposed'))}</description>
       <Point><coordinates>${n.lon},${n.lat},0</coordinates></Point>
     </Placemark>`
     )
@@ -832,11 +1346,7 @@ export function exportPackageToKml(pkg: EngineeringPackage): string {
     </Style>
     <Folder>
       <name>Route</name>
-      <Placemark>
-        <name>${esc(pkg.meta.fibreCode)}</name>
-        <styleUrl>#fiberRoute</styleUrl>
-        <LineString><tessellate>1</tessellate><coordinates>${lineCoords}</coordinates></LineString>
-      </Placemark>
+${routePlacemarks}
     </Folder>
     <Folder>
       <name>Sites</name>

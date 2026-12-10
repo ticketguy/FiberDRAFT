@@ -24,8 +24,10 @@ import {
 import { EngineeringPackage, RouteLandmark } from '../types/engineering';
 import { haversineMeters } from '../lib/kmzParser';
 import {
+  getPackageRoutePolylines,
   inferLandmarkCategoryFromName,
   projectPointOntoRoute,
+  projectPointOntoRoutes,
 } from '../lib/utmGeometry';
 
 interface GoogleEarthGlobeViewProps {
@@ -145,7 +147,8 @@ const Map2DVectorOverlay: React.FC<{
   const animTimerRef = useRef<number | null>(null);
   const pulseLineRef = useRef<google.maps.Polyline | null>(null);
 
-  const routeKey = `${pkg.id}:${pkg.polyline.length}:${pkg.sites.length}:${showNeonArcs}`;
+  const routePolylines = useMemo(() => getPackageRoutePolylines(pkg), [pkg]);
+  const routeKey = `${pkg.id}:${routePolylines.length}:${pkg.polyline.length}:${pkg.sites.length}:${showNeonArcs}`;
 
   useEffect(() => {
     if (!map || !mapsLib) return;
@@ -158,57 +161,60 @@ const Map2DVectorOverlay: React.FC<{
       pulseLineRef.current = null;
     }
 
-    const path = pkg.polyline.map(([lat, lng]) => ({ lat, lng }));
-    if (path.length >= 2) {
-      // Fit bounds cleanly to active KMZ corridor
+    if (routePolylines.length > 0) {
       const bounds = new google.maps.LatLngBounds();
-      path.forEach((pt) => bounds.extend(pt));
+      routePolylines.forEach((pts, rIdx) => {
+        const path = pts.map(([lat, lng]) => ({ lat, lng }));
+        path.forEach((pt) => bounds.extend(pt));
+
+        // Outer neon cyan glow halo per independent route geometry
+        const glowLine = new mapsLib.Polyline({
+          path,
+          geodesic: true,
+          strokeColor: '#00F0FF',
+          strokeOpacity: 0.42,
+          strokeWeight: 9,
+          map,
+        });
+
+        // Core optical fiber trace per independent route geometry
+        const coreLine = new mapsLib.Polyline({
+          path,
+          geodesic: true,
+          strokeColor: '#FDE047',
+          strokeOpacity: 0.96,
+          strokeWeight: 3.2,
+          map,
+        });
+
+        overlaysRef.current.push(glowLine, coreLine);
+
+        if (rIdx === 0) {
+          const pulseSymbol: google.maps.Symbol = {
+            path: google.maps.SymbolPath.CIRCLE,
+            scale: 6.5,
+            fillColor: '#00F0FF',
+            fillOpacity: 1,
+            strokeColor: '#FFFFFF',
+            strokeWeight: 2,
+          };
+
+          const pulseLine = new mapsLib.Polyline({
+            path,
+            geodesic: true,
+            strokeOpacity: 0,
+            icons: [
+              { icon: pulseSymbol, offset: '0%' },
+              { icon: pulseSymbol, offset: '33%' },
+              { icon: pulseSymbol, offset: '66%' },
+            ],
+            map,
+          });
+          pulseLineRef.current = pulseLine;
+        }
+      });
+
       map.fitBounds(bounds, 56);
-
-      // Outer neon cyan glow halo
-      const glowLine = new mapsLib.Polyline({
-        path,
-        geodesic: true,
-        strokeColor: '#00F0FF',
-        strokeOpacity: 0.42,
-        strokeWeight: 9,
-        map,
-      });
-
-      // Core optical fiber trace
-      const coreLine = new mapsLib.Polyline({
-        path,
-        geodesic: true,
-        strokeColor: '#FDE047',
-        strokeOpacity: 0.96,
-        strokeWeight: 3.2,
-        map,
-      });
-
-      // Animated optical signal packet polyline using SVG circle symbol
-      const pulseSymbol: google.maps.Symbol = {
-        path: google.maps.SymbolPath.CIRCLE,
-        scale: 6.5,
-        fillColor: '#00F0FF',
-        fillOpacity: 1,
-        strokeColor: '#FFFFFF',
-        strokeWeight: 2,
-      };
-
-      const pulseLine = new mapsLib.Polyline({
-        path,
-        geodesic: true,
-        strokeOpacity: 0,
-        icons: [
-          { icon: pulseSymbol, offset: '0%' },
-          { icon: pulseSymbol, offset: '33%' },
-          { icon: pulseSymbol, offset: '66%' },
-        ],
-        map,
-      });
-
-      overlaysRef.current.push(glowLine, coreLine);
-      pulseLineRef.current = pulseLine;
     }
 
     // Elevated-style curved magenta telecom arcs between Tower Sites
@@ -329,12 +335,14 @@ const Photorealistic3DGlobe: React.FC<{
   const onSelectRef = useRef(onSelectPoint);
   onSelectRef.current = onSelectPoint;
 
-  const pkgKey = `${pkg.id}:${pkg.polyline.length}:${pkg.nodes.length}:${pkg.landmarks.length}:${showNeonArcs}:${globeMode}`;
+  const routePolylines = useMemo(() => getPackageRoutePolylines(pkg), [pkg]);
+  const pkgKey = `${pkg.id}:${routePolylines.length}:${pkg.polyline.length}:${pkg.nodes.length}:${pkg.landmarks.length}:${showNeonArcs}:${globeMode}`;
 
   const centerCoord = useMemo(() => {
-    if (pkg.polyline.length === 0) return { lat: 5.55, lng: 6.95, range: 9000 };
-    const lats = pkg.polyline.map((p) => p[0]);
-    const lngs = pkg.polyline.map((p) => p[1]);
+    const allPts = routePolylines.flat();
+    if (allPts.length === 0) return { lat: 5.55, lng: 6.95, range: 9000 };
+    const lats = allPts.map((p) => p[0]);
+    const lngs = allPts.map((p) => p[1]);
     const minLat = Math.min(...lats);
     const maxLat = Math.max(...lats);
     const minLng = Math.min(...lngs);
@@ -345,7 +353,7 @@ const Photorealistic3DGlobe: React.FC<{
       lng: (minLng + maxLng) / 2,
       range: Math.min(48000, Math.max(1600, Math.round(spanM * 1.45))),
     };
-  }, [pkg.id, pkg.polyline]);
+  }, [pkg.id, routePolylines]);
 
   // Mount <gmp-map-3d> imperatively (CF8: never pass complex objects via JSX attributes!)
   useEffect(() => {
@@ -390,29 +398,31 @@ const Photorealistic3DGlobe: React.FC<{
       container.appendChild(map3d);
       map3dRef.current = map3d;
 
-      // 1. Ground-clamped glowing cyan halo + red/yellow optical fiber trace
-      if (Polyline3DElement && pkg.polyline.length >= 2) {
-        const groundCoords = pkg.polyline.map(([lat, lng]) => ({ lat, lng, altitude: 6 }));
+      // 1. Ground-clamped glowing cyan halo + yellow optical fiber trace per independent route
+      if (Polyline3DElement && routePolylines.length > 0) {
+        routePolylines.forEach((pts) => {
+          const groundCoords = pts.map(([lat, lng]) => ({ lat, lng, altitude: 6 }));
 
-        const neonHalo = new Polyline3DElement({
-          strokeColor: 'rgba(0, 240, 255, 0.55)',
-          outerColor: 'rgba(0, 240, 255, 0.28)',
-          outerWidth: 0.45,
-          strokeWidth: 11,
-          altitudeMode: 'CLAMP_TO_GROUND',
-          drawsOccludedSegments: true,
-        });
-        neonHalo.coordinates = groundCoords;
-        map3d.append(neonHalo);
+          const neonHalo = new Polyline3DElement({
+            strokeColor: 'rgba(0, 240, 255, 0.55)',
+            outerColor: 'rgba(0, 240, 255, 0.28)',
+            outerWidth: 0.45,
+            strokeWidth: 11,
+            altitudeMode: 'CLAMP_TO_GROUND',
+            drawsOccludedSegments: true,
+          });
+          neonHalo.coordinates = groundCoords;
+          map3d.append(neonHalo);
 
-        const fiberCore = new Polyline3DElement({
-          strokeColor: '#FDE047',
-          strokeWidth: 4,
-          altitudeMode: 'CLAMP_TO_GROUND',
-          drawsOccludedSegments: true,
+          const fiberCore = new Polyline3DElement({
+            strokeColor: '#FDE047',
+            strokeWidth: 4,
+            altitudeMode: 'CLAMP_TO_GROUND',
+            drawsOccludedSegments: true,
+          });
+          fiberCore.coordinates = groundCoords;
+          map3d.append(fiberCore);
         });
-        fiberCore.coordinates = groundCoords;
-        map3d.append(fiberCore);
 
         // 2. Elevated 3D Neon Telecom Arcs ("airplane route simulation for telecom")
         arcPulseMarkersRef.current = [];
@@ -805,7 +815,17 @@ const PlacesCorridorScannerButton: React.FC<{
 
           const lat = loc.lat();
           const lon = loc.lng();
-          const proj = projectPointOntoRoute(lat, lon, pkg.polyline);
+          const proj =
+            pkg.routeGeometries && pkg.routeGeometries.length > 0
+              ? projectPointOntoRoutes(lat, lon, pkg.routeGeometries)
+              : (() => {
+                  const p = projectPointOntoRoute(lat, lon, pkg.polyline);
+                  return {
+                    ...p,
+                    cumulativeChainage: p.chainage,
+                    routeGeometryId: undefined as string | undefined,
+                  };
+                })();
           if (proj.offsetMeters > 80) continue;
 
           // Match nearest HH node
@@ -830,8 +850,9 @@ const PlacesCorridorScannerButton: React.FC<{
             side: proj.side,
             lat: Number(lat.toFixed(6)),
             lon: Number(lon.toFixed(6)),
-            chainage: proj.chainage,
+            chainage: proj.cumulativeChainage,
             offsetMeters: proj.offsetMeters,
+            routeGeometryId: proj.routeGeometryId,
             source: 'suggested', // Strictly marked "suggested", NEVER auto-confirmed!
             confirmed: false,
             placeId: p.id || undefined,

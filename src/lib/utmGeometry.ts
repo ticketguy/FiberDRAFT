@@ -4,6 +4,7 @@ import {
   EngineeringPackage,
   HandholeNode,
   LandmarkCategory,
+  RouteGeometry,
   RouteLandmark,
   SceneObject,
   SheetEditState,
@@ -11,6 +12,11 @@ import {
   ValidationCheck,
   ValidationReport,
 } from '../types/engineering';
+import {
+  getUtmZone,
+  validateCoordinateSystem,
+  validateWgs84Coordinate,
+} from './kmlXmlParser';
 import { haversineMeters, polylineLengthMeters } from './kmzParser';
 
 export interface UtmPoint {
@@ -27,16 +33,31 @@ export interface Pt2D {
 
 /**
  * Pure deterministic WGS84 -> UTM projection (Transverse Mercator, WGS84 ellipsoid).
+ * Validates WGS84/UTM bounds before computing metric projection.
  * Runs in code only — the AI model never outputs coordinates.
  */
 export function wgs84ToUtm(lat: number, lon: number, forcedZone?: number): UtmPoint {
+  const issue = validateWgs84Coordinate(lat, lon, {
+    requireUtmDomain: true,
+    allowNullIsland: false,
+  });
+  if (issue) {
+    throw new Error(`Invalid coordinate for UTM projection [${issue.code}]: ${issue.message}`);
+  }
+  if (
+    forcedZone !== undefined &&
+    (!Number.isInteger(forcedZone) || forcedZone < 1 || forcedZone > 60)
+  ) {
+    throw new Error(`Invalid forced UTM zone: ${String(forcedZone)} (must be integer 1..60).`);
+  }
+
   const a = 6378137.0; // WGS84 semi-major axis
   const f = 1 / 298.257223563;
   const k0 = 0.9996;
   const e2 = f * (2 - f);
   const ep2 = e2 / (1 - e2);
 
-  const zone = forcedZone ?? Math.floor((lon + 180) / 6) + 1;
+  const zone = forcedZone ?? getUtmZone(lon);
   const lon0 = ((zone - 1) * 6 - 180 + 3) * (Math.PI / 180);
 
   const phi = (lat * Math.PI) / 180;
@@ -109,7 +130,7 @@ export function projectPointOntoRoute(
     };
   }
 
-  const refZone = Math.floor((polyline[0][1] + 180) / 6) + 1;
+  const refZone = getUtmZone(polyline[0][1]);
   const utmPoly = polyline.map(([la, lo]) => wgs84ToUtm(la, lo, refZone));
   const pt = wgs84ToUtm(lat, lon, refZone);
 
@@ -161,6 +182,82 @@ export function projectPointOntoRoute(
     projNorthing: bestProjN,
     utmZone: refZone,
   };
+}
+
+/**
+ * Returns every independent route polyline on an EngineeringPackage without concatenating
+ * disconnected routes into an artificial single path.
+ */
+export function getPackageRoutePolylines(pkg: EngineeringPackage): Array<Array<[number, number]>> {
+  if (pkg.routeGeometries && pkg.routeGeometries.length > 0) {
+    return pkg.routeGeometries
+      .filter((rg) => rg.points.length >= 2)
+      .map((rg) => rg.points);
+  }
+  return pkg.polyline.length >= 2 ? [pkg.polyline] : [];
+}
+
+/**
+ * Projects a WGS84 point onto the nearest independent RouteGeometry without bridging
+ * across disconnected route legs. Uses each leg's own UTM zone for metric projection.
+ */
+export function projectPointOntoRoutes(
+  lat: number,
+  lon: number,
+  routeGeometries: RouteGeometry[]
+): {
+  routeGeometryId: string;
+  routeIndex: number;
+  legChainage: number;
+  cumulativeChainage: number;
+  side: 'left' | 'right';
+  offsetMeters: number;
+  utmZone: number;
+} {
+  if (routeGeometries.length === 0) {
+    const u = wgs84ToUtm(lat, lon);
+    return {
+      routeGeometryId: 'route-geo-1',
+      routeIndex: 0,
+      legChainage: 0,
+      cumulativeChainage: 0,
+      side: 'left',
+      offsetMeters: 0,
+      utmZone: u.zone,
+    };
+  }
+
+  let best = {
+    routeGeometryId: routeGeometries[0].id,
+    routeIndex: 0,
+    legChainage: 0,
+    cumulativeChainage: 0,
+    side: 'left' as 'left' | 'right',
+    offsetMeters: Infinity,
+    utmZone: routeGeometries[0].utmZone,
+  };
+
+  let priorLegsLength = 0;
+  for (let i = 0; i < routeGeometries.length; i++) {
+    const rg = routeGeometries[i];
+    if (rg.points.length >= 2) {
+      const proj = projectPointOntoRoute(lat, lon, rg.points);
+      if (proj.offsetMeters < best.offsetMeters) {
+        best = {
+          routeGeometryId: rg.id,
+          routeIndex: i,
+          legChainage: proj.chainage,
+          cumulativeChainage: Math.round(priorLegsLength + proj.chainage),
+          side: proj.side,
+          offsetMeters: proj.offsetMeters,
+          utmZone: proj.utmZone,
+        };
+      }
+    }
+    priorLegsLength += rg.lengthMeters;
+  }
+
+  return best;
 }
 
 /** Perpendicular distance from point p to line segment a-b. */
@@ -274,8 +371,15 @@ export function inferLandmarkCategoryFromName(name: string, types?: string[]): L
 export function scoreAndSelectLandmarks(
   candidates: RouteLandmark[],
   nodes: HandholeNode[],
-  polyline: Array<[number, number]>
+  polylineOrRoutes: Array<[number, number]> | RouteGeometry[]
 ): RouteLandmark[] {
+  const isRouteGeometries =
+    polylineOrRoutes.length > 0 &&
+    typeof polylineOrRoutes[0] === 'object' &&
+    !Array.isArray(polylineOrRoutes[0]);
+  const routeGeometries = isRouteGeometries ? (polylineOrRoutes as RouteGeometry[]) : null;
+  const polyline = isRouteGeometries ? [] : (polylineOrRoutes as Array<[number, number]>);
+
   const seenNames = new Set<string>();
   const roadChangeChainages: number[] = [];
 
@@ -306,12 +410,21 @@ export function scoreAndSelectLandmarks(
     let chainage = lm.chainage;
     let offsetMeters = lm.offsetMeters;
     let side = lm.side;
+    let routeGeometryId = lm.routeGeometryId;
 
-    if (typeof lm.lat === 'number' && typeof lm.lon === 'number' && polyline.length >= 2) {
-      const proj = projectPointOntoRoute(lm.lat, lm.lon, polyline);
-      chainage = proj.chainage;
-      offsetMeters = proj.offsetMeters;
-      side = proj.side;
+    if (typeof lm.lat === 'number' && typeof lm.lon === 'number') {
+      if (routeGeometries && routeGeometries.length > 0) {
+        const proj = projectPointOntoRoutes(lm.lat, lm.lon, routeGeometries);
+        chainage = proj.cumulativeChainage;
+        offsetMeters = proj.offsetMeters;
+        side = proj.side;
+        routeGeometryId = proj.routeGeometryId;
+      } else if (polyline.length >= 2) {
+        const proj = projectPointOntoRoute(lm.lat, lm.lon, polyline);
+        chainage = proj.chainage;
+        offsetMeters = proj.offsetMeters;
+        side = proj.side;
+      }
     }
 
     // Distance filter: 80m corridor rule for suggested places (pinned ground truth always honored!)
@@ -365,6 +478,7 @@ export function scoreAndSelectLandmarks(
       side,
       chainage: chainage ?? nearestNode?.cumulativeMeters ?? 0,
       offsetMeters: offsetMeters ?? 18,
+      routeGeometryId: routeGeometryId ?? nearestNode?.routeGeometryId,
       source,
       confirmed: lm.confirmed ?? isPinnedOrUser,
       score,
@@ -534,8 +648,26 @@ export function buildSheetSceneGraph(
     };
   }
 
-  const refZone = Math.floor((groupNodes[0].lon + 180) / 6) + 1;
-  const fullPolyline = pkg.polyline.length >= 2 ? pkg.polyline : pkg.nodes.map((n) => [n.lat, n.lon] as [number, number]);
+  const groupRouteId = groupNodes[0].routeGeometryId;
+  const matchingRouteGeometry = groupRouteId
+    ? pkg.routeGeometries?.find((rg) => rg.id === groupRouteId)
+    : undefined;
+  const sameRoutePrev =
+    prevNode && (!groupRouteId || prevNode.routeGeometryId === groupRouteId)
+      ? prevNode
+      : undefined;
+  const sameRouteNext =
+    nextNode && (!groupRouteId || nextNode.routeGeometryId === groupRouteId)
+      ? nextNode
+      : undefined;
+
+  const refZone = matchingRouteGeometry?.utmZone ?? getUtmZone(groupNodes[0].lon);
+  const fullPolyline =
+    matchingRouteGeometry && matchingRouteGeometry.points.length >= 2
+      ? matchingRouteGeometry.points
+      : pkg.polyline.length >= 2
+        ? pkg.polyline
+        : groupNodes.map((n) => [n.lat, n.lon] as [number, number]);
   const fullUtm = fullPolyline.map(([lat, lon]) => wgs84ToUtm(lat, lon, refZone));
 
   const findNearestUtmIdx = (lat: number, lon: number) => {
@@ -580,8 +712,12 @@ export function buildSheetSceneGraph(
   let localPoly = sliceUtm.map(toLocal);
 
   if (localNodes.length === 1) {
-    const prevL = prevNode ? toLocal(wgs84ToUtm(prevNode.lat, prevNode.lon, refZone)) : { x: -220, y: 0 };
-    const nextL = nextNode ? toLocal(wgs84ToUtm(nextNode.lat, nextNode.lon, refZone)) : { x: 220, y: 0 };
+    const prevL = sameRoutePrev
+      ? toLocal(wgs84ToUtm(sameRoutePrev.lat, sameRoutePrev.lon, refZone))
+      : { x: -220, y: 0 };
+    const nextL = sameRouteNext
+      ? toLocal(wgs84ToUtm(sameRouteNext.lat, sameRouteNext.lon, refZone))
+      : { x: 220, y: 0 };
     const dx = nextL.x - prevL.x || 1;
     const dy = nextL.y - prevL.y || 0;
     const len = Math.hypot(dx, dy) || 1;
@@ -977,10 +1113,59 @@ export function buildSheetSceneGraph(
 export function validateEngineeringPackage(pkg: EngineeringPackage): ValidationReport {
   const checks: ValidationCheck[] = [];
 
-  // 1. Route length vs KMZ polyline length within 2%
-  const kmzLengthMeters =
-    pkg.kmzOriginalLengthMeters ??
-    (pkg.polyline.length >= 2 ? polylineLengthMeters(pkg.polyline) : 0);
+  // 0. Coordinate Reference System & Source Coordinate Integrity
+  const allCoordSamples: Array<{ lat: number; lon: number; featureName?: string }> = [];
+  const routePolylines = getPackageRoutePolylines(pkg);
+  routePolylines.forEach((pts, idx) => {
+    pts.forEach(([lat, lon]) => {
+      allCoordSamples.push({ lat, lon, featureName: pkg.routeGeometries?.[idx]?.name || `Route ${idx + 1}` });
+    });
+  });
+  pkg.sites.forEach((s) => allCoordSamples.push({ lat: s.lat, lon: s.lon, featureName: s.siteId }));
+  pkg.nodes.forEach((n) => allCoordSamples.push({ lat: n.lat, lon: n.lon, featureName: n.id }));
+
+  const crsReport = validateCoordinateSystem(allCoordSamples);
+  const parseErrors = (pkg.parseDiagnostics || []).filter((d) => d.severity === 'error');
+  const crsErrors = crsReport.issues.filter((i) => i.severity === 'error');
+  const crsWarnings = crsReport.issues.filter((i) => i.severity === 'warning');
+
+  if (crsErrors.length > 0 || parseErrors.length > 0) {
+    checks.push({
+      id: 'val-crs',
+      rule: 'Coordinate System & WGS84/UTM Integrity',
+      status: 'fail',
+      message: `${crsErrors.length + parseErrors.length} coordinate validation error(s): ${(crsErrors[0] || parseErrors[0]).message}`,
+      sheetRef: 'Sheet 1',
+      sheetNumber: 1,
+    });
+  } else if (crsWarnings.length > 0) {
+    checks.push({
+      id: 'val-crs',
+      rule: 'Coordinate System & WGS84/UTM Integrity',
+      status: 'warn',
+      message: `UTM Zone(s) ${crsReport.utmZones.join(', ')}${crsReport.hemispheres.join('/')}: ${crsWarnings[0].message}`,
+      sheetRef: 'Sheet 3',
+      sheetNumber: 3,
+    });
+  } else {
+    checks.push({
+      id: 'val-crs',
+      rule: 'Coordinate System & WGS84/UTM Integrity',
+      status: 'pass',
+      message: `All ${allCoordSamples.length} coordinates validated within UTM Zone ${crsReport.utmZones.join(', ')}${crsReport.hemispheres.join('/')}.`,
+      sheetRef: 'Sheet 3',
+      sheetNumber: 3,
+    });
+  }
+
+  // 1. Route length vs independent KMZ route geometries within 2% (never concatenating disconnected legs)
+  const independentGeomsLength =
+    pkg.routeGeometries && pkg.routeGeometries.length > 0
+      ? pkg.routeGeometries.reduce((sum, rg) => sum + rg.lengthMeters, 0)
+      : pkg.polyline.length >= 2
+        ? polylineLengthMeters(pkg.polyline)
+        : 0;
+  const kmzLengthMeters = pkg.kmzOriginalLengthMeters ?? independentGeomsLength;
   const routeLengthMeters =
     pkg.nodes[pkg.nodes.length - 1]?.cumulativeMeters ||
     pkg.routes.reduce((s, r) => s + r.lengthMeters, 0);
@@ -1003,7 +1188,7 @@ export function validateEngineeringPackage(pkg: EngineeringPackage): ValidationR
       id: 'val-length',
       rule: 'KMZ Route Length Tolerance (≤ 2%)',
       status: 'pass',
-      message: `Route length (${routeLengthMeters.toLocaleString()}m) matches KMZ polyline (${kmzLengthMeters.toLocaleString()}m) within ${lengthDriftPercent}%.`,
+      message: `Route length (${routeLengthMeters.toLocaleString()}m) matches independent KMZ route geometry (${kmzLengthMeters.toLocaleString()}m) within ${lengthDriftPercent}%.`,
       sheetRef: 'Sheet 1',
       sheetNumber: 1,
     });
@@ -1012,9 +1197,68 @@ export function validateEngineeringPackage(pkg: EngineeringPackage): ValidationR
       id: 'val-length',
       rule: 'KMZ Route Length Tolerance (≤ 2%)',
       status: 'fail',
-      message: `Route length drift is ${lengthDriftPercent}% (table: ${routeLengthMeters.toLocaleString()}m vs KMZ polyline: ${kmzLengthMeters.toLocaleString()}m — exceeds 2% threshold).`,
+      message: `Route length drift is ${lengthDriftPercent}% (table: ${routeLengthMeters.toLocaleString()}m vs KMZ route geometry: ${kmzLengthMeters.toLocaleString()}m — exceeds 2% threshold).`,
       sheetRef: 'Sheet 1',
       sheetNumber: 1,
+    });
+  }
+
+  // 1b. Disconnected Route Topology Check
+  if (pkg.routeGeometries && pkg.routeGeometries.length > 1) {
+    const disconnectedLegs = pkg.routeGeometries.filter(
+      (rg, idx) => idx > 0 && !rg.connectedToPrevious
+    );
+    if (disconnectedLegs.length > 0) {
+      checks.push({
+        id: 'val-route-topology',
+        rule: 'Independent Route Topology Preservation',
+        status: 'warn',
+        message: `${pkg.routeGeometries.length} separate route geometries preserved (${disconnectedLegs.length} disconnected leg${disconnectedLegs.length === 1 ? '' : 's'} kept independent — not artificially joined).`,
+        sheetRef: 'Sheet 3',
+        sheetNumber: 3,
+      });
+    } else {
+      checks.push({
+        id: 'val-route-topology',
+        rule: 'Independent Route Topology Preservation',
+        status: 'pass',
+        message: `All ${pkg.routeGeometries.length} route geometries preserved with continuous junction topology.`,
+        sheetRef: 'Sheet 3',
+        sheetNumber: 3,
+      });
+    }
+  }
+
+  // 1c. Asset Lifecycle & Verification Integrity (Proposed / Auto-Generated Assets Must NEVER Be Verified)
+  const falselyVerifiedNodes = pkg.nodes.filter(
+    (n) => n.verified && (n.isAutoGenerated || n.assetStatus === 'proposed')
+  );
+  const autoProposedCount = pkg.nodes.filter(
+    (n) => n.isAutoGenerated || n.assetStatus === 'proposed'
+  ).length;
+
+  if (falselyVerifiedNodes.length > 0) {
+    checks.push({
+      id: 'val-verification-integrity',
+      rule: 'Proposed vs Verified Asset Integrity',
+      status: 'fail',
+      message: `${falselyVerifiedNodes.length} automatically proposed handhole(s) (${falselyVerifiedNodes.slice(0, 4).map((n) => n.id).join(', ')}) are falsely marked as physically verified.`,
+      sheetRef: 'Strip Maps',
+    });
+  } else if (pkg.meta.stage === 'AS-BUILT' && autoProposedCount > 0) {
+    checks.push({
+      id: 'val-verification-integrity',
+      rule: 'Proposed vs Verified Asset Integrity',
+      status: 'warn',
+      message: `${autoProposedCount} auto-proposed handhole(s) remain unverified in AS-BUILT stage pending physical field survey confirmation.`,
+      sheetRef: 'Strip Maps',
+    });
+  } else {
+    checks.push({
+      id: 'val-verification-integrity',
+      rule: 'Proposed vs Verified Asset Integrity',
+      status: 'pass',
+      message: `Asset provenance intact: zero proposed/auto-generated assets are marked physically verified.`,
     });
   }
 

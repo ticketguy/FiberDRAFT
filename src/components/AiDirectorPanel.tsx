@@ -465,7 +465,18 @@ export const AiDirectorPanel: React.FC<AiDirectorPanelProps> = ({
                   </div>
                   <div className="text-[11px] font-mono text-slate-600 tabular-nums">
                     {(parsedKmz.totalLengthMeters / 1000).toFixed(2)} km ·{' '}
-                    {parsedKmz.polylines.length} path · {parsedKmz.placemarks.length} pins
+                    {parsedKmz.polylines.length} route{parsedKmz.polylines.length === 1 ? '' : 's'} ·{' '}
+                    {parsedKmz.placemarks.length} pins
+                  </div>
+                  <div className="text-[10.5px] font-mono text-slate-500">
+                    UTM {parsedKmz.coordinateSystem.utmZones.join('/')}
+                    {parsedKmz.coordinateSystem.hemispheres.join('/')}
+                    {parsedKmz.disconnectedRouteCount > 0
+                      ? ` · ${parsedKmz.disconnectedRouteCount} disconnected leg${parsedKmz.disconnectedRouteCount === 1 ? '' : 's'}`
+                      : ''}
+                    {parsedKmz.parseDiagnostics.length > 0
+                      ? ` · ${parsedKmz.parseDiagnostics.length} diagnostic${parsedKmz.parseDiagnostics.length === 1 ? '' : 's'}`
+                      : ''}
                   </div>
                 </div>
               ) : (
