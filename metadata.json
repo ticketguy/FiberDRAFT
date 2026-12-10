@@ -1,0 +1,6 @@
+{
+  "name": "FibreDraft AI",
+  "description": "Automated KMZ (HLD) to LLD and As-Built FTTS fiber optic engineering drawing generator and QA auditor.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
