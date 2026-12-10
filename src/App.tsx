@@ -1564,6 +1564,14 @@ export default function App() {
               onAddCurrentToCorpus={handleAddCurrentToCorpus}
               onRemoveCustomPackage={handleRemoveCustomPackage}
               onLoadPackage={handleLoadReferencePackage}
+              trainingWriteToken={trainingWriteToken}
+              onTrainingWriteTokenChange={setTrainingWriteToken}
+              projectId={pkg.id}
+              rootReferenceId={trainingLineageByProject[pkg.id]?.rootReferenceId}
+              headRevisionId={trainingLineageByProject[pkg.id]?.headRevisionId}
+              onRegisterManualReference={handleRegisterManualReference}
+              onLinkActivePackageAsReference={handleLinkActivePackageAsReference}
+              onApproveTrainingRevision={handleApproveTrainingRevision}
             />
           )}
         </main>
