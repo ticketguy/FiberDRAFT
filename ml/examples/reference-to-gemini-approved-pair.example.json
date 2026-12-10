@@ -1,0 +1,62 @@
+{
+  "schema_version": "1.0",
+  "pair_id": "project-001-original-to-gemini-edit-001",
+  "project_id": "project-001",
+  "task_type": "instructional_edit",
+  "root_reference": {
+    "revision_id": "manual-reference-001",
+    "source_file_name": "REPLACE_WITH_THE_EXACT_HAND_DESIGNED_ORIGINAL.pdf",
+    "source_file_uri": "gs://YOUR_BUCKET/raw/references/REPLACE_WITH_ORIGINAL_FILE",
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "locked": true,
+    "author_label": "Original human-designed reference",
+    "notes": "Example only. Replace the file URI and SHA-256 with the exact original file. Never overwrite this object."
+  },
+  "input": {
+    "revision_id": "manual-reference-001-package",
+    "revision_kind": "manual_reference",
+    "engineering_package": {
+      "id": "source-package-snapshot",
+      "meta": {},
+      "routes": [],
+      "sites": [],
+      "nodes": [],
+      "crossings": [],
+      "landmarks": [],
+      "polyline": [],
+      "qaIssues": [],
+      "updatedAt": "2026-12-11T00:00:00Z"
+    }
+  },
+  "target": {
+    "revision_id": "gemini-edit-001",
+    "revision_kind": "gemini_edit",
+    "approval_status": "approved",
+    "approved_by": "engineer-reviewer-label",
+    "approved_at": "2026-12-11T00:00:00Z",
+    "engineering_package": {
+      "id": "gemini-edited-package-snapshot",
+      "meta": {},
+      "routes": [],
+      "sites": [],
+      "nodes": [],
+      "crossings": [],
+      "landmarks": [],
+      "polyline": [],
+      "qaIssues": [],
+      "updatedAt": "2026-12-11T00:00:00Z"
+    }
+  },
+  "instruction": "Replace this with the exact Gemini Design Director instruction that produced the edited revision.",
+  "model_context": {
+    "provider": "Google",
+    "model_id": "REPLACE_WITH_ACTUAL_MODEL_ID",
+    "generation_id": "REPLACE_WITH_GENERATION_ID"
+  },
+  "created_at": "2026-12-11T00:00:00Z",
+  "application": {
+    "name": "FiberDraft",
+    "version": "REPLACE_WITH_APP_VERSION",
+    "git_commit": "REPLACE_WITH_GIT_COMMIT"
+  }
+}
