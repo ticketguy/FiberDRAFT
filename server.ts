@@ -3,6 +3,8 @@ import express from 'express';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI, Type } from '@google/genai';
+import { Storage } from '@google-cloud/storage';
+import { createHash, randomUUID, timingSafeEqual } from 'crypto';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -88,7 +90,268 @@ function handleApiError(res: express.Response, err: unknown) {
 
 async function createServer() {
   const app = express();
-  app.use(express.json({ limit: '10mb' }));
+  app.use(express.json({ limit: '30mb' }));
+
+
+  // ---------------------------------------------------------------------------
+  // FiberDraft immutable training-data ledger (Google Cloud Storage)
+  // Writes require a server-side token configured as
+  // FIBREDRAFT_TRAINING_WRITE_TOKEN. The browser only holds the token in memory.
+  // ---------------------------------------------------------------------------
+  const trainingBucketName = process.env.FIBREDRAFT_TRAINING_BUCKET || '';
+  const trainingStorage = new Storage();
+  const safeSegment = (value: unknown, fieldName: string): string => {
+    if (typeof value !== 'string' || !/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,119}$/.test(value)) {
+      throw new Error(`Invalid ${fieldName}.`);
+    }
+    return value;
+  };
+  const requireTrainingWriteAccess: express.RequestHandler = (req, res, next) => {
+    const expected = process.env.FIBREDRAFT_TRAINING_WRITE_TOKEN || '';
+    const supplied = (req.header('authorization') || '').replace(/^Bearer\\s+/i, '');
+    if (!trainingBucketName) {
+      res.status(503).json({ error: 'Training Cloud Storage is not configured. Set FIBREDRAFT_TRAINING_BUCKET.' });
+      return;
+    }
+    if (!expected) {
+      res.status(503).json({ error: 'Training writes are disabled. Configure FIBREDRAFT_TRAINING_WRITE_TOKEN on the server.' });
+      return;
+    }
+    if (!supplied) {
+      res.status(401).json({ error: 'Training write authorization is required.' });
+      return;
+    }
+    const expectedBuffer = Buffer.from(expected);
+    const suppliedBuffer = Buffer.from(supplied);
+    if (expectedBuffer.length !== suppliedBuffer.length || !timingSafeEqual(expectedBuffer, suppliedBuffer)) {
+      res.status(403).json({ error: 'Training write authorization failed.' });
+      return;
+    }
+    next();
+  };
+  const saveTrainingJson = async (
+    objectName: string,
+    value: unknown,
+    metadata: Record<string, string> = {}
+  ) => {
+    const body = Buffer.from(JSON.stringify(value, null, 2) + '\\n', 'utf8');
+    const file = trainingStorage.bucket(trainingBucketName).file(objectName);
+    await file.save(body, {
+      resumable: false,
+      preconditionOpts: { ifGenerationMatch: 0 },
+      metadata: {
+        contentType: 'application/json; charset=utf-8',
+        metadata: { ...metadata, sha256: createHash('sha256').update(body).digest('hex') },
+      },
+    });
+    return {
+      objectUri: `gs://${trainingBucketName}/${objectName}`,
+      sha256: createHash('sha256').update(body).digest('hex'),
+    };
+  };
+
+  app.get('/api/training/status', (_req, res) => {
+    res.json({
+      configured: Boolean(trainingBucketName),
+      bucket: trainingBucketName || undefined,
+      region: process.env.GOOGLE_CLOUD_LOCATION || 'europe-west1',
+      writeEnabled: Boolean(trainingBucketName && process.env.FIBREDRAFT_TRAINING_WRITE_TOKEN),
+      message: trainingBucketName
+        ? 'Cloud Storage bucket is configured.'
+        : 'Set FIBREDRAFT_TRAINING_BUCKET to enable cloud-backed revision history.',
+    });
+  });
+
+  app.post(
+    '/api/training/projects/:projectId/reference',
+    requireTrainingWriteAccess,
+    express.raw({ type: 'application/octet-stream', limit: '100mb' }),
+    async (req, res) => {
+      try {
+        const projectId = safeSegment(req.params.projectId, 'projectId');
+        if (!Buffer.isBuffer(req.body) || req.body.length === 0) {
+          return res.status(400).json({ error: 'Upload an original drawing file.' });
+        }
+        if (req.body.length > 100 * 1024 * 1024) {
+          return res.status(413).json({ error: 'Original drawing exceeds the 100 MB upload limit.' });
+        }
+        let sourceFileName = req.header('x-fibredraft-filename') || 'manual-reference.bin';
+        try { sourceFileName = decodeURIComponent(sourceFileName); } catch { /* keep raw filename */ }
+        sourceFileName = sourceFileName.split(/[\\/]/).pop() || 'manual-reference.bin';
+        sourceFileName = sourceFileName.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 160);
+        const contentType = (req.header('x-fibredraft-content-type') || 'application/octet-stream').slice(0, 120);
+        const sha256 = createHash('sha256').update(req.body).digest('hex');
+        const rootReferenceId = `manual-${sha256.slice(0, 24)}`;
+        const objectName = `projects/${projectId}/references/${rootReferenceId}/source/${sourceFileName}`;
+        const sourceFile = trainingStorage.bucket(trainingBucketName).file(objectName);
+        await sourceFile.save(req.body, {
+          resumable: false,
+          preconditionOpts: { ifGenerationMatch: 0 },
+          metadata: {
+            contentType,
+            metadata: { sha256, rootReferenceId, projectId, locked: 'true', source: 'manual-reference' },
+          },
+        });
+        const createdAt = new Date().toISOString();
+        const reference = {
+          rootReferenceId,
+          projectId,
+          sourceFileName,
+          sourceFileUri: `gs://${trainingBucketName}/${objectName}`,
+          sha256,
+          sizeBytes: req.body.length,
+          contentType,
+          locked: true,
+          createdAt,
+        };
+        await saveTrainingJson(
+          `projects/${projectId}/references/${rootReferenceId}/manifest.json`,
+          reference,
+          { rootReferenceId, projectId, locked: 'true' }
+        );
+        return res.status(201).json(reference);
+      } catch (err) {
+        const message = err instanceof Error ? err.message : 'Unable to store original drawing.';
+        if (message.includes('412') || message.includes('Precondition')) {
+          return res.status(409).json({ error: 'An object already exists at this immutable reference path.' });
+        }
+        console.error('[FiberDraft Training Reference Error]', err);
+        return res.status(500).json({ error: message });
+      }
+    }
+  );
+
+  app.post(
+    '/api/training/projects/:projectId/revisions',
+    requireTrainingWriteAccess,
+    async (req, res) => {
+      try {
+        const projectId = safeSegment(req.params.projectId, 'projectId');
+        const {
+          revisionId,
+          parentRevisionId,
+          rootReferenceId,
+          revisionKind,
+          instruction,
+          modelContext,
+          engineeringPackage,
+          createdAt,
+        } = req.body || {};
+        const safeRevisionId = safeSegment(revisionId, 'revisionId');
+        if (!engineeringPackage || typeof engineeringPackage !== 'object' || Array.isArray(engineeringPackage)) {
+          return res.status(400).json({ error: 'A complete engineeringPackage snapshot is required.' });
+        }
+        const allowedKinds = new Set([
+          'manual_reference',
+          'deterministic_baseline',
+          'gemini_edit',
+          'human_edit',
+          'qa_corrected',
+          'model_inference',
+          'fibredraft_output',
+        ]);
+        if (!allowedKinds.has(revisionKind)) {
+          return res.status(400).json({ error: 'Unsupported revisionKind.' });
+        }
+        const safeParent = parentRevisionId ? safeSegment(parentRevisionId, 'parentRevisionId') : null;
+        const safeRoot = rootReferenceId ? safeSegment(rootReferenceId, 'rootReferenceId') : null;
+        if (revisionKind === 'manual_reference' && (safeParent || !safeRoot)) {
+          return res.status(400).json({ error: 'A manual_reference must be a root revision linked to a registered source file.' });
+        }
+        const record = {
+          projectId,
+          revisionId: safeRevisionId,
+          parentRevisionId: safeParent,
+          rootReferenceId: safeRoot,
+          revisionKind,
+          instruction: typeof instruction === 'string' ? instruction.slice(0, 12000) : '',
+          modelContext: modelContext && typeof modelContext === 'object' ? modelContext : {},
+          engineeringPackage,
+          createdAt: typeof createdAt === 'string' ? createdAt : new Date().toISOString(),
+        };
+        const objectName = `projects/${projectId}/revisions/${safeRevisionId}.json`;
+        const saved = await saveTrainingJson(objectName, record, {
+          projectId,
+          revisionId: safeRevisionId,
+          revisionKind,
+          rootReferenceId: safeRoot || '',
+        });
+        return res.status(201).json({ ...record, ...saved });
+      } catch (err) {
+        const message = err instanceof Error ? err.message : 'Unable to save training revision.';
+        if (message.includes('412') || message.includes('Precondition')) {
+          return res.status(409).json({ error: 'Revision IDs are immutable and this revision already exists.' });
+        }
+        console.error('[FiberDraft Training Revision Error]', err);
+        return res.status(500).json({ error: message });
+      }
+    }
+  );
+
+  app.get(
+    '/api/training/projects/:projectId/revisions',
+    requireTrainingWriteAccess,
+    async (req, res) => {
+      try {
+        const projectId = safeSegment(req.params.projectId, 'projectId');
+        const bucket = trainingStorage.bucket(trainingBucketName);
+        const [revisionFiles] = await bucket.getFiles({ prefix: `projects/${projectId}/revisions/` });
+        const [approvalFiles] = await bucket.getFiles({ prefix: `projects/${projectId}/approvals/` });
+        const readJson = async (file: any) => {
+          const [buffer] = await file.download();
+          return JSON.parse(buffer.toString('utf8'));
+        };
+        const revisions = await Promise.all(revisionFiles.filter((file: any) => file.name.endsWith('.json')).map(readJson));
+        const approvals = await Promise.all(approvalFiles.filter((file: any) => file.name.endsWith('.json')).map(readJson));
+        revisions.sort((a: any, b: any) => String(a.createdAt).localeCompare(String(b.createdAt)));
+        approvals.sort((a: any, b: any) => String(a.createdAt).localeCompare(String(b.createdAt)));
+        return res.json({ revisions, approvals });
+      } catch (err) {
+        console.error('[FiberDraft Training History Error]', err);
+        return res.status(500).json({ error: 'Unable to load training revision history.' });
+      }
+    }
+  );
+
+  app.post(
+    '/api/training/projects/:projectId/approvals',
+    requireTrainingWriteAccess,
+    async (req, res) => {
+      try {
+        const projectId = safeSegment(req.params.projectId, 'projectId');
+        const revisionId = safeSegment(req.body?.revisionId, 'revisionId');
+        const approvedBy = typeof req.body?.approvedBy === 'string' ? req.body.approvedBy.trim().slice(0, 160) : '';
+        const status = req.body?.status;
+        if (!approvedBy) return res.status(400).json({ error: 'Reviewer name or ID is required.' });
+        if (status !== 'approved' && status !== 'rejected') {
+          return res.status(400).json({ error: 'status must be approved or rejected.' });
+        }
+        const revisionPath = `projects/${projectId}/revisions/${revisionId}.json`;
+        const [revisionExists] = await trainingStorage.bucket(trainingBucketName).file(revisionPath).exists();
+        if (!revisionExists) return res.status(404).json({ error: 'Revision not found.' });
+        const record = {
+          eventId: randomUUID(),
+          projectId,
+          revisionId,
+          status,
+          approvedBy,
+          createdAt: new Date().toISOString(),
+          qaSummary: typeof req.body?.qaSummary === 'string' ? req.body.qaSummary.slice(0, 4000) : '',
+        };
+        const objectName = `projects/${projectId}/approvals/${revisionId}/${record.eventId}.json`;
+        const saved = await saveTrainingJson(objectName, record, {
+          projectId,
+          revisionId,
+          approvalStatus: status,
+          approvedBy,
+        });
+        return res.status(201).json({ ...record, objectUri: saved.objectUri });
+      } catch (err) {
+        console.error('[FiberDraft Training Approval Error]', err);
+        return res.status(500).json({ error: 'Unable to record engineer approval.' });
+      }
+    }
+  );
 
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true, model: DEFAULT_MODEL, referenceCorpusCount: 9 });
