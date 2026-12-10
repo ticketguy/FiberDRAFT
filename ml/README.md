@@ -1,0 +1,75 @@
+# FiberDraft ML workspace — v1 foundation
+
+This directory is the first independent training-data foundation for FiberDraft. It does **not** yet start a GPU job or silently enroll generated output as ground truth.
+
+## Non-negotiable source-of-truth policy
+
+1. The exact original drawing manually designed by the engineer is the canonical, immutable root reference. Store its original bytes in a private Cloud Storage `raw/references/` path, compute SHA-256, mark the reference `locked: true`, and never overwrite that object.
+2. A Gemini edit is a child revision, not a replacement for the manual reference. Save the exact instruction, model/provider ID, output revision, and parent revision.
+3. A new FiberDraft inference output is a candidate revision. It becomes an eligible training target only after an engineer approves it and records reviewer + timestamp + QA evidence.
+4. Future FiberDraft projects are first-class data sources. Record every meaningful revision and its lineage, regardless of whether the initial design came from a hand drawing, a new KMZ/HLD, a human CAD edit, Gemini, or a future FiberDraft model.
+5. Split data by whole `project_id`, never by random rows from the same project. This prevents closely related sheets/revisions from leaking across train, validation, and test.
+6. Suggested third-party place/landmark records (`source: "suggested"`) are excluded from training exports until separately verified and sourced.
+
+## Fingerprint the exact original file
+
+After locating the original drawing that you personally designed, calculate its SHA-256 before uploading or editing it:
+
+```bash
+python hash_reference.py /path/to/the-original-drawing.pdf
+```
+
+After uploading the unchanged file to the private bucket, repeat with `--gcs-uri gs://YOUR_BUCKET/raw/references/YOUR_EXACT_FILENAME` so the output includes its immutable object URI. The command reads the file only; it does not modify it.
+
+## Revision chain for the initial hand-designed example
+
+`locked manual drawing → parsed/structured package snapshot → Gemini edit (instruction + patch) → engineer QA/review → approved target`
+
+The manual PDF/DWG/Visio/SVG source file remains immutable. Keep the engineering-package JSON snapshot and the raw drawing artifact as separate objects; the snapshot is not a substitute for the original drawing.
+
+## Future project lifecycle
+
+`HLD/KMZ + brief → deterministic baseline → AI/model proposal → human CAD edits → QA report → engineer approval → training pair`
+
+Store candidate outputs even when they are rejected, because rejection and correction history can later support evaluation. They are excluded from supervised targets unless an engineer explicitly approves the final target.
+
+## Training-pair contract
+
+See `schemas/training_pair.schema.json` and the worked example in `examples/`. One JSONL row contains:
+
+- project ID and task type;
+- locked root-reference identity and source-file SHA-256;
+- input revision and complete FiberDraft engineering-package snapshot;
+- target revision, complete snapshot, and explicit approval status;
+- exact design instruction;
+- model/app provenance.
+
+Use `approval_status: "reference_locked"` only for the original, immutable manual reference target. Use `approval_status: "approved"` for engineer-approved revisions, including Gemini-assisted or future model-generated designs. Include `approved_by` and `approved_at` for approved revisions. `candidate`, `rejected`, and `superseded` targets are intentionally excluded.
+
+## Prepare a dataset locally
+
+From this directory:
+
+```bash
+python prepare_dataset.py --input /path/to/fibredraft-training-pairs.jsonl --output-dir /path/to/dataset-v1
+```
+
+The script writes `train.jsonl`, `validation.jsonl`, `test.jsonl`, and `manifest.json`. It uses only the Python standard library. It refuses to create splits with fewer than three independent projects and assigns every project wholly to exactly one split.
+
+The resulting JSONL records use a generic `messages` format so the same source can feed a Transformers/TRL trainer or be adapted to a managed training API. Do not treat this generic format as a promise that any particular hosted model endpoint accepts it unchanged.
+
+## Google Cloud
+
+The first setup script is `../infra/google-cloud/bootstrap-fibredraft-ml.sh`. It:
+
+- selects project `dev-spirit-470300-g0` (overridable via `PROJECT_ID`);
+- enables Cloud Storage and Vertex AI APIs;
+- creates one private, versioned bucket in `europe-west1` if it does not already exist.
+
+The bucket is for source drawings, immutable revisions, pair logs, dataset splits, and model artifacts. Storage is billable based on stored bytes and operations. The script does **not** create a GPU VM, submit a training job, deploy a model, create service-account keys, or grant broad IAM roles.
+
+`europe-west1` is selected for the initial GPU-backed training path. Re-check accelerator availability and quotas when selecting a specific GPU/job; an accelerator being listed for a region does not guarantee quota or immediate capacity.
+
+## Current integration status
+
+This is the ML data contract and preparation tool only. The existing FiberDraft browser Training Studio still uses browser `localStorage` and manual export. The next application change is to emit immutable revision events from the generation, refinement, CAD-edit, and review workflows and upload those records through a server-side Cloud Storage adapter. Do not claim cloud-backed continuous collection until that integration is implemented and tested.
