@@ -45,10 +45,18 @@ import { CadToolsSidebar } from './components/CadToolsSidebar';
 import { QaAndDataPanel } from './components/QaAndDataPanel';
 import { AiDirectorPanel, TemplateStylePatch } from './components/AiDirectorPanel';
 import { TrainingStudioPanel } from './components/TrainingStudioPanel';
+import {
+  registerManualReference as uploadTrainingManualReference,
+  saveTrainingRevision,
+  submitTrainingApproval,
+  TrainingRevisionKind,
+  TrainingRootReference,
+} from './lib/trainingLedgerClient';
 
 const STORAGE_KEY = 'fibredraft_active_package_v3';
 const CORPUS_STORAGE_KEY = 'fibredraft_custom_training_corpus_v1';
 const MODEL_STORAGE_KEY = 'fibredraft_custom_model_id_v1';
+const TRAINING_LINEAGE_STORAGE_KEY = 'fibredraft_training_lineage_v1';
 
 type WorkspaceTab = 'sheets' | 'map' | 'qa' | 'training';
 
@@ -129,6 +137,25 @@ export default function App() {
   const [undoStack, setUndoStack] = useState<EngineeringPackage[]>([]);
   const [customCorpus, setCustomCorpus] = useState<EngineeringPackage[]>(loadCustomCorpus);
   const [customModelId, setCustomModelId] = useState<string>(loadCustomModelId);
+  const [trainingWriteToken, setTrainingWriteToken] = useState<string>('');
+  const [trainingLineageByProject, setTrainingLineageByProject] = useState<
+    Record<string, { rootReferenceId?: string; headRevisionId?: string }>
+  >(() => {
+    try {
+      const raw = localStorage.getItem(TRAINING_LINEAGE_STORAGE_KEY);
+      return raw ? JSON.parse(raw) : {};
+    } catch {
+      return {};
+    }
+  });
+  const trainingLineageRef = useRef(trainingLineageByProject);
+  const revisionQueueRef = useRef<Map<string, Promise<void>>>(new Map());
+  const previousPackageRef = useRef(pkg);
+  const pendingRevisionMetaRef = useRef<{
+    kind: TrainingRevisionKind;
+    instruction?: string;
+    modelContext?: { provider?: string; modelId?: string; generationId?: string };
+  } | null>(null);
 
   const [activeTab, setActiveTab] = useState<WorkspaceTab>('sheets');
   const [activeSheetNumber, setActiveSheetNumber] = useState<number>(5);
@@ -230,8 +257,156 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [activeTab, sheets.length]);
 
+
+  useEffect(() => {
+    trainingLineageRef.current = trainingLineageByProject;
+    try {
+      localStorage.setItem(TRAINING_LINEAGE_STORAGE_KEY, JSON.stringify(trainingLineageByProject));
+    } catch {
+      // Lineage IDs can be reloaded from the Cloud Storage ledger when needed.
+    }
+  }, [trainingLineageByProject]);
+
+  const updateProjectTrainingLineage = useCallback(
+    (
+      projectId: string,
+      patch: { rootReferenceId?: string; headRevisionId?: string },
+      clearHead = false
+    ) => {
+      const current = trainingLineageRef.current;
+      const existing = current[projectId] || {};
+      const nextEntry = {
+        ...existing,
+        ...patch,
+        ...(clearHead ? { headRevisionId: undefined } : {}),
+      };
+      const next = { ...current, [projectId]: nextEntry };
+      trainingLineageRef.current = next;
+      setTrainingLineageByProject(next);
+    },
+    []
+  );
+
+  const recordTrainingRevision = useCallback(
+    (
+      targetPackage: EngineeringPackage,
+      meta: {
+        kind: TrainingRevisionKind;
+        instruction?: string;
+        modelContext?: { provider?: string; modelId?: string; generationId?: string };
+        rootReferenceId?: string;
+        rootRevision?: boolean;
+      }
+    ): Promise<string | null> => {
+      if (!trainingWriteToken.trim()) return Promise.resolve(null);
+      const projectId = targetPackage.id;
+      const revisionId = `rev-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+      const queued = revisionQueueRef.current.get(projectId) || Promise.resolve();
+      const job = queued.then(async () => {
+        const lineage = trainingLineageRef.current[projectId] || {};
+        try {
+          const saved = await saveTrainingRevision(
+            projectId,
+            {
+              revisionId,
+              parentRevisionId: meta.rootRevision ? null : lineage.headRevisionId || null,
+              rootReferenceId: meta.rootReferenceId || lineage.rootReferenceId || null,
+              revisionKind: meta.kind,
+              instruction: meta.instruction,
+              modelContext: meta.modelContext,
+              engineeringPackage: targetPackage,
+              createdAt: new Date().toISOString(),
+            },
+            trainingWriteToken
+          );
+          updateProjectTrainingLineage(
+            projectId,
+            {
+              ...(meta.rootReferenceId ? { rootReferenceId: meta.rootReferenceId } : {}),
+              headRevisionId: saved.revisionId,
+            },
+            Boolean(meta.rootRevision)
+          );
+          return saved.revisionId;
+        } catch (err) {
+          const message = err instanceof Error ? err.message : 'Unknown training-ledger error.';
+          setStatusMessage(`Training revision was not cloud-saved: ${message}`);
+          return null;
+        }
+      });
+      revisionQueueRef.current.set(projectId, job.then(() => undefined));
+      return job;
+    },
+    [trainingWriteToken, updateProjectTrainingLineage]
+  );
+
+  const handleRegisterManualReference = useCallback(
+    async (file: File): Promise<TrainingRootReference> => {
+      if (!trainingWriteToken.trim()) {
+        throw new Error('Enter the training write token configured on the server first.');
+      }
+      const reference = await uploadTrainingManualReference(pkg.id, file, trainingWriteToken);
+      updateProjectTrainingLineage(pkg.id, { rootReferenceId: reference.rootReferenceId }, true);
+      setStatusMessage(`Registered immutable original reference: ${reference.sourceFileName}.`);
+      return reference;
+    },
+    [pkg.id, trainingWriteToken, updateProjectTrainingLineage]
+  );
+
+  const handleLinkActivePackageAsReference = useCallback(
+    async (rootReferenceId: string): Promise<string> => {
+      const revisionId = await recordTrainingRevision(pkg, {
+        kind: 'manual_reference',
+        rootReferenceId,
+        rootRevision: true,
+        instruction: 'Engineer confirmed this package snapshot represents the exact hand-designed original reference.',
+      });
+      if (!revisionId) throw new Error('The original package snapshot was not saved to the training ledger.');
+      setStatusMessage('Original manual reference and its structured package snapshot are now linked.');
+      return revisionId;
+    },
+    [pkg, recordTrainingRevision]
+  );
+
+  const handleApproveTrainingRevision = useCallback(
+    async (
+      revisionId: string,
+      approvedBy: string,
+      status: 'approved' | 'rejected',
+      qaSummary?: string
+    ) => {
+      if (!trainingWriteToken.trim()) throw new Error('Training write token is not set.');
+      return submitTrainingApproval(
+        pkg.id,
+        revisionId,
+        approvedBy,
+        status,
+        trainingWriteToken,
+        qaSummary
+      );
+    },
+    [pkg.id, trainingWriteToken]
+  );
+
+  useEffect(() => {
+    if (previousPackageRef.current === pkg) return;
+    previousPackageRef.current = pkg;
+    const meta = pendingRevisionMetaRef.current || { kind: 'human_edit' as const };
+    pendingRevisionMetaRef.current = null;
+    void recordTrainingRevision(pkg, meta);
+  }, [pkg, recordTrainingRevision]);
+
   const commitPackageChange = useCallback(
-    (nextPkg: EngineeringPackage, note?: string) => {
+    (
+      nextPkg: EngineeringPackage,
+      note?: string,
+      revisionMeta?: {
+        kind: TrainingRevisionKind;
+        instruction?: string;
+        modelContext?: { provider?: string; modelId?: string; generationId?: string };
+      }
+    ) => {
+      pendingRevisionMetaRef.current = revisionMeta || { kind: 'human_edit' };
       setUndoStack((prev) => [...prev.slice(-14), pkg]);
       setPkg(nextPkg);
       setErrorMessage(null);
