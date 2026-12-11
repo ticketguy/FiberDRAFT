@@ -409,13 +409,13 @@ def audit_target_evidence(
         for pair in schedule["adjacent_site_pair_candidates"]:
             ordered_pairs.add((pair["first_site_id"], pair["next_site_id"]))
 
-    normalized_alignment_by_key = {}
+    normalized_alignments_by_key: dict[tuple[str, str], list[dict[str, Any]]] = {}
     for alignment in normalized["geographic_alignments"]:
         key = (
             str(alignment.get("name") or "").strip().casefold(),
             Path(str(alignment.get("source_file") or "")).name.casefold(),
         )
-        normalized_alignment_by_key[key] = alignment
+        normalized_alignments_by_key.setdefault(key, []).append(alignment)
         pair = alignment.get("explicit_endpoint_pair")
         if isinstance(pair, dict):
             direct_pairs.add((
@@ -456,18 +456,26 @@ def audit_target_evidence(
                     ref.get("source_file") or ref.get("sourceFile")
                     or ref.get("source") or ref.get("filename")
                 )
-                normalized_alignment = normalized_alignment_by_key.get((
+                alignment_candidates = normalized_alignments_by_key.get((
                     str(name or "").strip().casefold(),
                     Path(str(source_file or "")).name.casefold(),
-                ))
+                ), [])
+                candidate_pairs = {
+                    (
+                        item["explicit_endpoint_pair"].get("a_end_site_id"),
+                        item["explicit_endpoint_pair"].get("b_end_site_id"),
+                    )
+                    for item in alignment_candidates
+                    if isinstance(item.get("explicit_endpoint_pair"), dict)
+                }
                 associated_pair = (
-                    normalized_alignment.get("explicit_endpoint_pair")
-                    if normalized_alignment else None
+                    {"a_end_site_id": next(iter(candidate_pairs))[0],
+                     "b_end_site_id": next(iter(candidate_pairs))[1]}
+                    if len(candidate_pairs) == 1 else None
                 )
                 association_exact = bool(
-                    isinstance(associated_pair, dict)
-                    and associated_pair.get("a_end_site_id") == a_end
-                    and associated_pair.get("b_end_site_id") == b_end
+                    len(candidate_pairs) == 1
+                    and next(iter(candidate_pairs)) == (a_end, b_end)
                 )
                 ref_results.append({
                     "name": name,
@@ -477,6 +485,12 @@ def audit_target_evidence(
                         source_file and Path(str(source_file)).name.casefold() in source_text
                     ),
                     "endpoint_pair_in_source": associated_pair,
+                    "candidate_endpoint_pairs": [
+                        {"a_end_site_id": pair[0], "b_end_site_id": pair[1]}
+                        for pair in sorted(candidate_pairs)
+                    ],
+                    "association_candidate_count": len(alignment_candidates),
+                    "association_conflict": len(candidate_pairs) > 1,
                     "association_exact_for_route": association_exact,
                     "association_status": (
                         "explicit_pair_matches_route" if association_exact
