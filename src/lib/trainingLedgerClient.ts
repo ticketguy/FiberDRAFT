@@ -48,6 +48,9 @@ export interface TrainingApprovalRecord {
   approvedBy: string;
   createdAt: string;
   qaSummary?: string;
+  pairCreated?: boolean;
+  pairObjectUri?: string;
+  pairReason?: string;
 }
 
 export interface TrainingCloudStatus {
@@ -68,7 +71,7 @@ async function readJson<T>(response: Response): Promise<T> {
   return body as T;
 }
 
-function authHeaders(token: string, contentType?: string): HeadersInit {
+function authHeaders(token: string, contentType?: string): Record<string, string> {
   const headers: Record<string, string> = {
     Authorization: `Bearer ${token.trim()}`,
   };
@@ -144,4 +147,23 @@ export async function submitTrainingApproval(
     }
   );
   return readJson<TrainingApprovalRecord>(response);
+}
+
+export async function downloadApprovedTrainingPairs(token: string): Promise<void> {
+  const response = await fetch('/api/training/dataset.jsonl', {
+    headers: { Authorization: `Bearer ${token.trim()}` },
+  });
+  if (!response.ok) {
+    const body = await response.json().catch(() => ({}));
+    throw new Error(
+      body && typeof body.error === 'string' ? body.error : `Dataset export failed (${response.status}).`
+    );
+  }
+  const blob = await response.blob();
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = 'fibredraft-approved-training-pairs.jsonl';
+  anchor.click();
+  URL.revokeObjectURL(url);
 }
