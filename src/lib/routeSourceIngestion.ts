@@ -362,6 +362,9 @@ export function computeScheduledGeographicQa(
     throw new Error("The Visio scheduled length must be a finite positive number.");
   }
   const geographic = wgs84RouteLengthMeters(coordinateParts);
+  if (!Number.isFinite(geographic) || geographic <= 0) {
+    throw new Error("The selected alignment has zero or invalid geodesic length.");
+  }
   const delta = scheduledLengthMeters - geographic;
   const tolerance = toleranceMeters === undefined ? null : toleranceMeters;
   if (tolerance !== null && (!Number.isFinite(tolerance) || tolerance < 0)) {
