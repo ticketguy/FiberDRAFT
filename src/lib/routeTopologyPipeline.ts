@@ -242,6 +242,25 @@ export function auditTargetEvidence(promptPayload: Record<string, any>, target: 
     byKey.set(key, [...(byKey.get(key) ?? []), alignment]);
     if (alignment.explicit_endpoint_pair) directPairs.add(alignment.explicit_endpoint_pair.a_end_site_id + "→" + alignment.explicit_endpoint_pair.b_end_site_id);
   }
+  const reviewedScheduleAssociations = Array.isArray(promptPayload.reviewed_schedule_associations)
+    ? promptPayload.reviewed_schedule_associations
+    : [];
+  for (const association of reviewedScheduleAssociations) {
+    if (
+      association?.review_status === "approved" &&
+      String(association?.reviewer ?? "").trim() &&
+      String(association?.reviewed_at ?? "").trim() &&
+      String(association?.source_file ?? "").trim() &&
+      String(association?.source_ref ?? "").trim() &&
+      association?.a_end_site_id &&
+      association?.b_end_site_id
+    ) {
+      directPairs.add(
+        normalizeSiteId(String(association.a_end_site_id)) + "→" +
+        normalizeSiteId(String(association.b_end_site_id))
+      );
+    }
+  }
   const nodeRows = Array.isArray(target.nodeDesigns) ? target.nodeDesigns : [];
   const nodeResults = nodeRows.map((node: any) => {
     const siteId = siteIdFromTarget(node);
