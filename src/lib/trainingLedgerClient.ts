@@ -1,5 +1,6 @@
 export type TrainingRevisionKind =
   | 'manual_reference'
+  | 'hld_kmz'
   | 'deterministic_baseline'
   | 'gemini_edit'
   | 'human_edit'
