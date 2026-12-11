@@ -4,7 +4,7 @@ This directory is the first independent training-data foundation for FiberDraft.
 
 ## Non-negotiable source-of-truth policy
 
-1. The exact original drawing manually designed by the engineer is the canonical, immutable root reference. Store its original bytes in a private Cloud Storage `raw/references/` path, compute SHA-256, mark the reference `locked: true`, and never overwrite that object.
+1. For the seed project, the exact original drawing manually designed by the engineer is the canonical, immutable root reference. Store its original bytes in a private Cloud Storage object, compute SHA-256, mark the reference `locked: true`, and never overwrite that object. For every later project, the original HLD/KMZ source is that project's immutable root.
 2. A Gemini edit is a child revision, not a replacement for the manual reference. Save the exact instruction, model/provider ID, output revision, and parent revision.
 3. A new FiberDraft inference output is a candidate revision. It becomes an eligible training target only after an engineer approves it and records reviewer + timestamp + QA evidence.
 4. Future FiberDraft projects are first-class data sources. Record every meaningful revision and its lineage, regardless of whether the initial design came from a hand drawing, a new KMZ/HLD, a human CAD edit, Gemini, or a future FiberDraft model.
@@ -31,7 +31,7 @@ The manual PDF/DWG/Visio/SVG source file remains immutable. Keep the engineering
 
 `HLD/KMZ + brief → deterministic baseline → AI/model proposal → human CAD edits → QA report → engineer approval → training pair`
 
-Register the original HLD/KMZ as that project's locked root source in Training Studio before expecting its revisions to produce a supervised pair. The application records generated and human-edit revisions automatically once cloud writes are configured.
+For a real KMZ/KML file selected in the AI Director, FiberDraft automatically uploads the exact source bytes and links the deterministic baseline to that project's root. The Training Studio manual source upload is for the seed hand-designed drawing and any source that was not registered during intake. Generated Gemini/model revisions and coalesced human CAD edits are captured automatically once cloud writes are configured.
 
 Store candidate outputs even when they are rejected, because rejection and correction history can later support evaluation. They are excluded from supervised targets unless an engineer explicitly approves the final target.
 
@@ -42,11 +42,11 @@ See `schemas/training_pair.schema.json` and the worked example in `examples/`. O
 - project ID and task type;
 - locked root-reference identity and source-file SHA-256;
 - input revision and complete FiberDraft engineering-package snapshot;
-- target revision, complete snapshot, and explicit approval status;
+- target revision, complete snapshot, explicit approval status, and matching reviewer/timestamp/QA evidence;
 - exact design instruction;
 - model/app provenance.
 
-Use `approval_status: "reference_locked"` only for the original, immutable manual reference target. Use `approval_status: "approved"` for engineer-approved revisions, including Gemini-assisted or future model-generated designs. Include `approved_by` and `approved_at` for approved revisions. `candidate`, `rejected`, and `superseded` targets are intentionally excluded.
+Use `approval_status: "reference_locked"` only for the original, immutable manual reference target. Use `approval_status: "approved"` for engineer-approved revisions, including Gemini-assisted or future model-generated designs. Include `approved_by`, `approved_at`, and matching `approval_evidence` for approved revisions. `candidate`, `rejected`, and `superseded` targets are intentionally excluded.
 
 ## Prepare a dataset locally
 
