@@ -321,47 +321,114 @@ export const SourceBackedDataPipelinePanel: React.FC = () => {
 
     const nodeIds: string[] = [];
     const routeUpdates: Array<Record<string, any>> = [];
-    const overlays: Array<{
+    const alignmentOverlays: Array<{
       alignment_id: string; a_end_site_id: string; b_end_site_id: string;
       review_status: "approved"; reviewer: string; reviewed_at: string; review_note: string;
     }> = [];
+    const scheduleOverlays: Array<{
+      source_ref: string; source_file: string; a_end_site_id: string; b_end_site_id: string;
+      review_status: "approved"; reviewer: string; reviewed_at: string; review_note: string;
+    }> = [];
+    const sourceEvidenceLinks: Record<string, any> = {};
+
     for (const [index, segment] of project.segments.entries()) {
+      const sequence = index + 1;
       const a = segment.aEndSiteId.trim().toUpperCase();
       const b = segment.bEndSiteId.trim().toUpperCase();
       const routeName = segment.routeName.trim();
       const scheduledLength = Number(segment.scheduledLengthM);
-      if (!a || !b || a === b) throw new Error("Segment " + (index + 1) + " requires two different site identifiers.");
-      if (!routeName) throw new Error("Enter the source route name for segment " + (index + 1) + ".");
-      if (!Number.isFinite(scheduledLength) || scheduledLength <= 0) throw new Error("Segment " + (index + 1) + " requires a positive scheduled length in metres.");
-      if (index > 0 && a !== nodeIds[index]) throw new Error("Route discontinuity at segment " + (index + 1) + ": its A-end must equal the previous segment's B-end (" + nodeIds[index] + ").");
-      const alignment = allAlignments.find((item) => item.id === segment.alignmentId);
-      if (!alignment) throw new Error("Choose a named KMZ/KML alignment for segment " + (index + 1) + ".");
-      const sourcePairExact = expectedExactPair(alignment, a, b);
-      if (!sourcePairExact && !segment.alignmentAssociationConfirmed) {
-        throw new Error("Segment " + (index + 1) + " has no source-explicit alignment endpoints. Inspect the endpoint candidates and tick the engineer-confirmed association control.");
+      if (!a || !b || a === b) throw new Error("Segment " + sequence + " requires two different site identifiers.");
+      if (!routeName) throw new Error("Enter the source route name for segment " + sequence + ".");
+      if (!Number.isFinite(scheduledLength) || scheduledLength <= 0) throw new Error("Segment " + sequence + " requires a positive scheduled length in metres.");
+      if (index > 0 && a !== nodeIds[index]) throw new Error("Route discontinuity at segment " + sequence + ": its A-end must equal the previous segment's B-end (" + nodeIds[index] + ").");
+
+      const schedule = allScheduleFragments.find((item) => item.id === segment.scheduleRefId);
+      if (!schedule) throw new Error("Choose the exact source schedule row/page for segment " + sequence + ".");
+      const scheduleText = [schedule.fragment.text, schedule.fragment.shape_name].filter(Boolean).join(" | ");
+      if (!sourceContainsSite(scheduleText, a) || !sourceContainsSite(scheduleText, b)) {
+        throw new Error("The selected schedule row for segment " + sequence + " does not contain both endpoint site IDs. Select a row/page that contains them, or transcribe the complete source row.");
       }
-      if (!sourcePairExact) {
-        overlays.push({
+      if (!scheduleText.toLowerCase().includes(routeName.toLowerCase())) {
+        throw new Error("Route name for segment " + sequence + " is not present in its selected source row. Do not approve a name from another unrelated page.");
+      }
+      const lengthTokens = sourceNumberTokens(scheduleText);
+      if (!lengthTokens.some((value) => value === scheduledLength)) {
+        throw new Error("Scheduled length for segment " + sequence + " is not present in its selected source row. Check units and exact value.");
+      }
+      const schedulePairExact = sourcePairInText(scheduleText, a, b);
+      if (!schedulePairExact) {
+        if (!segment.scheduleAssociationConfirmed || !segment.scheduleReviewNote.trim()) {
+          throw new Error("The selected schedule row does not explicitly show A → B direction. Review the row, confirm its direction and add a review note for segment " + sequence + ".");
+        }
+        scheduleOverlays.push({
+          source_ref: schedule.id,
+          source_file: schedule.fileName,
+          a_end_site_id: a,
+          b_end_site_id: b,
+          review_status: "approved",
+          reviewer: project.reviewer.trim(),
+          reviewed_at: new Date().toISOString(),
+          review_note: segment.scheduleReviewNote.trim(),
+        });
+      }
+
+      const alignment = allAlignments.find((item) => item.id === segment.alignmentId);
+      if (!alignment) throw new Error("Choose a named KMZ/KML alignment for segment " + sequence + ".");
+      const alignmentPairExact = expectedExactPair(alignment, a, b);
+      if (!alignmentPairExact) {
+        if (!segment.alignmentAssociationConfirmed || !segment.reviewNote.trim()) {
+          throw new Error("Segment " + sequence + " has no source-explicit alignment endpoints. Inspect the endpoint candidates, confirm the association and enter a review note.");
+        }
+        alignmentOverlays.push({
           alignment_id: alignment.id,
           a_end_site_id: a,
           b_end_site_id: b,
           review_status: "approved",
           reviewer: project.reviewer.trim(),
           reviewed_at: new Date().toISOString(),
-          review_note: segment.reviewNote.trim() || "Engineer reviewed the alignment identity and endpoint association against the source drawing.",
+          review_note: segment.reviewNote.trim(),
         });
       }
+
       if (index === 0) nodeIds.push(a);
       nodeIds.push(b);
       routeUpdates.push({
-        sequence: index + 1,
+        sequence,
         aEndSiteId: a,
         bEndSiteId: b,
         routeName,
         scheduledLengthM: scheduledLength,
         roadAlignmentRefs: [{ name: alignment.name, source_file: alignment.source_file }],
-        sourceScheduleRef: segment.reviewNote.trim() || undefined,
       });
+      sourceEvidenceLinks[String(sequence)] = {
+        schedule: {
+          source_file: schedule.fileName,
+          source_format: schedule.fragment.source_format,
+          source_ref: schedule.id,
+          page: schedule.fragment.page ?? null,
+          row_index: schedule.fragment.row_index ?? null,
+          shape_id: schedule.fragment.shape_id ?? null,
+          exact_source_text: schedule.fragment.text,
+        },
+        schedule_direction_review: schedulePairExact ? "explicit_in_source" : {
+          review_status: "approved",
+          reviewer: project.reviewer.trim(),
+          note: segment.scheduleReviewNote.trim(),
+        },
+        alignment: {
+          name: alignment.name,
+          source_file: alignment.source_file,
+          folder_path: alignment.folder_path,
+          explicit_endpoint_pair: alignment.explicit_endpoint_pair ?? null,
+          start_site_candidates: alignment.start_site_candidates,
+          end_site_candidates: alignment.end_site_candidates,
+        },
+        alignment_association_review: alignmentPairExact ? "explicit_in_source" : {
+          review_status: "approved",
+          reviewer: project.reviewer.trim(),
+          note: segment.reviewNote.trim(),
+        },
+      };
     }
     if (new Set(nodeIds).size !== nodeIds.length) throw new Error("The route chain contains a repeated site ID. Split branches/loops into separate topology examples rather than forcing them into one linear chain.");
     const slug = safeSlug(project.example_slug || "full_topology");
@@ -371,7 +438,13 @@ export const SourceBackedDataPipelinePanel: React.FC = () => {
       throw new Error("This project already has an approved example with ID " + pairId + ".");
     }
 
-    const prompt = buildRouteTopologyPromptEvidence(project.project_id, project.source_documents, overlays, project.manual_evidence);
+    const prompt = buildRouteTopologyPromptEvidence(
+      project.project_id,
+      project.source_documents,
+      alignmentOverlays,
+      project.manual_evidence,
+      scheduleOverlays,
+    );
     const target: Record<string, any> = {
       projectTitle: project.project_name,
       nodeDesigns: nodeIds.map((nodeId, index) => ({
@@ -388,7 +461,7 @@ export const SourceBackedDataPipelinePanel: React.FC = () => {
     const audit = auditTargetEvidence(prompt, target);
     const failures = auditFailureReasons(audit);
     if (!audit.complete || failures.length) {
-      throw new Error("This label is not source-complete yet:\n- " + failures.join("\n- ") + "\n\nAdd the missing source text or resolve the relevant alignment association. The app will not create or infer these facts for you.");
+      throw new Error("This label is not source-complete yet:\n- " + failures.join("\n- ") + "\n\nAdd the missing source text or resolve the relevant source association. The app will not create or infer these facts for you.");
     }
 
     const sourceFiles = project.source_documents.map((document) => ({
@@ -397,6 +470,7 @@ export const SourceBackedDataPipelinePanel: React.FC = () => {
       sha256: document.sha256,
       size_bytes: document.size_bytes,
     }));
+    const approvedAt = new Date().toISOString();
     const row: RouteTopologyRow = {
       messages: [
         { role: "user", content: JSON.stringify(prompt) },
@@ -406,12 +480,13 @@ export const SourceBackedDataPipelinePanel: React.FC = () => {
         pair_id: pairId,
         project_id: project.project_id,
         project_name: project.project_name,
-        task_type: "route_topology",
+        task_type: "hld_to_lld",
         dataset_version: "route_topology_v3_model_target_v2",
         approval_status: "approved",
         approved_by: project.reviewer.trim(),
-        approved_at: new Date().toISOString(),
+        approved_at: approvedAt,
         source_files: sourceFiles,
+        source_evidence_links: sourceEvidenceLinks,
         source_evidence_audit: audit,
         source_evidence_complete: true,
         split: project.split,
