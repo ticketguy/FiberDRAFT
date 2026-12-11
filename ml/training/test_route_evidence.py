@@ -182,7 +182,7 @@ class RouteEvidenceNormalizationTests(unittest.TestCase):
         }
 
         audit = audit_target_evidence(prompt, target)
-        self.assertTrue(audit["complete"])
+        self.assertTrue(audit["complete"], audit)
         self.assertTrue(audit["derived_qa_excluded_from_model"]["length_review_flags"])
         self.assertTrue(
             audit["model_target_fields"]["routeUpdates"][0]["directed_pair_present"]
