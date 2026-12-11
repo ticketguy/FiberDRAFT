@@ -99,7 +99,9 @@ async function createServer() {
   // FIBREDRAFT_TRAINING_WRITE_TOKEN. The browser only holds the token in memory.
   // ---------------------------------------------------------------------------
   const trainingBucketName = process.env.FIBREDRAFT_TRAINING_BUCKET || '';
-  const trainingStorage = new Storage();
+  const trainingStorage = new Storage({
+    projectId: process.env.GCP_PROJECT_ID || process.env.GOOGLE_CLOUD_PROJECT || undefined,
+  });
   const safeSegment = (value: unknown, fieldName: string): string => {
     if (typeof value !== 'string' || !/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,119}$/.test(value)) {
       throw new Error(`Invalid ${fieldName}.`);
@@ -150,15 +152,30 @@ async function createServer() {
     };
   };
 
-  app.get('/api/training/status', (_req, res) => {
+  app.get('/api/training/status', async (_req, res) => {
+    let bucketAccessible = false;
+    if (trainingBucketName) {
+      try {
+        const [exists] = await trainingStorage.bucket(trainingBucketName).exists();
+        bucketAccessible = exists;
+      } catch (err) {
+        console.warn('[FiberDraft Training Status] Bucket access check failed:', err);
+      }
+    }
+    const configured = Boolean(trainingBucketName && bucketAccessible);
+    const writeEnabled = Boolean(configured && process.env.FIBREDRAFT_TRAINING_WRITE_TOKEN);
     res.json({
-      configured: Boolean(trainingBucketName),
+      configured,
       bucket: trainingBucketName || undefined,
       region: process.env.GOOGLE_CLOUD_LOCATION || 'europe-west1',
-      writeEnabled: Boolean(trainingBucketName && process.env.FIBREDRAFT_TRAINING_WRITE_TOKEN),
-      message: trainingBucketName
-        ? 'Cloud Storage bucket is configured.'
-        : 'Set FIBREDRAFT_TRAINING_BUCKET to enable cloud-backed revision history.',
+      writeEnabled,
+      message: !trainingBucketName
+        ? 'Set FIBREDRAFT_TRAINING_BUCKET to enable cloud-backed revision history.'
+        : !bucketAccessible
+          ? 'The bucket is missing or the server runtime identity cannot access it.'
+          : writeEnabled
+            ? 'Cloud Storage is accessible and training writes are enabled.'
+            : 'Cloud Storage is accessible; configure FIBREDRAFT_TRAINING_WRITE_TOKEN to enable writes.',
     });
   });
 
@@ -495,7 +512,17 @@ async function createServer() {
               })
             );
             eventRows.sort((a: any, b: any) => String(a.createdAt).localeCompare(String(b.createdAt)));
-            return eventRows[eventRows.length - 1]?.status === 'approved' ? pair : null;
+            const latest = eventRows[eventRows.length - 1];
+            if (latest?.status !== 'approved') return null;
+            // Keep the pair object immutable while reflecting the latest valid approval event.
+            return {
+              ...pair,
+              target: {
+                ...pair.target,
+                approved_by: latest.approvedBy,
+                approved_at: latest.createdAt,
+              },
+            };
           })
         );
         const rows = eligibility.filter((pair: any) => pair !== null);
