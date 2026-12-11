@@ -54,6 +54,22 @@ def _clean_package(package: dict[str, Any]) -> dict[str, Any]:
     return cleaned
 
 
+def _contains_geometry_fields(value: Any) -> bool:
+    """True when a model target contains fields owned by deterministic geometry code."""
+    forbidden = {
+        "lat", "lon", "latitude", "longitude", "polyline", "coordinates",
+        "utm_easting", "utm_northing", "easting", "northing", "geometry",
+    }
+    if isinstance(value, dict):
+        return any(
+            str(key).lower() in forbidden or _contains_geometry_fields(item)
+            for key, item in value.items()
+        )
+    if isinstance(value, list):
+        return any(_contains_geometry_fields(item) for item in value)
+    return False
+
+
 def validate_pair(record: dict[str, Any]) -> tuple[dict[str, Any] | None, str | None]:
     """Return a normalized eligible pair or an exclusion reason."""
     if not isinstance(record, dict):
@@ -121,14 +137,20 @@ def validate_pair(record: dict[str, Any]) -> tuple[dict[str, Any] | None, str | 
     supervised_output = record.get("supervised_output")
     if not isinstance(supervised_output, dict) or not supervised_output:
         raise DatasetError("supervised_output must be a non-empty model-facing decision object")
-    if task_type == "hld_to_lld" and not isinstance(supervised_output.get("nodeDesigns"), list):
-        raise DatasetError("hld_to_lld supervised_output must contain nodeDesigns")
+    if task_type in {"hld_to_lld", "model_inference_review"}:
+        if not isinstance(supervised_output.get("nodeDesigns"), list):
+            raise DatasetError("generation supervised_output must contain nodeDesigns")
+        if not isinstance(supervised_output.get("routeUpdates"), list):
+            raise DatasetError("generation supervised_output must contain routeUpdates")
     if task_type == "qa_audit" and not isinstance(supervised_output.get("issues"), list):
         raise DatasetError("qa_audit supervised_output must contain issues")
     if task_type in {"instructional_edit", "qa_correction"} and not any(
-        key in supervised_output for key in ("metaPatch", "nodePatches", "addCrossings", "addLandmarks")
+        key in supervised_output
+        for key in ("metaPatch", "nodePatches", "addCrossings", "addLandmarks", "fixDuplicateIds", "recalculateChainage")
     ):
         raise DatasetError("refinement supervised_output must contain a supported engineering patch")
+    if _contains_geometry_fields(supervised_output):
+        raise DatasetError("supervised_output must not generate GPS coordinates, UTM coordinates, or route geometry")
 
     instruction = _required_text(record.get("instruction"), "instruction")
     created_at = _required_text(record.get("created_at"), "created_at")
