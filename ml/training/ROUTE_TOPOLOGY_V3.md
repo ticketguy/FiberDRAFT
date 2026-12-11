@@ -123,3 +123,46 @@ against the v2 baseline.
 
 The current five-project pilot is too small to establish production
 generalization.
+
+
+## Deterministic scheduled-versus-geographic length QA
+
+`route_qa.py` uses the WGS-84 ellipsoidal inverse geodesic calculation and can
+read a named `LineString` directly from a `.kml` or `.kmz` source file. The
+route-sequence-to-alignment mapping must already be explicit and reviewed; the
+utility will not associate a road alignment with a segment by guessing.
+
+Create a small JSON input such as:
+
+~~~json
+{
+  "routeUpdates": [
+    {
+      "sequence": 1,
+      "aEndSiteId": "T2778",
+      "bEndSiteId": "T2678",
+      "routeName": "Obiaruku",
+      "scheduledLengthM": 10400
+    }
+  ],
+  "alignmentBySequence": {
+    "1": {
+      "name": "Abraka 1",
+      "source_file": "/absolute/path/T2678 As_built Ebedei.kmz"
+    }
+  }
+}
+~~~
+
+Run:
+
+~~~bash
+python ml/training/route_qa.py route-qa-input.json route-qa-output.json
+~~~
+
+The output retains Visio scheduled length and calculated KMZ/KML geodesic
+length separately, plus signed/absolute difference and percentage. Without an
+approved threshold, `review_required` stays null and status is
+`threshold_not_configured`. Supply `--review-tolerance-m` only after the
+engineering team has set the allowable tolerance for that workflow.
+
