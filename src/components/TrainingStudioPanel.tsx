@@ -232,20 +232,11 @@ export const TrainingStudioPanel: React.FC<TrainingStudioPanelProps> = ({
             <div className="flex items-center gap-2 text-slate-900">
               <Database className="w-4 h-4 text-blue-700" />
               <h2 className="text-base font-bold font-[Plus_Jakarta_Sans]">
-                Reference Blueprint Corpus &amp; Model Fine-Tuning Studio
+                Reference Blueprint Corpus &amp; Local Exports
               </h2>
             </div>
             <p className="text-xs text-slate-600 mt-1.5 leading-relaxed">
-              Generic text-to-image prompts cannot draft accurate CAD drawings. FibreDraft pairs a{' '}
-              <span className="font-semibold text-slate-800">
-                9-reference calibrated OSP engineering model
-              </span>{' '}
-              (KMZ &rarr; strict JSON engineering spec) with a{' '}
-              <span className="font-semibold text-slate-800">
-                deterministic GPS-true CAD vector compiler
-              </span>
-              . Export your verified corpus below as a Gemini Supervised Fine-Tuning (.jsonl)
-              dataset to train your own dedicated company model in Vertex AI or Google AI Studio.
+              FiberDraft uses Gemini for design interpretation and a deterministic geospatial CAD compiler for drawing output. The buttons in this top section export the older browser-local corpus only; they do not upload to Cloud Storage or train a model. Use the ledger below for versioned project revisions and engineer-approved training pairs.
             </p>
           </div>
 
@@ -267,7 +258,7 @@ export const TrainingStudioPanel: React.FC<TrainingStudioPanelProps> = ({
               className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-800 bg-white border border-slate-300 rounded-md hover:bg-slate-50 transition-colors"
             >
               <Download className="w-3.5 h-3.5" />
-              Export Corpus (.json)
+              Export local corpus (.json)
             </button>
             <button
               type="button"
@@ -275,7 +266,7 @@ export const TrainingStudioPanel: React.FC<TrainingStudioPanelProps> = ({
               className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-blue-700 rounded-md hover:bg-blue-800 transition-colors"
             >
               <Download className="w-3.5 h-3.5" />
-              Export Gemini SFT Dataset (.jsonl)
+              Export legacy local SFT (.jsonl)
             </button>
           </div>
         </div>
@@ -295,7 +286,7 @@ export const TrainingStudioPanel: React.FC<TrainingStudioPanelProps> = ({
             </div>
           </div>
           <div className="bg-slate-50 border border-slate-200 rounded-md px-3.5 py-2.5">
-            <div className="text-[11px] font-medium text-slate-500">Total SFT Examples</div>
+            <div className="text-[11px] font-medium text-slate-500">Legacy Local Examples</div>
             <div className="text-lg font-bold font-mono tabular-nums text-slate-900 mt-0.5">
               {totalTrainingExamples} Rows
             </div>
@@ -314,9 +305,9 @@ export const TrainingStudioPanel: React.FC<TrainingStudioPanelProps> = ({
       <div className="bg-white border border-slate-200 rounded-lg p-5 space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <h3 className="text-sm font-bold text-slate-900">Training Data Ledger &amp; Original Reference</h3>
+            <h3 className="text-sm font-bold text-slate-900">Training Data Ledger &amp; Project Root Source</h3>
             <p className="text-xs text-slate-600 mt-1 max-w-3xl">
-              Register the exact drawing you designed by hand as the locked root. Gemini edits and future FiberDraft outputs are stored as separate revisions. Nothing becomes a supervised target until an engineer approves it.
+              For the seed project, register your exact hand-designed drawing. For future projects, register the original HLD/KMZ source. FiberDraft stores each as a locked root artifact, records AI and human edits as separate revisions, and only exports engineer-approved targets.
             </p>
           </div>
           <span className={`text-[11px] font-semibold px-2 py-1 rounded border ${trainingCloudStatus?.configured && trainingCloudStatus.writeEnabled ? 'bg-emerald-50 text-emerald-800 border-emerald-200' : 'bg-amber-50 text-amber-800 border-amber-200'}`}>
@@ -363,7 +354,7 @@ export const TrainingStudioPanel: React.FC<TrainingStudioPanelProps> = ({
         <div className="border-t border-slate-200 pt-4 space-y-3">
           <div>
             <label className="block text-xs font-semibold text-slate-800 mb-1.5">
-              1. Upload the exact original hand-designed drawing
+              1. Upload the project's immutable root source (hand-designed drawing for the seed project; HLD/KMZ for future projects)
             </label>
             <input
               type="file"
@@ -372,7 +363,7 @@ export const TrainingStudioPanel: React.FC<TrainingStudioPanelProps> = ({
               className="block w-full text-xs text-slate-600 file:mr-3 file:px-3 file:py-2 file:border file:border-slate-300 file:rounded-md file:bg-white"
             />
             <p className="text-[11px] text-slate-500 mt-1">
-              The uploaded bytes are fingerprinted and stored as a create-only object. This does not replace or modify any existing reference.
+              The uploaded bytes are fingerprinted and stored as a create-only object. For the original seed project, choose the untouched hand-designed source file. For later projects, choose the source HLD/KMZ.
             </p>
           </div>
           <button
@@ -381,7 +372,7 @@ export const TrainingStudioPanel: React.FC<TrainingStudioPanelProps> = ({
             disabled={!originalFile || !trainingWriteToken.trim() || isRegisteringReference}
             className="px-3 py-2 text-xs font-semibold text-white bg-slate-900 rounded-md disabled:opacity-40"
           >
-            {isRegisteringReference ? 'Registering original…' : 'Register immutable original'}
+            {isRegisteringReference ? 'Registering original…' : 'Register immutable project source'}
           </button>
           {(registeredReference || rootReferenceId) && (
             <div className="rounded-md border border-emerald-200 bg-emerald-50/60 p-3 space-y-1">
@@ -396,7 +387,7 @@ export const TrainingStudioPanel: React.FC<TrainingStudioPanelProps> = ({
                   onChange={(event) => setConfirmedOriginalSnapshot(event.target.checked)}
                   className="mt-0.5"
                 />
-                I confirm the active FiberDraft package below represents the original hand-designed drawing, before Gemini edits.
+                I confirm the active package is the correct starting snapshot for this source. For the seed project, it must represent the hand-designed original before Gemini edits.
               </label>
               <button
                 type="button"
@@ -463,7 +454,7 @@ export const TrainingStudioPanel: React.FC<TrainingStudioPanelProps> = ({
             <div className="divide-y divide-slate-200 border border-slate-200 rounded-md">
               {[...trainingHistory].reverse().map((revision) => {
                 const approval = latestApprovalFor(revision.revisionId);
-                const isLockedReference = revision.revisionKind === 'manual_reference';
+                const isLockedReference = revision.revisionKind === 'manual_reference' || revision.revisionKind === 'hld_kmz';
                 return (
                   <div key={revision.revisionId} className="p-3 flex flex-wrap items-start justify-between gap-3">
                     <div className="min-w-0 space-y-1">
@@ -525,7 +516,7 @@ export const TrainingStudioPanel: React.FC<TrainingStudioPanelProps> = ({
             </h3>
           </div>
           <p className="text-xs text-slate-600 leading-relaxed">
-            Once you run Supervised Fine-Tuning on the exported <code className="font-mono text-[11px] bg-slate-100 px-1 py-0.5 rounded">.jsonl</code> file in Vertex AI or Google AI Studio, paste your tuned model ID below to switch live generation, refinement, and QA auditing onto your trained weights. Leave blank to use the default 9-reference calibrated Gemini model.
+            After a compatible model has been trained and deployed from the approved ledger dataset, paste its supported inference model ID here. This field only selects the model used by the existing backend; it does not create or run a training job. Leave blank to use the configured default Gemini model.
           </p>
           <div className="flex gap-2">
             <input
@@ -554,18 +545,18 @@ export const TrainingStudioPanel: React.FC<TrainingStudioPanelProps> = ({
           <div className="flex items-center gap-2">
             <Layers className="w-4 h-4 text-slate-700" />
             <h3 className="text-sm font-bold text-slate-900">
-              How to Train Your Dedicated FTTS CAD Model
+              Current Training Workflow
             </h3>
           </div>
           <ol className="text-xs text-slate-600 space-y-1.5 list-decimal list-inside leading-relaxed">
             <li>
-              Upload additional KMZ HLD files in <span className="font-semibold text-slate-800">New From KMZ</span>, verify or fix their As-Built sheets, and click <span className="font-semibold text-slate-800">Add Active Package to Training Set</span> (target 30–100 verified routes for high accuracy).
+              Upload an HLD/KMZ in <span className="font-semibold text-slate-800">New From KMZ</span>, then register that source in the ledger and retain the generated baseline and design revisions.
             </li>
             <li>
-              Click <span className="font-semibold text-slate-800">Export Gemini SFT Dataset (.jsonl)</span> to download paired KMZ-input &rarr; CAD-JSON-output training rows formatted directly for Gemini Supervised Fine-Tuning.
+              In the ledger, have an engineer review each revision. Only revisions with a complete parent/source chain and an approved review are included in <span className="font-semibold text-slate-800">Export approved training pairs</span>.
             </li>
             <li>
-              Upload the <code className="font-mono text-[11px] bg-slate-100 px-1 py-0.5 rounded">.jsonl</code> in Vertex AI Model Tuning (Gemini SFT) and paste the resulting tuned model ID on the left.
+              The next milestone is a separately tested Vertex AI custom-training pipeline for a compatible open-weight model. No model training job is launched by this panel yet.
             </li>
           </ol>
         </div>
@@ -576,10 +567,10 @@ export const TrainingStudioPanel: React.FC<TrainingStudioPanelProps> = ({
         <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
           <div>
             <h3 className="text-sm font-bold text-slate-900">
-              9 Learned Reference Blueprints (Uploaded CAD Corpus)
+              Reference Blueprint Patterns
             </h3>
             <p className="text-[11px] text-slate-500 mt-0.5">
-              Every drafting rule, title block, crossing detail, and QA signature distilled from your 9 real PDFs.
+              These references inform current engineering conventions and prompt calibration. Metadata-only references are not complete route-design training pairs.
             </p>
           </div>
         </div>
@@ -657,7 +648,7 @@ export const TrainingStudioPanel: React.FC<TrainingStudioPanelProps> = ({
                         </button>
                       ) : (
                         <span className="text-[11px] text-slate-400 font-mono">
-                          In SFT Corpus
+                          Metadata only
                         </span>
                       )}
                       <a
