@@ -26,7 +26,10 @@ class DeterministicQASupervisionTests(unittest.TestCase):
         self.assertEqual(target["routeUpdates"][0]["scheduledLengthM"], 4000)
         self.assertNotIn("lengthReviewRequired", target["routeUpdates"][0])
         self.assertNotIn("geodesicLengthM", target["routeUpdates"][0])
-        self.assertNotIn("engineeringObservations", target)
+        self.assertEqual(
+            target["engineeringObservations"],
+            ["Check Visio route ordering against the source alignment versions."],
+        )
         self.assertTrue(qa["route_updates"][0]["fields"]["lengthReviewRequired"])
         self.assertEqual(
             qa["engineeringObservations"],
