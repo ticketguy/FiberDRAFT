@@ -772,7 +772,8 @@ export default function App() {
       draftingStyle: DraftingStyle;
       nodePrefix: NodePrefix;
       distributionStyle: DistributionStyle;
-    }
+    },
+    sourceFile?: File
   ) => {
     setIsGenerating(true);
     setErrorMessage(null);
@@ -780,8 +781,30 @@ export default function App() {
 
     try {
       const baseline = buildBaselineFromKmz(kmz, options);
+      let sourceRootReferenceId: string | undefined;
+      if (sourceFile && trainingWriteToken.trim()) {
+        try {
+          const sourceReference = await uploadTrainingManualReference(
+            baseline.id,
+            sourceFile,
+            trainingWriteToken
+          );
+          sourceRootReferenceId = sourceReference.rootReferenceId;
+          updateProjectTrainingLineage(
+            baseline.id,
+            { rootReferenceId: sourceReference.rootReferenceId },
+            true
+          );
+        } catch (sourceError) {
+          const message =
+            sourceError instanceof Error ? sourceError.message : 'Unknown source-file upload error.';
+          setStatusMessage(`HLD/KMZ source was not cloud-registered: ${message}`);
+        }
+      }
       await recordTrainingRevision(baseline, {
-        kind: 'deterministic_baseline',
+        kind: sourceRootReferenceId ? 'hld_kmz' : 'deterministic_baseline',
+        rootReferenceId: sourceRootReferenceId,
+        rootRevision: Boolean(sourceRootReferenceId),
         instruction: options.brief || 'Deterministic baseline generated from uploaded HLD/KMZ input.',
       });
       const response = await fetch('/api/design/generate', {
