@@ -152,6 +152,157 @@ async function createServer() {
     };
   };
 
+
+  const buildGenerationSupervisedOutput = (targetPackage: any) => ({
+    aiSummary: targetPackage.aiSummary || 'Engineer-approved FTTS engineering decisions.',
+    projectTitle: targetPackage.meta?.projectTitle || '',
+    region: targetPackage.meta?.region || '',
+    fibreCode: targetPackage.meta?.fibreCode || '',
+    cableSpec: targetPackage.meta?.cableSpec || '',
+    routeUpdates: (Array.isArray(targetPackage.routes) ? targetPackage.routes : []).map((route: any) => ({
+      id: route.id,
+      routeId: route.routeId,
+      routeName: route.routeName,
+      cableLengthMeters: route.cableLengthMeters,
+      cableType: route.cableType,
+    })),
+    nodeDesigns: (Array.isArray(targetPackage.nodes) ? targetPackage.nodes : []).map((node: any) => ({
+      id: node.id,
+      roadName: node.roadName,
+      sheetGroup: node.sheetGroup,
+      isJointBox: Boolean(node.isJointBox),
+      jointCode: node.jointCode,
+      jointSerial: node.jointSerial,
+    })),
+    crossings: (Array.isArray(targetPackage.crossings) ? targetPackage.crossings : []).map((crossing: any) => ({
+      afterNodeId: crossing.afterNodeId,
+      boreLengthMeters: crossing.boreLengthMeters,
+      pvcSpec: crossing.pvcSpec,
+      hdpeSpec: crossing.hdpeSpec,
+      roadCrossingLabel: crossing.roadCrossingLabel,
+      crossingKind: crossing.crossingKind,
+    })),
+    landmarkReviews: (Array.isArray(targetPackage.landmarks) ? targetPackage.landmarks : []).map((landmark: any) => ({
+      id: landmark.id,
+      shortLabel: landmark.name,
+    })),
+    qaIssues: (Array.isArray(targetPackage.qaIssues) ? targetPackage.qaIssues : []).map((issue: any) => ({
+      severity: issue.severity,
+      sheetRef: issue.sheetRef,
+      category: issue.category,
+      title: issue.title,
+      description: issue.description,
+      suggestedFix: issue.suggestedFix,
+    })),
+  });
+
+  const buildRefinementSupervisedOutput = (inputPackage: any, targetPackage: any) => {
+    const input = inputPackage && typeof inputPackage === 'object' ? inputPackage : {};
+    const target = targetPackage && typeof targetPackage === 'object' ? targetPackage : {};
+    const metaPatch: Record<string, unknown> = {};
+    const allowedMetaKeys = [
+      'projectTitle', 'stage', 'region', 'fibreCode', 'clientName', 'partnerName',
+      'contractorName', 'drawnBy', 'checkedBy', 'dateLabel', 'cableSpec',
+      'trenchDepthMm', 'trenchWidthMm', 'titleBlockStyle', 'draftingStyle',
+      'distributionStyle', 'nodePrefix',
+    ];
+    for (const key of allowedMetaKeys) {
+      if (JSON.stringify(input.meta?.[key]) !== JSON.stringify(target.meta?.[key]) &&
+          target.meta?.[key] !== undefined) {
+        metaPatch[key] = target.meta[key];
+      }
+    }
+    if (input.meta?.headerRegionOverride && !target.meta?.headerRegionOverride) {
+      metaPatch.clearHeaderRegionOverride = true;
+    }
+
+    const inputNodes = new Map(
+      (Array.isArray(input.nodes) ? input.nodes : []).map((node: any) => [node.id, node])
+    );
+    const nodePatches = (Array.isArray(target.nodes) ? target.nodes : []).flatMap((node: any) => {
+      const previous: any = inputNodes.get(node.id);
+      if (!previous) return [];
+      const patch: Record<string, unknown> = { id: node.id };
+      for (const key of ['roadName', 'sheetGroup', 'isJointBox', 'jointCode', 'jointSerial', 'intervalMeters']) {
+        if (JSON.stringify(previous[key]) !== JSON.stringify(node[key])) {
+          patch[key] = node[key];
+        }
+      }
+      return Object.keys(patch).length > 1 ? [patch] : [];
+    });
+
+    const inputCrossingIds = new Set(
+      (Array.isArray(input.crossings) ? input.crossings : []).map((crossing: any) => crossing.id)
+    );
+    const addCrossings = (Array.isArray(target.crossings) ? target.crossings : [])
+      .filter((crossing: any) => !inputCrossingIds.has(crossing.id))
+      .map((crossing: any) => ({
+        afterNodeId: crossing.afterNodeId,
+        boreLengthMeters: crossing.boreLengthMeters,
+        pvcSpec: crossing.pvcSpec,
+        hdpeSpec: crossing.hdpeSpec,
+        roadCrossingLabel: crossing.roadCrossingLabel,
+        crossingKind: crossing.crossingKind,
+      }));
+
+    const inputLandmarkIds = new Set(
+      (Array.isArray(input.landmarks) ? input.landmarks : []).map((landmark: any) => landmark.id)
+    );
+    const addLandmarks = (Array.isArray(target.landmarks) ? target.landmarks : [])
+      .filter((landmark: any) => !inputLandmarkIds.has(landmark.id))
+      .map((landmark: any) => ({
+        name: landmark.name,
+        category: landmark.category,
+        nearNodeId: landmark.nearNodeId,
+        side: landmark.side,
+      }));
+
+    const hasChanges =
+      Object.keys(metaPatch).length > 0 ||
+      nodePatches.length > 0 ||
+      addCrossings.length > 0 ||
+      addLandmarks.length > 0;
+    if (!hasChanges) return null;
+
+    const patch: Record<string, unknown> = {
+      changeSummary: target.aiSummary || 'Engineer-approved FiberDraft engineering edits.',
+    };
+    if (Object.keys(metaPatch).length > 0) patch.metaPatch = metaPatch;
+    if (nodePatches.length > 0) patch.nodePatches = nodePatches;
+    if (addCrossings.length > 0) patch.addCrossings = addCrossings;
+    if (addLandmarks.length > 0) patch.addLandmarks = addLandmarks;
+    return patch;
+  };
+
+  const resolveSupervisedOutput = (revision: any, parent: any, taskType: string) => {
+    if (
+      revision.supervisedOutput &&
+      typeof revision.supervisedOutput === 'object' &&
+      !Array.isArray(revision.supervisedOutput) &&
+      Object.keys(revision.supervisedOutput).length > 0
+    ) {
+      return revision.supervisedOutput;
+    }
+    if (taskType === 'hld_to_lld' || taskType === 'model_inference_review') {
+      return buildGenerationSupervisedOutput(revision.engineeringPackage);
+    }
+    if (taskType === 'qa_audit') {
+      const targetPackage = revision.engineeringPackage || {};
+      return {
+        auditSummary: targetPackage.aiSummary || 'Engineer-approved QA audit.',
+        issues: (Array.isArray(targetPackage.qaIssues) ? targetPackage.qaIssues : []).map((issue: any) => ({
+          severity: issue.severity,
+          sheetRef: issue.sheetRef,
+          category: issue.category,
+          title: issue.title,
+          description: issue.description,
+          suggestedFix: issue.suggestedFix,
+        })),
+      };
+    }
+    return buildRefinementSupervisedOutput(parent.engineeringPackage, revision.engineeringPackage);
+  };
+
   app.get('/api/training/status', async (_req, res) => {
     let bucketAccessible = false;
     if (trainingBucketName) {
@@ -262,6 +413,7 @@ async function createServer() {
           revisionKind,
           instruction,
           modelContext,
+          supervisedOutput,
           engineeringPackage,
           createdAt,
         } = req.body || {};
@@ -296,6 +448,10 @@ async function createServer() {
           revisionKind,
           instruction: typeof instruction === 'string' ? instruction.slice(0, 12000) : '',
           modelContext: modelContext && typeof modelContext === 'object' ? modelContext : {},
+          supervisedOutput:
+            supervisedOutput && typeof supervisedOutput === 'object' && !Array.isArray(supervisedOutput)
+              ? supervisedOutput
+              : null,
           engineeringPackage,
           createdAt: typeof createdAt === 'string' ? createdAt : new Date().toISOString(),
         };
@@ -411,53 +567,58 @@ async function createServer() {
                       : revision.revisionKind === 'model_inference'
                         ? 'model_inference_review'
                         : 'instructional_edit';
-              const pair = {
-                schema_version: '1.0',
-                pair_id: `${projectId}-${revisionId}`,
-                project_id: projectId,
-                task_type: taskType,
-                root_reference: {
-                  revision_id: reference.rootReferenceId,
-                  source_file_name: reference.sourceFileName,
-                  source_file_uri: reference.sourceFileUri,
-                  sha256: reference.sha256,
-                  locked: true,
-                  author_label: 'Original project source',
-                },
-                input: {
-                  revision_id: parent.revisionId,
-                  revision_kind: parent.revisionKind,
-                  artifact_uri: parent.objectUri,
-                  engineering_package: parent.engineeringPackage,
-                },
-                target: {
-                  revision_id: revision.revisionId,
-                  revision_kind: revision.revisionKind,
-                  artifact_uri: `gs://${trainingBucketName}/${revisionPath}`,
-                  engineering_package: revision.engineeringPackage,
-                  approval_status: 'approved',
-                  approved_by: record.approvedBy,
-                  approved_at: record.createdAt,
-                },
-                approval_evidence: {
-                  decision: 'approved',
-                  reviewed_by: record.approvedBy,
-                  reviewed_at: record.createdAt,
-                  qa_summary: record.qaSummary,
-                },
-                instruction: revision.instruction || 'Review and approve the FiberDraft engineering revision.',
-                model_context: {
-                  provider: revision.modelContext?.provider,
-                  model_id: revision.modelContext?.modelId,
-                  generation_id: revision.modelContext?.generationId,
-                },
-                created_at: record.createdAt,
-                application: {
-                  name: 'FiberDraft',
-                  version: process.env.npm_package_version || 'unknown',
-                  git_commit: process.env.GITHUB_SHA || '',
-                },
-              };
+              const supervisedOutput = resolveSupervisedOutput(revision, parent, taskType);
+              if (!supervisedOutput) {
+                pairReason = 'No supported model decision/patch could be derived from this revision. CAD-only scene layout edits are retained in history but excluded from this SFT task.';
+              } else {
+                const pair = {
+                  schema_version: '1.0',
+                  pair_id: `${projectId}-${revisionId}`,
+                  project_id: projectId,
+                  task_type: taskType,
+                  root_reference: {
+                    revision_id: reference.rootReferenceId,
+                    source_file_name: reference.sourceFileName,
+                    source_file_uri: reference.sourceFileUri,
+                    sha256: reference.sha256,
+                    locked: true,
+                    author_label: 'Original project source',
+                  },
+                  input: {
+                    revision_id: parent.revisionId,
+                    revision_kind: parent.revisionKind,
+                    artifact_uri: parent.objectUri,
+                    engineering_package: parent.engineeringPackage,
+                  },
+                  target: {
+                    revision_id: revision.revisionId,
+                    revision_kind: revision.revisionKind,
+                    artifact_uri: `gs://${trainingBucketName}/${revisionPath}`,
+                    engineering_package: revision.engineeringPackage,
+                    approval_status: 'approved',
+                    approved_by: record.approvedBy,
+                    approved_at: record.createdAt,
+                  },
+                  supervised_output: supervisedOutput,
+                  approval_evidence: {
+                    decision: 'approved',
+                    reviewed_by: record.approvedBy,
+                    reviewed_at: record.createdAt,
+                    qa_summary: record.qaSummary,
+                  },
+                  instruction: revision.instruction || 'Review and approve the FiberDraft engineering revision.',
+                  model_context: {
+                    provider: revision.modelContext?.provider,
+                    model_id: revision.modelContext?.modelId,
+                    generation_id: revision.modelContext?.generationId,
+                  },
+                  created_at: record.createdAt,
+                  application: {
+                    name: 'FiberDraft',
+                    version: process.env.npm_package_version || 'unknown',
+                    git_commit: process.env.GITHUB_SHA || '',
+                  },
+                };
               const pairObjectName = `training-pairs/${projectId}/${revisionId}.json`;
               const pairFile = bucket.file(pairObjectName);
               const [pairExists] = await pairFile.exists();
