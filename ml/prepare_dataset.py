@@ -118,6 +118,18 @@ def validate_pair(record: dict[str, Any]) -> tuple[dict[str, Any] | None, str | 
         if evidence.get("reviewed_at") != target.get("approved_at"):
             raise DatasetError("approval_evidence timestamp must match target.approved_at")
 
+    supervised_output = record.get("supervised_output")
+    if not isinstance(supervised_output, dict) or not supervised_output:
+        raise DatasetError("supervised_output must be a non-empty model-facing decision object")
+    if task_type == "hld_to_lld" and not isinstance(supervised_output.get("nodeDesigns"), list):
+        raise DatasetError("hld_to_lld supervised_output must contain nodeDesigns")
+    if task_type == "qa_audit" and not isinstance(supervised_output.get("issues"), list):
+        raise DatasetError("qa_audit supervised_output must contain issues")
+    if task_type in {"instructional_edit", "qa_correction"} and not any(
+        key in supervised_output for key in ("metaPatch", "nodePatches", "addCrossings", "addLandmarks")
+    ):
+        raise DatasetError("refinement supervised_output must contain a supported engineering patch")
+
     instruction = _required_text(record.get("instruction"), "instruction")
     created_at = _required_text(record.get("created_at"), "created_at")
     application = record.get("application")
@@ -132,7 +144,10 @@ def validate_pair(record: dict[str, Any]) -> tuple[dict[str, Any] | None, str | 
         "input_revision_id": input_id,
         "engineering_package": _clean_package(input_package),
     }
-    target_payload = _clean_package(target_package)
+    # Train the model on its actual response contract, not a full package with
+    # coordinates. Geometry stays in the input snapshot for context and is still
+    # produced/validated by FiberDraft's deterministic engineering code.
+    target_payload = supervised_output
 
     normalized = {
         "messages": [
