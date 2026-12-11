@@ -284,8 +284,8 @@ async function createServer() {
         }
         const safeParent = parentRevisionId ? safeSegment(parentRevisionId, 'parentRevisionId') : null;
         const safeRoot = rootReferenceId ? safeSegment(rootReferenceId, 'rootReferenceId') : null;
-        if (revisionKind === 'manual_reference' && (safeParent || !safeRoot)) {
-          return res.status(400).json({ error: 'A manual_reference must be a root revision linked to a registered source file.' });
+        if ((revisionKind === 'manual_reference' || revisionKind === 'hld_kmz') && (safeParent || !safeRoot)) {
+          return res.status(400).json({ error: 'A project root source revision must have no parent and must link to a registered source file.' });
         }
         const record = {
           projectId,
