@@ -216,10 +216,10 @@ async function createServer() {
       metaPatch.clearHeaderRegionOverride = true;
     }
 
-    const inputNodes = new Map(
-      (Array.isArray(input.nodes) ? input.nodes : []).map((node: any) => [node.id, node])
-    );
-    const nodePatches = (Array.isArray(target.nodes) ? target.nodes : []).flatMap((node: any) => {
+    const inputNodeList = Array.isArray(input.nodes) ? input.nodes : [];
+    const targetNodeList = Array.isArray(target.nodes) ? target.nodes : [];
+    const inputNodes = new Map(inputNodeList.map((node: any) => [node.id, node]));
+    const nodePatches = targetNodeList.flatMap((node: any) => {
       const previous: any = inputNodes.get(node.id);
       if (!previous) return [];
       const patch: Record<string, unknown> = { id: node.id };
@@ -230,6 +230,33 @@ async function createServer() {
       }
       return Object.keys(patch).length > 1 ? [patch] : [];
     });
+
+    const orderedIdsChanged =
+      inputNodeList.length > 0 &&
+      inputNodeList.length === targetNodeList.length &&
+      inputNodeList.some((node: any, index: number) => node.id !== targetNodeList[index]?.id);
+    const targetPrefix = target.meta?.nodePrefix || 'HH';
+    const idsAreSequential = targetNodeList.every(
+      (node: any, index: number) => node.id === `${targetPrefix}${String(index + 1).padStart(2, '0')}`
+    );
+    const fixDuplicateIds = orderedIdsChanged && idsAreSequential;
+
+    const chainageChanged =
+      inputNodeList.length === targetNodeList.length &&
+      inputNodeList.some(
+        (node: any, index: number) =>
+          Number(node.cumulativeMeters) !== Number(targetNodeList[index]?.cumulativeMeters)
+      );
+    let chainageIsRecalculated = targetNodeList.length > 0;
+    let runningChainage = 0;
+    for (const node of targetNodeList) {
+      runningChainage += Number(node.intervalMeters) || 0;
+      if (Math.abs(runningChainage - Number(node.cumulativeMeters)) > 1) {
+        chainageIsRecalculated = false;
+        break;
+      }
+    }
+    const recalculateChainage = chainageChanged && chainageIsRecalculated;
 
     const inputCrossingIds = new Set(
       (Array.isArray(input.crossings) ? input.crossings : []).map((crossing: any) => crossing.id)
@@ -261,7 +288,9 @@ async function createServer() {
       Object.keys(metaPatch).length > 0 ||
       nodePatches.length > 0 ||
       addCrossings.length > 0 ||
-      addLandmarks.length > 0;
+      addLandmarks.length > 0 ||
+      fixDuplicateIds ||
+      recalculateChainage;
     if (!hasChanges) return null;
 
     const patch: Record<string, unknown> = {
@@ -269,6 +298,8 @@ async function createServer() {
     };
     if (Object.keys(metaPatch).length > 0) patch.metaPatch = metaPatch;
     if (nodePatches.length > 0) patch.nodePatches = nodePatches;
+    if (fixDuplicateIds) patch.fixDuplicateIds = true;
+    if (recalculateChainage) patch.recalculateChainage = true;
     if (addCrossings.length > 0) patch.addCrossings = addCrossings;
     if (addLandmarks.length > 0) patch.addLandmarks = addLandmarks;
     return patch;
