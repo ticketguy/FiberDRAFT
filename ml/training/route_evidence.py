@@ -58,11 +58,17 @@ def _normalize_schedule(schedule: Any, index: int) -> dict[str, Any]:
     mentions: list[dict[str, Any]] = []
     directed_pairs: list[dict[str, Any]] = []
     ordered_sequences: list[dict[str, Any]] = []
+    text_fragments: list[dict[str, Any]] = []
 
     for fragment_index, fragment in enumerate(fragments):
         if not isinstance(fragment, str):
             continue
         ids = extract_site_ids(fragment)
+        text_fragments.append({
+            "text_index": fragment_index,
+            "source_text": fragment,
+            "site_ids_in_source_order": ids,
+        })
         if not ids:
             continue
 
@@ -95,6 +101,7 @@ def _normalize_schedule(schedule: Any, index: int) -> dict[str, Any]:
         "schedule_index": index,
         "drawing": drawing,
         "source_status": "parsed_text_evidence",
+        "text_fragments_in_source_order": text_fragments,
         "site_id_mentions": mentions,
         "explicit_directed_pairs": directed_pairs,
         "ordered_multi_site_sequences": ordered_sequences,
@@ -114,6 +121,10 @@ def _normalize_alignment(record: Any, index: int, origin: str) -> dict[str, Any]
     source_file = _first(record, "source_file", "sourceFile", "source")
     a_end = _first(record, "a_end_site_id", "aEndSiteId", "a_end", "start_site_id")
     b_end = _first(record, "b_end_site_id", "bEndSiteId", "b_end", "end_site_id")
+    nested_endpoint = record.get("endpoint")
+    if isinstance(nested_endpoint, dict):
+        a_end = a_end or _first(nested_endpoint, "aEnd", "a_end", "aEndSiteId", "start")
+        b_end = b_end or _first(nested_endpoint, "bEnd", "b_end", "bEndSiteId", "end")
 
     explicit_pair = None
     if a_end is not None and b_end is not None:
