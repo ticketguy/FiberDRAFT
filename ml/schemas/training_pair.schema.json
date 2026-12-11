@@ -15,7 +15,8 @@
     "target",
     "instruction",
     "created_at",
-    "application"
+    "application",
+    "approval_evidence"
   ],
   "properties": {
     "schema_version": {
