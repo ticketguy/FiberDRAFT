@@ -514,7 +514,7 @@ export function scoreRouteTopologyExample(prediction: Record<string,any> | null,
   prediction = prediction ?? {};
   const goldNodes = Array.isArray(gold.nodeDesigns) ? gold.nodeDesigns.filter((x:any)=>x&&typeof x==="object") : [];
   const predNodes = Array.isArray(prediction.nodeDesigns) ? prediction.nodeDesigns.filter((x:any)=>x&&typeof x==="object") : [];
-  const goldIds = goldNodes.map(getSiteId).filter(Boolean) as string[], predIds = predNodes.map(getSiteId).filter(Boolean) as string[];
+  const goldIds = goldNodes.map(getSiteId).filter((siteId): siteId is string => siteId !== null), predIds = predNodes.map(getSiteId).filter((siteId): siteId is string => siteId !== null);
   const common = new Set(goldIds.filter((id)=>predIds.includes(id)));
   const nodePrecision = ratio(common.size,new Set(predIds).size), nodeRecall = ratio(common.size,new Set(goldIds).size);
   const nodeOrderExact = JSON.stringify(predIds) === JSON.stringify(goldIds);
@@ -526,7 +526,7 @@ export function scoreRouteTopologyExample(prediction: Record<string,any> | null,
   const predRoles = new Map(predNodes.map((row:any)=>[getSiteId(row),normalizeRole(row.routeRole ?? row.route_role ?? row.role)]));
   let roleMatches = 0; for (const [id,role] of goldRoles) if (predRoles.has(id) && predRoles.get(id) === role) roleMatches++;
   const roleAccuracy = ratio(roleMatches,goldRoles.size);
-  const inter = (value:any) => Array.isArray(value) ? value.map(getSiteId).filter(Boolean) : [];
+  const inter = (value:any): string[] => Array.isArray(value) ? value.map(getSiteId).filter((siteId): siteId is string => siteId !== null) : [];
   const goldInter = inter(gold.intermediateSites ?? gold.intermediate_sites), predInter = inter(prediction.intermediateSites ?? prediction.intermediate_sites);
   const interCommon = new Set(goldInter.filter((id:string)=>predInter.includes(id)));
   const interPrecision = ratio(interCommon.size,new Set(predInter).size), interRecall = ratio(interCommon.size,new Set(goldInter).size);
