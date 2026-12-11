@@ -133,7 +133,8 @@ def get_processor_and_model(args: argparse.Namespace):
     if tokenizer is None:
         raise ValueError("The selected AutoProcessor does not expose a tokenizer.")
 
-    if not hasattr(processor, "apply_chat_template") or not getattr(processor, "chat_template", None):
+    chat_template = getattr(processor, "chat_template", None) or getattr(tokenizer, "chat_template", None)
+    if not hasattr(processor, "apply_chat_template") or not chat_template:
         raise ValueError(
             "The selected processor has no chat template. Use a compatible chat/base checkpoint "
             "or add a tested model-specific template before training."
