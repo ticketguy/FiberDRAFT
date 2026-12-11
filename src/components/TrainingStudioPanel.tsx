@@ -512,7 +512,7 @@ export const TrainingStudioPanel: React.FC<TrainingStudioPanelProps> = ({
           <div className="flex items-center gap-2">
             <Sliders className="w-4 h-4 text-slate-700" />
             <h3 className="text-sm font-bold text-slate-900">
-              Bind Your Fine-Tuned Model Endpoint
+              Bind Deployed Inference Model
             </h3>
           </div>
           <p className="text-xs text-slate-600 leading-relaxed">
