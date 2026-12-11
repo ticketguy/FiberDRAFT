@@ -63,6 +63,13 @@ class TrainingDatasetTests(unittest.TestCase):
         self.assertIsNone(normalized)
         self.assertEqual(reason, "target_status:candidate")
 
+    def test_approved_target_requires_matching_reviewer_evidence(self):
+        row = make_pair("project-a", "pair-a")
+        row["approval_evidence"]["reviewed_by"] = "different-engineer"
+        with self.assertRaises(DatasetError):
+            validate_pair(row)
+
+
     def test_suggested_landmarks_are_removed_from_training_payload(self):
         normalized, reason = validate_pair(make_pair("project-a", "pair-a"))
         self.assertIsNone(reason)
