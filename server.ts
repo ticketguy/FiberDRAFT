@@ -529,6 +529,12 @@ async function createServer() {
                 approved_by: latest.approvedBy,
                 approved_at: latest.createdAt,
               },
+              approval_evidence: {
+                decision: 'approved',
+                reviewed_by: latest.approvedBy,
+                reviewed_at: latest.createdAt,
+                qa_summary: latest.qaSummary || '',
+              },
             };
           })
         );
