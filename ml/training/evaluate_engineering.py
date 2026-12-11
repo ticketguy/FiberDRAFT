@@ -443,7 +443,7 @@ def main() -> int:
         "alignment_reference_accuracy", "scheduled_length_accuracy",
         "length_review_flag_accuracy", "engineering_observation_precision",
         "engineering_observation_recall", "engineering_observations_exact",
-        "reference_source_evidence_complete", "engineering_pass",
+        "reference_source_evidence_complete", "model_prediction_pass", "engineering_pass",
     ]
     count = len(results)
     summary = {}
