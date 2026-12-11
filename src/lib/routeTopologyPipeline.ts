@@ -154,6 +154,36 @@ export function normalizeRouteEvidence(promptPayload: Record<string, any>): Reco
   if (Array.isArray(promptPayload.alignment_source_evidence)) promptPayload.alignment_source_evidence.forEach((record: any) => alignmentsRaw.push({ record, origin: "alignment_source_evidence" }));
   const geo = source.geographic_sources && typeof source.geographic_sources === "object" ? source.geographic_sources : {};
   if (Array.isArray(geo.alignments)) geo.alignments.forEach((record: any) => alignmentsRaw.push({ record, origin: "geographic_sources.alignments" }));
+
+  // An engineer-reviewed association is a separate, attributable evidence overlay.
+  // It may resolve an endpoint relationship, but never mutates the original KMZ/KML record.
+  const reviewedAssociations = Array.isArray(promptPayload.reviewed_alignment_associations)
+    ? promptPayload.reviewed_alignment_associations
+    : [];
+  for (const association of reviewedAssociations) {
+    if (
+      association?.review_status !== "approved" ||
+      !String(association?.reviewer ?? "").trim() ||
+      !String(association?.reviewed_at ?? "").trim() ||
+      !String(association?.alignment ?? "").trim() ||
+      !String(association?.source_file ?? "").trim() ||
+      !association?.endpoint?.aEnd ||
+      !association?.endpoint?.bEnd
+    ) continue;
+    alignmentsRaw.push({
+      record: {
+        name: association.alignment,
+        source_file: association.source_file,
+        endpoint: association.endpoint,
+        review_status: association.review_status,
+        reviewer: association.reviewer,
+        reviewed_at: association.reviewed_at,
+        review_note: association.review_note,
+      },
+      origin: "engineer_reviewed_source_association",
+    });
+  }
+
   const alignments: any[] = [];
   const seen = new Set<string>();
   alignmentsRaw.forEach(({ record, origin }, index) => {
