@@ -139,6 +139,26 @@ def _normalize_schedule(schedule: Any, index: int) -> dict[str, Any]:
                 "source_text": text,
             })
 
+        # Structured Visio schedule rows may expose A/B endpoints as fields
+        # instead of drawing them into one text string.
+        if isinstance(fragment, dict):
+            row_a = _first(
+                fragment, "a_end_site_id", "aEndSiteId", "aEnd", "a_end",
+                "from_site_id", "fromSiteId", "site_a",
+            )
+            row_b = _first(
+                fragment, "b_end_site_id", "bEndSiteId", "bEnd", "b_end",
+                "to_site_id", "toSiteId", "site_b",
+            )
+            if row_a is not None and row_b is not None:
+                directed_pairs.append({
+                    "a_end_site_id": normalize_site_id(str(row_a)),
+                    "b_end_site_id": normalize_site_id(str(row_b)),
+                    "direction_basis": "explicit_structured_schedule_row_fields",
+                    "text_index": fragment_index,
+                    "source_text": text,
+                })
+
         # A dash-delimited pair or chain preserves source order but does not,
         # by itself, prove A-end/B-end direction.
         if len(ids) >= 2 and re.search(r"(?:→|->|–|—|−)", text):
