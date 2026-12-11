@@ -13,6 +13,7 @@ import { EngineeringPackage } from '../types/engineering';
 import {
   getTrainingCloudStatus,
   listTrainingRevisions,
+  downloadApprovedTrainingPairs,
   TrainingApprovalRecord,
   TrainingCloudStatus,
   TrainingRevisionRecord,
@@ -169,8 +170,10 @@ export const TrainingStudioPanel: React.FC<TrainingStudioPanelProps> = ({
       setTrainingApprovals((previous) => [...previous, approval]);
       setTrainingPanelNotice(
         status === 'approved'
-          ? 'Engineer approval recorded. This revision is now eligible for supervised-pair preparation.'
-          : 'Revision rejection recorded. It remains in history but is not eligible as a training target.'
+          ? approval.pairCreated
+            ? `Engineer approval recorded and training pair created: ${approval.pairObjectUri || 'stored in Cloud Storage'}.`
+            : `Engineer approval recorded, but no training pair was created: ${approval.pairReason || 'the source/input lineage is incomplete'}.`
+          : 'Revision rejection recorded. It remains in history but is excluded from the approved training dataset.'
       );
     } catch (err) {
       setTrainingPanelError(err instanceof Error ? err.message : 'Unable to save engineer review.');
@@ -411,6 +414,26 @@ export const TrainingStudioPanel: React.FC<TrainingStudioPanelProps> = ({
           <div className="flex items-center justify-between gap-3">
             <h4 className="text-xs font-bold text-slate-900">Project revision history</h4>
             <span className="text-[11px] text-slate-500">{trainingHistory.length} revisions · {trainingApprovals.length} review events</span>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={async () => {
+                setTrainingPanelError(null);
+                setTrainingPanelNotice(null);
+                try {
+                  await downloadApprovedTrainingPairs(trainingWriteToken);
+                  setTrainingPanelNotice('Downloaded the current approved training-pair dataset.');
+                } catch (err) {
+                  setTrainingPanelError(err instanceof Error ? err.message : 'Unable to export training dataset.');
+                }
+              }}
+              disabled={!trainingWriteToken.trim()}
+              className="px-3 py-2 text-xs font-semibold text-white bg-blue-700 rounded-md disabled:opacity-40"
+            >
+              Export approved training pairs (.jsonl)
+            </button>
+            <span className="text-[11px] text-slate-500">Only revisions with a latest approval status of approved and complete source lineage are exported.</span>
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             <div>
