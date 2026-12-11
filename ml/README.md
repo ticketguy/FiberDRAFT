@@ -31,6 +31,8 @@ The manual PDF/DWG/Visio/SVG source file remains immutable. Keep the engineering
 
 `HLD/KMZ + brief → deterministic baseline → AI/model proposal → human CAD edits → QA report → engineer approval → training pair`
 
+Register the original HLD/KMZ as that project's locked root source in Training Studio before expecting its revisions to produce a supervised pair. The application records generated and human-edit revisions automatically once cloud writes are configured.
+
 Store candidate outputs even when they are rejected, because rejection and correction history can later support evaluation. They are excluded from supervised targets unless an engineer explicitly approves the final target.
 
 ## Training-pair contract
