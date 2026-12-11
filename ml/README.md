@@ -42,11 +42,13 @@ See `schemas/training_pair.schema.json` and the worked example in `examples/`. O
 - project ID and task type;
 - locked root-reference identity and source-file SHA-256;
 - input revision and complete FiberDraft engineering-package snapshot;
-- target revision, complete snapshot, explicit approval status, and matching reviewer/timestamp/QA evidence;
+- target revision, complete engineering snapshot, a separate model-facing decision/patch output, and matching reviewer/timestamp/QA evidence;
 - exact design instruction;
 - model/app provenance.
 
 Use `approval_status: "reference_locked"` only for the original, immutable manual reference target. Use `approval_status: "approved"` for engineer-approved revisions, including Gemini-assisted or future model-generated designs. Include `approved_by`, `approved_at`, and matching `approval_evidence` for approved revisions. `candidate`, `rejected`, and `superseded` targets are intentionally excluded.
+
+The supervised `supervised_output` is deliberately not the full engineering package. For HLD-to-LLD tasks it contains route metadata, node classifications, joint assignments, crossings, landmark labels, and QA findings. For refinements it contains the supported `metaPatch` / `nodePatches` / crossing or landmark additions and safe QA correction flags. For audits it contains the audit summary and issues. The dataset builder rejects outputs containing GPS/UTM coordinates or route geometry so the model cannot take ownership of the deterministic geometry engine.
 
 ## Prepare a dataset locally
 
