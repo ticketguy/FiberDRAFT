@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
 import { EngineeringPackage } from '../types/engineering';
+import { getPackageRoutePolylines } from '../lib/utmGeometry';
 import { Layers, Maximize2 } from 'lucide-react';
 
 interface SatelliteHldMapProps {
@@ -71,13 +72,16 @@ export const SatelliteHldMap: React.FC<SatelliteHldMapProps> = ({
 
     group.clearLayers();
 
-    if (pkg.polyline.length >= 2) {
-      L.polyline(pkg.polyline, {
-        color: '#facc15',
-        weight: 4.5,
-        opacity: 0.95,
-      }).addTo(group);
-    }
+    const routePolylines = getPackageRoutePolylines(pkg);
+    routePolylines.forEach((pts) => {
+      if (pts.length >= 2) {
+        L.polyline(pts, {
+          color: '#facc15',
+          weight: 4.5,
+          opacity: 0.95,
+        }).addTo(group);
+      }
+    });
 
     // Handholes & Joint Boxes
     pkg.nodes.forEach((node) => {
@@ -136,9 +140,9 @@ export const SatelliteHldMap: React.FC<SatelliteHldMapProps> = ({
       siteMarker.addTo(group);
     });
 
-    // Fit map bounds to route
+    // Fit map bounds to all independent routes & sites
     const allCoords: Array<[number, number]> = [
-      ...pkg.polyline,
+      ...routePolylines.flat(),
       ...pkg.sites.map((s) => [s.lat, s.lon] as [number, number]),
     ];
     if (allCoords.length >= 2) {
@@ -148,8 +152,9 @@ export const SatelliteHldMap: React.FC<SatelliteHldMapProps> = ({
 
   const handleFitBounds = () => {
     const map = mapRef.current;
-    if (!map || pkg.polyline.length < 2) return;
-    map.fitBounds(L.latLngBounds(pkg.polyline), { padding: [48, 48] });
+    const allCoords = getPackageRoutePolylines(pkg).flat();
+    if (!map || allCoords.length < 2) return;
+    map.fitBounds(L.latLngBounds(allCoords), { padding: [48, 48] });
   };
 
   const totalMeters =

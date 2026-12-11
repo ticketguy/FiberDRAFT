@@ -29,6 +29,7 @@ import {
   projectPointOntoRoute,
   projectPointOntoRoutes,
 } from '../lib/utmGeometry';
+import { SatelliteHldMap } from './SatelliteHldMap';
 
 interface GoogleEarthGlobeViewProps {
   pkg: EngineeringPackage;
@@ -143,6 +144,7 @@ const Map2DVectorOverlay: React.FC<{
 }> = ({ pkg, simActive, simSpeed, showNeonArcs }) => {
   const map = useMap();
   const mapsLib = useMapsLibrary('maps');
+  const coreLib = useMapsLibrary('core');
   const overlaysRef = useRef<google.maps.Polyline[]>([]);
   const animTimerRef = useRef<number | null>(null);
   const pulseLineRef = useRef<google.maps.Polyline | null>(null);
@@ -151,132 +153,167 @@ const Map2DVectorOverlay: React.FC<{
   const routeKey = `${pkg.id}:${routePolylines.length}:${pkg.polyline.length}:${pkg.sites.length}:${showNeonArcs}`;
 
   useEffect(() => {
-    if (!map || !mapsLib) return;
+    if (!map || !mapsLib || !coreLib) return;
 
     // Clean previous overlays
-    overlaysRef.current.forEach((p) => p.setMap(null));
+    overlaysRef.current.forEach((p) => {
+      try {
+        p.setMap(null);
+      } catch {
+        // ignore detached map cleanup error
+      }
+    });
     overlaysRef.current = [];
     if (pulseLineRef.current) {
-      pulseLineRef.current.setMap(null);
+      try {
+        pulseLineRef.current.setMap(null);
+      } catch {
+        // ignore
+      }
       pulseLineRef.current = null;
     }
 
-    if (routePolylines.length > 0) {
-      const bounds = new google.maps.LatLngBounds();
-      routePolylines.forEach((pts, rIdx) => {
-        const path = pts.map(([lat, lng]) => ({ lat, lng }));
-        path.forEach((pt) => bounds.extend(pt));
+    try {
+      const LatLngBoundsCtor = coreLib.LatLngBounds || window.google?.maps?.LatLngBounds;
+      const circleSymbolPath =
+        (coreLib as unknown as { SymbolPath?: { CIRCLE?: number } }).SymbolPath?.CIRCLE ??
+        window.google?.maps?.SymbolPath?.CIRCLE ??
+        0;
+      const arrowSymbolPath =
+        (coreLib as unknown as { SymbolPath?: { FORWARD_CLOSED_ARROW?: number } }).SymbolPath
+          ?.FORWARD_CLOSED_ARROW ??
+        window.google?.maps?.SymbolPath?.FORWARD_CLOSED_ARROW ??
+        1;
 
-        // Outer neon cyan glow halo per independent route geometry
-        const glowLine = new mapsLib.Polyline({
-          path,
-          geodesic: true,
-          strokeColor: '#00F0FF',
-          strokeOpacity: 0.42,
-          strokeWeight: 9,
-          map,
-        });
+      if (routePolylines.length > 0 && LatLngBoundsCtor) {
+        const bounds = new LatLngBoundsCtor();
+        routePolylines.forEach((pts, rIdx) => {
+          const path = pts.map(([lat, lng]) => ({ lat, lng }));
+          path.forEach((pt) => bounds.extend(pt));
 
-        // Core optical fiber trace per independent route geometry
-        const coreLine = new mapsLib.Polyline({
-          path,
-          geodesic: true,
-          strokeColor: '#FDE047',
-          strokeOpacity: 0.96,
-          strokeWeight: 3.2,
-          map,
-        });
-
-        overlaysRef.current.push(glowLine, coreLine);
-
-        if (rIdx === 0) {
-          const pulseSymbol: google.maps.Symbol = {
-            path: google.maps.SymbolPath.CIRCLE,
-            scale: 6.5,
-            fillColor: '#00F0FF',
-            fillOpacity: 1,
-            strokeColor: '#FFFFFF',
-            strokeWeight: 2,
-          };
-
-          const pulseLine = new mapsLib.Polyline({
+          // Outer neon cyan glow halo per independent route geometry
+          const glowLine = new mapsLib.Polyline({
             path,
             geodesic: true,
-            strokeOpacity: 0,
+            strokeColor: '#00F0FF',
+            strokeOpacity: 0.42,
+            strokeWeight: 9,
+            map,
+          });
+
+          // Core optical fiber trace per independent route geometry
+          const coreLine = new mapsLib.Polyline({
+            path,
+            geodesic: true,
+            strokeColor: '#FDE047',
+            strokeOpacity: 0.96,
+            strokeWeight: 3.2,
+            map,
+          });
+
+          overlaysRef.current.push(glowLine, coreLine);
+
+          if (rIdx === 0) {
+            const pulseSymbol: google.maps.Symbol = {
+              path: circleSymbolPath as google.maps.SymbolPath,
+              scale: 6.5,
+              fillColor: '#00F0FF',
+              fillOpacity: 1,
+              strokeColor: '#FFFFFF',
+              strokeWeight: 2,
+            };
+
+            const pulseLine = new mapsLib.Polyline({
+              path,
+              geodesic: true,
+              strokeOpacity: 0,
+              icons: [
+                { icon: pulseSymbol, offset: '0%' },
+                { icon: pulseSymbol, offset: '33%' },
+                { icon: pulseSymbol, offset: '66%' },
+              ],
+              map,
+            });
+            pulseLineRef.current = pulseLine;
+          }
+        });
+
+        map.fitBounds(bounds, 56);
+      }
+
+      // Elevated-style curved magenta telecom arcs between Tower Sites
+      if (showNeonArcs && pkg.sites.length >= 2) {
+        for (let i = 0; i < pkg.sites.length - 1; i++) {
+          const a = pkg.sites[i];
+          const b = pkg.sites[i + 1];
+          const arcPath: Array<{ lat: number; lng: number }> = [];
+          const dLat = b.lat - a.lat;
+          const dLng = b.lon - a.lon;
+          const curveScale = 0.16;
+          for (let s = 0; s <= 32; s++) {
+            const t = s / 32;
+            const bulge = Math.sin(t * Math.PI) * curveScale;
+            arcPath.push({
+              lat: a.lat + dLat * t - dLng * bulge,
+              lng: a.lon + dLng * t + dLat * bulge,
+            });
+          }
+
+          const arcGlow = new mapsLib.Polyline({
+            path: arcPath,
+            geodesic: true,
+            strokeColor: '#FF2BD6',
+            strokeOpacity: 0.35,
+            strokeWeight: 7,
+            map,
+          });
+          const arcCore = new mapsLib.Polyline({
+            path: arcPath,
+            geodesic: true,
+            strokeColor: '#FF66E8',
+            strokeOpacity: 0.95,
+            strokeWeight: 2.2,
             icons: [
-              { icon: pulseSymbol, offset: '0%' },
-              { icon: pulseSymbol, offset: '33%' },
-              { icon: pulseSymbol, offset: '66%' },
+              {
+                icon: {
+                  path: arrowSymbolPath as google.maps.SymbolPath,
+                  scale: 3.4,
+                  fillColor: '#FF2BD6',
+                  fillOpacity: 1,
+                  strokeColor: '#ffffff',
+                  strokeWeight: 1,
+                },
+                offset: '50%',
+              },
             ],
             map,
           });
-          pulseLineRef.current = pulseLine;
+          overlaysRef.current.push(arcGlow, arcCore);
         }
-      });
-
-      map.fitBounds(bounds, 56);
-    }
-
-    // Elevated-style curved magenta telecom arcs between Tower Sites
-    if (showNeonArcs && pkg.sites.length >= 2) {
-      for (let i = 0; i < pkg.sites.length - 1; i++) {
-        const a = pkg.sites[i];
-        const b = pkg.sites[i + 1];
-        const arcPath: Array<{ lat: number; lng: number }> = [];
-        const dLat = b.lat - a.lat;
-        const dLng = b.lon - a.lon;
-        const curveScale = 0.16;
-        for (let s = 0; s <= 32; s++) {
-          const t = s / 32;
-          const bulge = Math.sin(t * Math.PI) * curveScale;
-          arcPath.push({
-            lat: a.lat + dLat * t - dLng * bulge,
-            lng: a.lon + dLng * t + dLat * bulge,
-          });
-        }
-
-        const arcGlow = new mapsLib.Polyline({
-          path: arcPath,
-          geodesic: true,
-          strokeColor: '#FF2BD6',
-          strokeOpacity: 0.35,
-          strokeWeight: 7,
-          map,
-        });
-        const arcCore = new mapsLib.Polyline({
-          path: arcPath,
-          geodesic: true,
-          strokeColor: '#FF66E8',
-          strokeOpacity: 0.95,
-          strokeWeight: 2.2,
-          icons: [
-            {
-              icon: {
-                path: google.maps.SymbolPath.FORWARD_CLOSED_ARROW,
-                scale: 3.4,
-                fillColor: '#FF2BD6',
-                fillOpacity: 1,
-                strokeColor: '#ffffff',
-                strokeWeight: 1,
-              },
-              offset: '50%',
-            },
-          ],
-          map,
-        });
-        overlaysRef.current.push(arcGlow, arcCore);
       }
+    } catch {
+      // Prevent any Google Maps JS API overlay error from escaping as an uncaught Script error
     }
 
     return () => {
-      overlaysRef.current.forEach((p) => p.setMap(null));
+      overlaysRef.current.forEach((p) => {
+        try {
+          p.setMap(null);
+        } catch {
+          // ignore
+        }
+      });
       overlaysRef.current = [];
       if (pulseLineRef.current) {
-        pulseLineRef.current.setMap(null);
+        try {
+          pulseLineRef.current.setMap(null);
+        } catch {
+          // ignore
+        }
         pulseLineRef.current = null;
       }
     };
-  }, [map, mapsLib, routeKey]);
+  }, [map, mapsLib, coreLib, routeKey]);
 
   // Animate optical pulses smoothly without calling any billable APIs
   useEffect(() => {
@@ -286,15 +323,19 @@ const Map2DVectorOverlay: React.FC<{
     }
     let step = 0;
     animTimerRef.current = window.setInterval(() => {
-      step = (step + 0.65 * simSpeed) % 100;
-      const line = pulseLineRef.current;
-      if (!line) return;
-      const icons = line.get('icons');
-      if (Array.isArray(icons) && icons.length >= 3) {
-        icons[0].offset = `${step.toFixed(1)}%`;
-        icons[1].offset = `${((step + 33.3) % 100).toFixed(1)}%`;
-        icons[2].offset = `${((step + 66.6) % 100).toFixed(1)}%`;
-        line.set('icons', icons);
+      try {
+        step = (step + 0.65 * simSpeed) % 100;
+        const line = pulseLineRef.current;
+        if (!line) return;
+        const icons = line.get('icons');
+        if (Array.isArray(icons) && icons.length >= 3) {
+          icons[0].offset = `${step.toFixed(1)}%`;
+          icons[1].offset = `${((step + 33.3) % 100).toFixed(1)}%`;
+          icons[2].offset = `${((step + 66.6) % 100).toFixed(1)}%`;
+          line.set('icons', icons);
+        }
+      } catch {
+        // Ignore transient Google Maps animation errors
       }
     }, 50);
     return () => {
@@ -378,22 +419,26 @@ const Photorealistic3DGlobe: React.FC<{
         return;
       }
 
+      const clampMode = maps3dLib.AltitudeMode?.CLAMP_TO_GROUND ?? 'CLAMP_TO_GROUND';
+      const relMode = maps3dLib.AltitudeMode?.RELATIVE_TO_GROUND ?? 'RELATIVE_TO_GROUND';
+      const resolvedMapMode = maps3dLib.MapMode?.[globeMode] ?? globeMode;
+
       map3d = new Map3DElement({
         center: { lat: centerCoord.lat, lng: centerCoord.lng, altitude: 120 },
         range: centerCoord.range,
         tilt: 58,
         heading: 315,
-        mode: globeMode,
+        mode: resolvedMapMode,
+        internalUsageAttributionIds: ATTRIBUTION_IDS,
       });
 
-      // Mandatory Google Maps Platform AI Studio attribution ID
-      map3d.setAttribute('internal-usage-attribution-ids', ATTRIBUTION_IDS[0]);
-      if ('internalUsageAttributionIds' in map3d) {
-        map3d.internalUsageAttributionIds = ATTRIBUTION_IDS;
-      }
       map3d.style.width = '100%';
       map3d.style.height = '100%';
       map3d.style.display = 'block';
+
+      map3d.addEventListener('gmp-error', () => {
+        onWebGLFailure();
+      });
 
       container.appendChild(map3d);
       map3dRef.current = map3d;
@@ -404,23 +449,23 @@ const Photorealistic3DGlobe: React.FC<{
           const groundCoords = pts.map(([lat, lng]) => ({ lat, lng, altitude: 6 }));
 
           const neonHalo = new Polyline3DElement({
+            path: groundCoords,
             strokeColor: 'rgba(0, 240, 255, 0.55)',
             outerColor: 'rgba(0, 240, 255, 0.28)',
             outerWidth: 0.45,
             strokeWidth: 11,
-            altitudeMode: 'CLAMP_TO_GROUND',
+            altitudeMode: clampMode,
             drawsOccludedSegments: true,
           });
-          neonHalo.coordinates = groundCoords;
           map3d.append(neonHalo);
 
           const fiberCore = new Polyline3DElement({
+            path: groundCoords,
             strokeColor: '#FDE047',
             strokeWidth: 4,
-            altitudeMode: 'CLAMP_TO_GROUND',
+            altitudeMode: clampMode,
             drawsOccludedSegments: true,
           });
-          fiberCore.coordinates = groundCoords;
           map3d.append(fiberCore);
         });
 
@@ -433,27 +478,27 @@ const Photorealistic3DGlobe: React.FC<{
             const arcCoords = buildParabolicArc3D(a.lat, a.lon, b.lat, b.lon, 48);
 
             const arcBeamOuter = new Polyline3DElement({
+              path: arcCoords,
               strokeColor: 'rgba(255, 43, 214, 0.42)',
               strokeWidth: 10,
-              altitudeMode: 'RELATIVE_TO_GROUND',
+              altitudeMode: relMode,
               drawsOccludedSegments: true,
             });
-            arcBeamOuter.coordinates = arcCoords;
             map3d.append(arcBeamOuter);
 
             const arcBeamCore = new Polyline3DElement({
+              path: arcCoords,
               strokeColor: '#00F0FF',
               strokeWidth: 4,
-              altitudeMode: 'RELATIVE_TO_GROUND',
+              altitudeMode: relMode,
               drawsOccludedSegments: true,
             });
-            arcBeamCore.coordinates = arcCoords;
             map3d.append(arcBeamCore);
 
             if (Marker3DInteractiveElement) {
               const packet = new Marker3DInteractiveElement({
                 position: arcCoords[0],
-                altitudeMode: 'RELATIVE_TO_GROUND',
+                altitudeMode: relMode,
                 label: `⚡ ${a.siteId}→${b.siteId}`,
               });
               map3d.append(packet);
@@ -548,23 +593,29 @@ const Photorealistic3DGlobe: React.FC<{
     if (!simActive || pkg.polyline.length < 2) return;
     let progress = 0;
     const timer = window.setInterval(() => {
-      progress = (progress + 0.008 * simSpeed) % 1;
-      const groundPos = interpolatePolyline(pkg.polyline, progress);
-      if (pulseMarkerRef.current) {
-        pulseMarkerRef.current.position = {
-          lat: groundPos.lat,
-          lng: groundPos.lng,
-          altitude: 18,
-        };
+      try {
+        if (!map3dRef.current?.isConnected) return;
+        progress = (progress + 0.008 * simSpeed) % 1;
+        const groundPos = interpolatePolyline(pkg.polyline, progress);
+        if (pulseMarkerRef.current?.isConnected) {
+          pulseMarkerRef.current.position = {
+            lat: groundPos.lat,
+            lng: groundPos.lng,
+            altitude: 18,
+          };
+        }
+        arcPulseMarkersRef.current.forEach((item, idx) => {
+          if (!item?.marker?.isConnected) return;
+          const localP = (progress + idx * 0.25) % 1;
+          const coordIdx = Math.min(
+            item.coords.length - 1,
+            Math.floor(localP * (item.coords.length - 1))
+          );
+          item.marker.position = item.coords[coordIdx];
+        });
+      } catch {
+        // Ignore transient 3D custom element animation errors
       }
-      arcPulseMarkersRef.current.forEach((item, idx) => {
-        const localP = (progress + idx * 0.25) % 1;
-        const coordIdx = Math.min(
-          item.coords.length - 1,
-          Math.floor(localP * (item.coords.length - 1))
-        );
-        item.marker.position = item.coords[coordIdx];
-      });
     }, 65);
 
     return () => window.clearInterval(timer);
@@ -634,48 +685,63 @@ const StreetViewDrawer: React.FC<{
     setSvStatus('loading');
     setPanoInfo('');
 
-    const svService = new streetViewLib.StreetViewService();
-    svService.getPanorama(
-      {
-        location: { lat: focus.lat, lng: focus.lon },
-        radius: 180,
-        source: google.maps.StreetViewSource.OUTDOOR,
-      },
-      (data, status) => {
-        if (cancelled) return;
-        if (String(status) === 'OVER_QUERY_LIMIT') {
-          window.dispatchEvent(new CustomEvent('gmp-quota-exceeded'));
-          setSvStatus('unavailable');
-          return;
-        }
-        if (status === google.maps.StreetViewStatus.OK && data?.location?.pano && panoContainerRef.current) {
-          setSvStatus('ok');
-          setPanoInfo(
-            data.location.description ||
-              (data.imageDate ? `Captured ${data.imageDate}` : 'Street View Panorama')
-          );
-          if (!panoInstanceRef.current) {
-            panoInstanceRef.current = new streetViewLib.StreetViewPanorama(
-              panoContainerRef.current,
-              {
-                pano: data.location.pano,
-                pov: { heading: focus.heading ?? 0, pitch: 0 },
-                zoom: 1,
-                addressControl: true,
-                fullscreenControl: false,
-                motionTracking: false,
+    try {
+      const svService = new streetViewLib.StreetViewService();
+      const outdoorSource =
+        (streetViewLib as unknown as { StreetViewSource?: { OUTDOOR?: google.maps.StreetViewSource } })
+          .StreetViewSource?.OUTDOOR ??
+        window.google?.maps?.StreetViewSource?.OUTDOOR ??
+        ('outdoor' as google.maps.StreetViewSource);
+
+      svService.getPanorama(
+        {
+          location: { lat: focus.lat, lng: focus.lon },
+          radius: 180,
+          source: outdoorSource,
+        },
+        (data, status) => {
+          if (cancelled) return;
+          try {
+            const statusText = String(status || '');
+            if (statusText === 'OVER_QUERY_LIMIT') {
+              window.dispatchEvent(new CustomEvent('gmp-quota-exceeded'));
+              setSvStatus('unavailable');
+              return;
+            }
+            if (statusText === 'OK' && data?.location?.pano && panoContainerRef.current) {
+              setSvStatus('ok');
+              setPanoInfo(
+                data.location.description ||
+                  (data.imageDate ? `Captured ${data.imageDate}` : 'Street View Panorama')
+              );
+              if (!panoInstanceRef.current) {
+                panoInstanceRef.current = new streetViewLib.StreetViewPanorama(
+                  panoContainerRef.current,
+                  {
+                    pano: data.location.pano,
+                    pov: { heading: focus.heading ?? 0, pitch: 0 },
+                    zoom: 1,
+                    addressControl: true,
+                    fullscreenControl: false,
+                    motionTracking: false,
+                  }
+                );
+              } else {
+                panoInstanceRef.current.setPano(data.location.pano);
+                panoInstanceRef.current.setPov({ heading: focus.heading ?? 0, pitch: 0 });
               }
-            );
-          } else {
-            panoInstanceRef.current.setPano(data.location.pano);
-            panoInstanceRef.current.setPov({ heading: focus.heading ?? 0, pitch: 0 });
+            } else {
+              // Normal empty result in rural Nigeria — NEVER trigger quota banner!
+              setSvStatus('unavailable');
+            }
+          } catch {
+            setSvStatus('unavailable');
           }
-        } else {
-          // Normal empty result in rural Nigeria — NEVER trigger quota banner!
-          setSvStatus('unavailable');
         }
-      }
-    );
+      );
+    } catch {
+      setSvStatus('unavailable');
+    }
 
     return () => {
       cancelled = true;
@@ -913,6 +979,7 @@ export const GoogleEarthGlobeView: React.FC<GoogleEarthGlobeViewProps> = ({
   const [simSpeed, setSimSpeed] = useState<1 | 2 | 4>(1);
   const [flyoverTick, setFlyoverTick] = useState(0);
   const [webglFallbackNote, setWebglFallbackNote] = useState(false);
+  const [mapsLoadFailed, setMapsLoadFailed] = useState(false);
   const [scanNotice, setScanNotice] = useState<string | null>(null);
 
   const [focusPoint, setFocusPoint] = useState<FocusPoint | null>(() => {
@@ -939,18 +1006,24 @@ export const GoogleEarthGlobeView: React.FC<GoogleEarthGlobeViewProps> = ({
     setShowStreetView(true);
   }, []);
 
-  if (!apiKey) {
+  if (!apiKey || mapsLoadFailed) {
     return (
-      <div className="flex-1 flex items-center justify-center bg-slate-950 text-slate-200 p-8 text-center">
-        <div className="max-w-md space-y-2">
-          <Globe2 className="w-10 h-10 text-cyan-400 mx-auto" />
-          <div className="text-sm font-bold">Google Maps Platform API Key Not Configured</div>
-          <p className="text-xs text-slate-400">
-            Configure <code className="font-mono text-cyan-300">VITE_GOOGLE_MAPS_API_KEY</code> in
-            your project environment to launch the 3D Photorealistic Earth Globe, Street View, and
-            Places Nearby Corridor Scanner.
-          </p>
-        </div>
+      <div className="flex-1 flex flex-col h-full min-h-0">
+        {mapsLoadFailed && (
+          <div className="px-4 py-2 bg-amber-950 text-amber-100 border-b border-amber-800 text-xs flex items-center justify-between">
+            <span>
+              Google Maps Platform script could not be loaded in this session — switched to Satellite HLD Map fallback.
+            </span>
+            <button
+              type="button"
+              onClick={() => setMapsLoadFailed(false)}
+              className="underline font-semibold ml-3"
+            >
+              Retry Google Maps
+            </button>
+          </div>
+        )}
+        <SatelliteHldMap pkg={pkg} onJumpToStripSheet={onJumpToStripSheet} />
       </div>
     );
   }
@@ -961,7 +1034,8 @@ export const GoogleEarthGlobeView: React.FC<GoogleEarthGlobeViewProps> = ({
       version="beta"
       language="en"
       region="NG"
-      libraries={['maps', 'maps3d', 'marker', 'places', 'streetView']}
+      libraries={['maps', 'marker', 'places']}
+      onError={() => setMapsLoadFailed(true)}
     >
       <div className="flex-1 flex flex-col h-full min-h-0 bg-slate-950 text-slate-100">
         {/* TOP 3D GLOBE & TELECOM SIMULATION CONTROL BAR */}
