@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { RouteTopologyPipelinePanel } from "./RouteTopologyPipelinePanel";
+import { SourceBackedDataPipelinePanel } from "./SourceBackedDataPipelinePanel";
 import {
   Check,
   Database,
@@ -302,7 +302,7 @@ export const TrainingStudioPanel: React.FC<TrainingStudioPanelProps> = ({
       </div>
 
 
-      <RouteTopologyPipelinePanel />
+      <SourceBackedDataPipelinePanel />
 
       {/* Immutable original reference and append-only design revision ledger */}
       <div className="bg-white border border-slate-200 rounded-lg p-5 space-y-4">
