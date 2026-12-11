@@ -56,20 +56,20 @@ function scheduleChoiceId(documentId: string, fragment: ScheduleFragment): strin
   return documentId + "::" + (fragment.page ?? 0) + "::" + (fragment.row_index ?? 0) + "::" + (fragment.shape_id ?? "");
 }
 function sourcePairInText(text: string, aEnd: string, bEnd: string): boolean {
-  const pattern = /\\b((?:IMO|AN|DL|IM|T)\\s*[-:]?\\s*\\d+[A-Z]?)\\s*(TO|->|→)\\s*((?:IMO|AN|DL|IM|T)\\s*[-:]?\\s*\\d+[A-Z]?)\\b/i;
+  const pattern = /\b((?:IMO|AN|DL|IM|T)\s*[-:]?\s*\d+[A-Z]?)\s*(TO|->|→)\s*((?:IMO|AN|DL|IM|T)\s*[-:]?\s*\d+[A-Z]?)\b/i;
   const match = pattern.exec(text);
   if (!match) return false;
-  const normal = (value: string) => value.replace(/\\s+/g, "").replace(/[:\\-]/g, "").toUpperCase();
+  const normal = (value: string) => value.replace(/\s+/g, "").replace(/[:\-]/g, "").toUpperCase();
   return normal(match[1]) === normal(aEnd) && normal(match[3]) === normal(bEnd);
 }
 function sourceNumberTokens(text: string): number[] {
-  return [...text.matchAll(/(?<![A-Za-z])\\d[\\d,]*(?:\\.\\d+)?/g)]
+  return [...text.matchAll(/(?<![A-Za-z])\d[\d,]*(?:\.\d+)?/g)]
     .map((match) => Number(match[0].replace(/,/g, "")))
     .filter((value) => Number.isFinite(value));
 }
 function sourceContainsSite(text: string, siteId: string): boolean {
-  const normal = (value: string) => value.replace(/\\s+/g, "").replace(/[:\\-]/g, "").toUpperCase();
-  return [...text.matchAll(/\\b(?:IMO|AN|DL|IM|T)\\s*[-:]?\\s*\\d+[A-Z]?\\b/gi)]
+  const normal = (value: string) => value.replace(/\s+/g, "").replace(/[:\-]/g, "").toUpperCase();
+  return [...text.matchAll(/\b(?:IMO|AN|DL|IM|T)\s*[-:]?\s*\d+[A-Z]?\b/gi)]
     .some((match) => normal(match[0]) === normal(siteId));
 }
 function getAllSiteIds(documents: ExtractedSourceDocument[]): string[] {
