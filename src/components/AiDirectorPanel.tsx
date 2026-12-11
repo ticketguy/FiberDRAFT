@@ -47,7 +47,8 @@ interface AiDirectorPanelProps {
       draftingStyle: DraftingStyle;
       nodePrefix: NodePrefix;
       distributionStyle: DistributionStyle;
-    }
+    },
+    sourceFile?: File
   ) => void;
   onRefineWithPrompt: (instruction: string) => void;
   onLoadReferencePackage: (pkg: EngineeringPackage, label: string) => void;
@@ -82,6 +83,7 @@ export const AiDirectorPanel: React.FC<AiDirectorPanelProps> = ({
   // KMZ Generator intake state
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [parsedKmz, setParsedKmz] = useState<ParsedKmzData | null>(null);
+  const [sourceKmzFile, setSourceKmzFile] = useState<File | null>(null);
   const [parseError, setParseError] = useState<string | null>(null);
   const [targetStage, setTargetStage] = useState<DesignStage>('AS-BUILT');
   const [spacingMeters, setSpacingMeters] = useState<number>(500);
@@ -101,14 +103,17 @@ export const AiDirectorPanel: React.FC<AiDirectorPanelProps> = ({
     try {
       const data = await parseKmzOrKmlFile(file);
       setParsedKmz(data);
+      setSourceKmzFile(file);
     } catch (err) {
       setParseError(err instanceof Error ? err.message : 'Unable to parse file.');
       setParsedKmz(null);
+      setSourceKmzFile(null);
     }
   };
 
   const handleLoadSampleKmz = () => {
     setParseError(null);
+    setSourceKmzFile(null);
     const data = parseKmlString(SAMPLE_ENUGU_HLD_KML, 'Enugu_Cluster_4_HLD.kml');
     setParsedKmz(data);
     setRegion('ENUGU REGION');
@@ -132,7 +137,7 @@ export const AiDirectorPanel: React.FC<AiDirectorPanelProps> = ({
       nodePrefix: kmzNodePrefix,
       distributionStyle:
         kmzDraftingStyle === 'HIGHWAY_LONGHAUL' ? 'STACKED_WITH_LENGTHS' : 'INLINE',
-    });
+    }, sourceKmzFile || undefined);
   };
 
   const handleSendPrompt = (e: React.FormEvent) => {
