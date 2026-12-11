@@ -207,6 +207,11 @@ def score_example(prediction: dict[str, Any] | None, gold: dict[str, Any]) -> di
     node_precision = _safe_ratio(len(node_common), len(pred_id_set))
     node_recall = _safe_ratio(len(node_common), len(gold_id_set))
     node_order_exact = pred_ids == gold_ids
+    node_sequence_matches = sum(
+        1 for index, row in enumerate(gold_nodes, 1)
+        if index <= len(pred_nodes) and pred_nodes[index - 1].get("sequence") in (None, index)
+    )
+    node_sequence_accuracy = _safe_ratio(node_sequence_matches, len(gold_nodes))
 
     gold_role = {row["site_id"]: row["role"] for row in gold_nodes}
     pred_role = {row["site_id"]: row["role"] for row in pred_nodes}
@@ -245,7 +250,7 @@ def score_example(prediction: dict[str, Any] | None, gold: dict[str, Any]) -> di
 
         expected_name = _normal_text(expected.get("routeName", expected.get("route_name")))
         actual_name = _normal_text(actual.get("routeName", actual.get("route_name")))
-        name_ok = bool(expected_name) and actual_name == expected_name
+        name_ok = actual_name == expected_name
         route_name_matches += int(name_ok)
 
         expected_refs = _alignment_refs(expected)
@@ -306,6 +311,7 @@ def score_example(prediction: dict[str, Any] | None, gold: dict[str, Any]) -> di
     engineering_pass = all((
         contract_shape_ok,
         node_order_exact,
+        node_sequence_accuracy == 1.0,
         role_accuracy == 1.0,
         intermediate_exact,
         route_sequences_exact,
@@ -327,6 +333,7 @@ def score_example(prediction: dict[str, Any] | None, gold: dict[str, Any]) -> di
         "node_identity_precision": node_precision,
         "node_identity_recall": node_recall,
         "node_order_exact": node_order_exact,
+        "node_sequence_accuracy": node_sequence_accuracy,
         "node_role_accuracy": role_accuracy,
         "gold_intermediate_sites": gold_intermediate,
         "predicted_intermediate_sites": pred_intermediate,
@@ -392,7 +399,7 @@ def main() -> int:
         })
 
     metric_keys = [
-        "contract_shape_valid", "node_order_exact", "node_role_accuracy",
+        "contract_shape_valid", "node_order_exact", "node_sequence_accuracy", "node_role_accuracy",
         "intermediate_sites_exact", "route_segment_count_exact",
         "route_sequences_exact", "route_endpoint_accuracy", "route_name_accuracy",
         "alignment_reference_accuracy", "scheduled_length_accuracy",
