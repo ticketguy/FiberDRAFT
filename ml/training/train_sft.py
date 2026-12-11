@@ -17,8 +17,7 @@ import hashlib
 import inspect
 import json
 import os
-import sys
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -27,11 +26,8 @@ import torch
 from google.cloud import storage
 from peft import LoraConfig, get_peft_model
 from transformers import (
-    AutoModelForCausalLM,
-    AutoModelForImageTextToText,
+    AutoModelForMultimodalLM,
     AutoProcessor,
-    AutoTokenizer,
-    DataCollatorForSeq2Seq,
     Trainer,
     TrainingArguments,
 )
@@ -63,7 +59,6 @@ class JsonlTorchDataset(torch.utils.data.Dataset):
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base-model", default="Qwen/Qwen3.5-0.8B-Base")
-    parser.add_argument("--model-class", choices=["image-text-to-text", "causal-lm"], default="image-text-to-text")
     parser.add_argument("--train-uri", default=os.getenv("AIP_TRAINING_DATA_URI", ""))
     parser.add_argument("--validation-uri", default=os.getenv("AIP_VALIDATION_DATA_URI", ""))
     parser.add_argument("--test-uri", default=os.getenv("AIP_TEST_DATA_URI", ""))
@@ -129,41 +124,35 @@ def read_jsonl(path: Path) -> list[dict[str, Any]]:
     return rows
 
 
-def get_tokenizer_and_model(args: argparse.Namespace):
-    if args.model_class == "image-text-to-text":
-        processor = AutoProcessor.from_pretrained(
-            args.base_model,
-            trust_remote_code=args.trust_remote_code,
-        )
-        tokenizer = getattr(processor, "tokenizer", processor)
-        model_class = AutoModelForImageTextToText
-    else:
-        tokenizer = AutoTokenizer.from_pretrained(
-            args.base_model,
-            trust_remote_code=args.trust_remote_code,
-            use_fast=True,
-        )
-        model_class = AutoModelForCausalLM
+def get_processor_and_model(args: argparse.Namespace):
+    processor = AutoProcessor.from_pretrained(
+        args.base_model,
+        trust_remote_code=args.trust_remote_code,
+    )
+    tokenizer = getattr(processor, "tokenizer", None)
+    if tokenizer is None:
+        raise ValueError("The selected AutoProcessor does not expose a tokenizer.")
 
-    if not hasattr(tokenizer, "apply_chat_template") or not tokenizer.chat_template:
+    if not hasattr(processor, "apply_chat_template") or not getattr(processor, "chat_template", None):
         raise ValueError(
-            "The selected tokenizer has no chat template. Use a chat/instruct base model "
-            "with a chat template or add an explicit, tested template before training."
+            "The selected processor has no chat template. Use a compatible chat/base checkpoint "
+            "or add a tested model-specific template before training."
         )
 
     if tokenizer.pad_token_id is None:
         if tokenizer.eos_token_id is None:
             raise ValueError("Tokenizer has neither a pad token nor an EOS token.")
         tokenizer.pad_token = tokenizer.eos_token
+    tokenizer.padding_side = "right"
 
     if torch.cuda.is_available():
         dtype = torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16
     else:
         dtype = torch.float32
 
-    model = model_class.from_pretrained(
+    model = AutoModelForMultimodalLM.from_pretrained(
         args.base_model,
-        torch_dtype=dtype,
+        dtype=dtype,
         trust_remote_code=args.trust_remote_code,
         low_cpu_mem_usage=True,
     )
@@ -188,7 +177,47 @@ def get_tokenizer_and_model(args: argparse.Namespace):
     if hasattr(model, "print_trainable_parameters"):
         model.print_trainable_parameters()
 
-    return tokenizer, model, dtype
+    return processor, tokenizer, model, dtype
+
+
+def _to_text_content(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Convert our text-only JSONL chat messages to Qwen's processor content-block format."""
+    normalized: list[dict[str, Any]] = []
+    for message in messages:
+        content = message.get("content", "")
+        if isinstance(content, str):
+            content = [{"type": "text", "text": content}]
+        elif isinstance(content, list):
+            # Current FiberDraft pairs are text-only. Refuse unsupported media blocks here
+            # instead of accidentally building a multimodal target with missing payloads.
+            if any(not isinstance(block, dict) or block.get("type") != "text" for block in content):
+                raise ValueError("The initial SFT trainer accepts text-only message content.")
+        else:
+            raise ValueError("Chat message content must be text or a list of text blocks.")
+        normalized.append({"role": message["role"], "content": content})
+    return normalized
+
+
+def collate_encoded_rows(features: list[dict[str, list[int]]], pad_token_id: int):
+    """Right-pad causal-LM examples while ignoring prompt and padding tokens in loss."""
+    if not features:
+        raise ValueError("Cannot collate an empty batch.")
+    max_length = max(len(row["input_ids"]) for row in features)
+    if torch.cuda.is_available():
+        max_length = ((max_length + 7) // 8) * 8
+
+    batch_size = len(features)
+    input_ids = torch.full((batch_size, max_length), pad_token_id, dtype=torch.long)
+    attention_mask = torch.zeros((batch_size, max_length), dtype=torch.long)
+    labels = torch.full((batch_size, max_length), -100, dtype=torch.long)
+
+    for index, row in enumerate(features):
+        length = len(row["input_ids"])
+        input_ids[index, :length] = torch.tensor(row["input_ids"], dtype=torch.long)
+        attention_mask[index, :length] = torch.tensor(row["attention_mask"], dtype=torch.long)
+        labels[index, :length] = torch.tensor(row["labels"], dtype=torch.long)
+
+    return {"input_ids": input_ids, "attention_mask": attention_mask, "labels": labels}
 
 
 def encode_rows(
@@ -207,13 +236,14 @@ def encode_rows(
             continue
 
         try:
-            prompt_ids = tokenizer.apply_chat_template(
-                messages[:-1],
+            normalized_messages = _to_text_content(messages)
+            prompt_ids = processor.apply_chat_template(
+                normalized_messages[:-1],
                 tokenize=True,
                 add_generation_prompt=True,
             )
-            full_ids = tokenizer.apply_chat_template(
-                messages,
+            full_ids = processor.apply_chat_template(
+                normalized_messages,
                 tokenize=True,
                 add_generation_prompt=False,
             )
@@ -284,7 +314,7 @@ def main() -> int:
     validation_records = read_jsonl(validation_path)
     test_records = read_jsonl(test_path) if test_path else []
 
-    tokenizer, model, dtype = get_tokenizer_and_model(args)
+    processor, tokenizer, model, dtype = get_processor_and_model(args)
     train_dataset, train_skips = encode_rows(train_records, tokenizer, args.max_seq_length, "train")
     validation_dataset, validation_skips = encode_rows(
         validation_records, tokenizer, args.max_seq_length, "validation"
@@ -334,12 +364,7 @@ def main() -> int:
     training_kwargs = {key: value for key, value in training_kwargs.items() if key in supported_training_args}
     training_args = TrainingArguments(**training_kwargs)
 
-    data_collator = DataCollatorForSeq2Seq(
-        tokenizer=tokenizer,
-        model=model,
-        label_pad_token_id=-100,
-        pad_to_multiple_of=8 if torch.cuda.is_available() else None,
-    )
+    data_collator = lambda features: collate_encoded_rows(features, tokenizer.pad_token_id)
     trainer_kwargs: dict[str, Any] = {
         "model": model,
         "args": training_args,
@@ -347,18 +372,12 @@ def main() -> int:
         "eval_dataset": validation_dataset,
         "data_collator": data_collator,
     }
-    trainer_params = inspect.signature(Trainer.__init__).parameters
-    if "processing_class" in trainer_params:
-        trainer_kwargs["processing_class"] = tokenizer
-    elif "tokenizer" in trainer_params:
-        trainer_kwargs["tokenizer"] = tokenizer
     trainer = Trainer(**trainer_kwargs)
 
     print(
         json.dumps(
             {
                 "base_model": args.base_model,
-                "model_class": args.model_class,
                 "train_examples": len(train_dataset),
                 "validation_examples": len(validation_dataset),
                 "test_examples": len(test_dataset) if test_dataset is not None else 0,
@@ -384,12 +403,11 @@ def main() -> int:
     final_model_dir = output_dir / "adapter"
     final_model_dir.mkdir(parents=True, exist_ok=True)
     trainer.save_model(str(final_model_dir))
-    tokenizer.save_pretrained(str(final_model_dir))
+    processor.save_pretrained(str(final_model_dir))
 
     manifest = {
         "artifact_type": "peft_lora_adapter",
         "base_model": args.base_model,
-        "model_class": args.model_class,
         "created_at": datetime.now(timezone.utc).isoformat(),
         "dataset_sha256": {
             "train": sha256_file(train_path),
