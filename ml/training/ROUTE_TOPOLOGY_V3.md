@@ -166,3 +166,18 @@ approved threshold, `review_required` stays null and status is
 `threshold_not_configured`. Supply `--review-tolerance-m` only after the
 engineering team has set the allowable tolerance for that workflow.
 
+
+## 6. Run the pipeline in FiberDraft Training Studio
+
+The FiberDraft Training tab now includes a browser-side **Route Topology Data Pipeline**. It implements the preparation and evaluation workflow without requiring the user to edit Python configuration cells:
+
+1. Import the existing `train.jsonl`, `validation.jsonl`, and `test.jsonl` split files.
+2. Optionally add one batch of new examples carrying `metadata.approval_status="approved"`, `metadata.approved_by`, and `metadata.source_files[]`; assign the entire project batch to one explicit split.
+3. Run the pipeline. It validates ordered nodes/roles, intermediate sites, directed adjacent route endpoints, alignment provenance, and scheduled lengths; normalizes source-only evidence; and separates measurement-derived QA from the assistant target.
+4. Inspect `source_evidence_audit.json` in the UI. A target may be structurally valid but not supported by the evidence in its original prompt. The strict evidence gate blocks the training JSONL export while the training split has incomplete source evidence.
+5. Export the diagnostic ZIP bundle, or export `train.jsonl` separately for Little Fig / Outerflow. Keep validation and test files separate.
+6. After training, import a `predictions.jsonl` file containing `pair_id` and a JSON `prediction` object to score the held-out test split. Export the engineering report.
+
+The pipeline does not create or approve labels and does not promote adjacent source appearances into directed A-end/B-end pairs. It operates on existing prepared route-topology chat examples; it does not yet extract a complete training prompt/target pair from raw VSDX or PDF drawings. Raw-source extraction and engineer-reviewed evidence overlays remain a separate ingestion-stage task.
+
+Training hyperparameters and model selection stay in Little Fig or Outerflow. FiberDraft owns evidence lineage, dataset preparation, split integrity, and engineering evaluation.
