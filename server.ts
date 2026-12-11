@@ -276,6 +276,7 @@ async function createServer() {
           'gemini_edit',
           'human_edit',
           'qa_corrected',
+          'qa_audit',
           'model_inference',
           'fibredraft_output',
         ]);
@@ -401,13 +402,15 @@ async function createServer() {
               const parent = JSON.parse(parentBuffer.toString('utf8'));
               const reference = JSON.parse(referenceBuffer.toString('utf8'));
               const taskType =
-                parent.revisionKind === 'hld_kmz' || parent.revisionKind === 'deterministic_baseline'
-                  ? 'hld_to_lld'
+                revision.revisionKind === 'qa_audit'
+                  ? 'qa_audit'
                   : revision.revisionKind === 'qa_corrected'
                     ? 'qa_correction'
-                    : revision.revisionKind === 'model_inference'
-                      ? 'model_inference_review'
-                      : 'instructional_edit';
+                    : parent.revisionKind === 'hld_kmz' || parent.revisionKind === 'deterministic_baseline'
+                      ? 'hld_to_lld'
+                      : revision.revisionKind === 'model_inference'
+                        ? 'model_inference_review'
+                        : 'instructional_edit';
               const pair = {
                 schema_version: '1.0',
                 pair_id: `${projectId}-${revisionId}`,
