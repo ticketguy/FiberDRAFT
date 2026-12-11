@@ -66,15 +66,17 @@
     "qa_summary": "Replace with the engineer's QA review findings and validation evidence."
   },
   "supervised_output": {
-    "aiSummary": "Engineer-approved FTTS engineering decisions.",
-    "projectTitle": "Replace with approved project title",
-    "region": "Replace with approved region",
-    "fibreCode": "Replace with approved fibre code",
-    "cableSpec": "GYFTY 96F G.652D",
-    "routeUpdates": [],
-    "nodeDesigns": [],
-    "crossings": [],
-    "landmarkReviews": [],
-    "qaIssues": []
+    "changeSummary": "Engineer-approved Gemini refinement of the original hand-designed reference.",
+    "metaPatch": {
+      "region": "REPLACE_WITH_APPROVED_REGION"
+    },
+    "nodePatches": [
+      {
+        "id": "HH01",
+        "roadName": "REPLACE_WITH_APPROVED_ROAD_NAME",
+        "sheetGroup": 1,
+        "isJointBox": false
+      }
+    ]
   }
 }
