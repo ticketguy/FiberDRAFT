@@ -349,7 +349,7 @@ export default function App() {
       }
       const reference = await uploadTrainingManualReference(pkg.id, file, trainingWriteToken);
       updateProjectTrainingLineage(pkg.id, { rootReferenceId: reference.rootReferenceId }, true);
-      setStatusMessage(`Registered immutable original reference: ${reference.sourceFileName}.`);
+      setStatusMessage(`Registered immutable project source: ${reference.sourceFileName}.`);
       return reference;
     },
     [pkg.id, trainingWriteToken, updateProjectTrainingLineage]
@@ -357,15 +357,15 @@ export default function App() {
 
   const handleLinkActivePackageAsReference = useCallback(
     async (rootReferenceId: string, sourceFileName = ''): Promise<string> => {
-      const rootKind: TrainingRevisionKind = /\\.(kmz|kml)$/i.test(sourceFileName) ? 'hld_kmz' : 'manual_reference';
+      const rootKind: TrainingRevisionKind = /\.(kmz|kml)$/i.test(sourceFileName) ? 'hld_kmz' : 'manual_reference';
       const revisionId = await recordTrainingRevision(pkg, {
         kind: rootKind,
         rootReferenceId,
         rootRevision: true,
-        instruction: 'Engineer confirmed this package snapshot represents the exact hand-designed original reference.',
+        instruction: 'Engineer confirmed this package snapshot represents the project root source before subsequent edits.',
       });
       if (!revisionId) throw new Error('The original package snapshot was not saved to the training ledger.');
-      setStatusMessage('Original manual reference and its structured package snapshot are now linked.');
+      setStatusMessage('Project root source and its structured package snapshot are now linked.');
       return revisionId;
     },
     [pkg, recordTrainingRevision]
