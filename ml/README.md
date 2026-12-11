@@ -1,6 +1,6 @@
 # FiberDraft ML workspace — v1 foundation
 
-This directory is the first independent training-data foundation for FiberDraft. It does **not** yet start a GPU job or silently enroll generated output as ground truth.
+This directory contains FiberDraft's initial custom-training foundation: immutable source and revision ledger, approval-gated dataset preparation, a LoRA trainer, held-out response evaluator, private training-image build, and a dry-run-first Vertex AI CustomJob launcher. No cloud resources or GPU jobs are created merely by committing these files.
 
 ## Non-negotiable source-of-truth policy
 
@@ -19,7 +19,7 @@ After locating the original drawing that you personally designed, calculate its 
 python hash_reference.py /path/to/the-original-drawing.pdf
 ```
 
-After uploading the unchanged file to the private bucket, repeat with `--gcs-uri gs://YOUR_BUCKET/raw/references/YOUR_EXACT_FILENAME` so the output includes its immutable object URI. The command reads the file only; it does not modify it.
+The Training Studio can register the exact original file directly. The server calculates SHA-256 from the uploaded bytes and writes a create-only Cloud Storage object. The command reads the file only; it does not modify it.
 
 ## Revision chain for the initial hand-designed example
 
@@ -100,6 +100,67 @@ The bucket is for source drawings, immutable revisions, pair logs, dataset split
 
 `europe-west1` is selected for the initial GPU-backed training path. Re-check accelerator availability and quotas when selecting a specific GPU/job; an accelerator being listed for a region does not guarantee quota or immediate capacity.
 
-## Current integration status
 
-This is the ML data contract and preparation tool only. The existing FiberDraft browser Training Studio still uses browser `localStorage` and manual export. The next application change is to emit immutable revision events from the generation, refinement, CAD-edit, and review workflows and upload those records through a server-side Cloud Storage adapter. Do not claim cloud-backed continuous collection until that integration is implemented and tested.
+## Model training workflow
+
+The first experimental base model is Qwen/Qwen3.5-0.8B-Base, loaded with AutoProcessor and AutoModelForMultimodalLM and adapted with PEFT LoRA. This is a small baseline experiment, not a production-model decision. The first trainer consumes text-only structured OSP examples; visual PDF/drawing input is a later workstream.
+
+### Build the training image
+
+From the repository root in Cloud Shell:
+
+~~~bash
+./infra/google-cloud/training/build-training-image.sh
+~~~
+
+This enables Artifact Registry and Cloud Build, creates a private Docker repository if absent, and builds the CUDA/PyTorch container. Image builds and storage can incur charges. The image uses the PyTorch 2.14.1 CUDA 12.6 runtime and pinned Transformers 5.24.1 / PEFT 0.22.0 dependencies.
+
+### Prepare and upload the dataset
+
+Download the approved-pairs JSONL from Training Studio, then prepare disjoint project-level splits from the repository root:
+
+~~~bash
+python ml/prepare_dataset.py --input /path/to/fibredraft-approved-training-pairs.jsonl --output-dir /tmp/fibredraft-dataset-v1
+gcloud storage cp /tmp/fibredraft-dataset-v1/train.jsonl gs://YOUR_BUCKET/datasets/v1/train.jsonl
+gcloud storage cp /tmp/fibredraft-dataset-v1/validation.jsonl gs://YOUR_BUCKET/datasets/v1/validation.jsonl
+gcloud storage cp /tmp/fibredraft-dataset-v1/test.jsonl gs://YOUR_BUCKET/datasets/v1/test.jsonl
+gcloud storage cp /tmp/fibredraft-dataset-v1/manifest.json gs://YOUR_BUCKET/datasets/v1/manifest.json
+~~~
+
+Three independent projects is only the technical minimum for creating disjoint train/validation/test splits. It is not evidence of good generalisation; a meaningful OSP benchmark requires substantially more distinct projects and engineer-approved outcomes.
+
+### Review the Vertex AI request (dry run)
+
+Install launcher dependencies:
+
+~~~bash
+python -m pip install -r infra/google-cloud/training/launcher-requirements.txt
+~~~
+
+The following prints the job configuration but does not submit it. Replace YOUR_BUCKET, the container URI if you changed the image tag, and the machine/GPU values with a combination currently supported in your selected region:
+
+~~~bash
+python infra/google-cloud/training/launch_vertex_training.py --staging-bucket gs://YOUR_BUCKET --container-uri europe-west1-docker.pkg.dev/dev-spirit-470300-g0/fibredraft-training/train-sft:v0.1.0 --train-uri gs://YOUR_BUCKET/datasets/v1/train.jsonl --validation-uri gs://YOUR_BUCKET/datasets/v1/validation.jsonl --test-uri gs://YOUR_BUCKET/datasets/v1/test.jsonl --output-uri gs://YOUR_BUCKET/model-artifacts --machine-type YOUR_SUPPORTED_MACHINE_TYPE --accelerator-type YOUR_REGION_SUPPORTED_ACCELERATOR --accelerator-count 1
+~~~
+
+The default is DRY RUN ONLY. Check accelerator/machine compatibility, regional availability, GPU quota, billing and expected spend before adding --submit. The launcher creates a Vertex AI CustomJob only when --submit is provided. It does not upload a Vertex Model or deploy an endpoint; it saves a LoRA adapter and manifest to the output bucket. A submitted GPU job is billable while running.
+
+### Evaluate the adapter before production inference
+
+After the training job completes, run the held-out evaluation:
+
+~~~bash
+python ml/training/evaluate_adapter.py --adapter-uri gs://YOUR_BUCKET/model-artifacts/JOB_NAME/model --test-uri gs://YOUR_BUCKET/datasets/v1/test.jsonl --output-dir ./fibredraft-evaluation
+~~~
+
+This reports JSON parse rate, task-contract rate, geometry-violation rate, exact response match and top-level key precision/recall. It fails when any response violates the task contract or emits geometry. It is a response-format gate, not an engineering acceptance test. The model still requires independent GIS/OSP validation and comparison with Gemini and the deterministic baseline before being connected to live inference.
+
+## Current status
+
+Implemented in this branch: append-only source/revision/approval ledger; SHA-256 source registration; automatic capture of real KMZ/KML sources during intake; generation, Gemini, QA and debounced human-edit revision capture; Training Studio reference registration, history and review UI; approved-pair export; leakage-safe project splitting; LoRA trainer; held-out evaluator; private image build; and dry-run-first Vertex CustomJob launcher.
+
+Still not configured in your Google Cloud project: the private bucket, server environment variables, runtime identity permissions, Artifact Registry image and training data. No GPU training job has been submitted.
+
+Your exact hand-designed original drawing has not yet been identified or registered. The ledger intentionally does not guess which repository PDF is yours. The original should be registered through Training Studio, and the active package snapshot must be confirmed as the pre-Gemini representation.
+
+Production inference-provider integration, visual drawing training and a broader OSP acceptance benchmark remain future work. The original manual drawing stays the canonical seed reference; each later project's HLD/KMZ is its own immutable root. Only engineer-approved, source-linked, supported model decisions are eligible for supervised training.
