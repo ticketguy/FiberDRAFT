@@ -67,6 +67,19 @@ class TrainingDatasetTests(unittest.TestCase):
         self.assertIsNone(normalized)
         self.assertEqual(reason, "target_status:candidate")
 
+    def test_supervised_output_cannot_generate_geometry(self):
+        row = make_pair("project-a", "pair-a")
+        row["supervised_output"]["nodePatches"][0]["lat"] = 5.1
+        with self.assertRaises(DatasetError):
+            validate_pair(row)
+
+    def test_hld_to_lld_requires_generation_contract(self):
+        row = make_pair("project-a", "pair-a")
+        row["task_type"] = "hld_to_lld"
+        row["supervised_output"] = {"nodePatches": [{"id": "HH01"}]}
+        with self.assertRaises(DatasetError):
+            validate_pair(row)
+
     def test_approved_target_requires_matching_reviewer_evidence(self):
         row = make_pair("project-a", "pair-a")
         row["approval_evidence"]["reviewed_by"] = "different-engineer"
