@@ -259,17 +259,23 @@ export function auditTargetEvidence(promptPayload: Record<string, any>, target: 
       const sourceFile = ref.source_file ?? ref.sourceFile ?? ref.source ?? ref.filename;
       const filename = sourceFile ? String(sourceFile).split(/[\\/]/).pop()?.toLowerCase() ?? "" : "";
       const candidates = byKey.get(String(name ?? "").trim().toLowerCase() + "|" + filename) ?? [];
-      const pairs = [...new Map(candidates.filter((item) => item.explicit_endpoint_pair).map((item) => {
+      const reviewedCandidates = candidates.filter((item) => item.evidence_origin === "engineer_reviewed_source_association");
+      // A signed-off engineer overlay resolves a missing or conflicting source-native
+      // association without altering the original KMZ/KML alignment record.
+      const associationEvidence = reviewedCandidates.length ? reviewedCandidates : candidates;
+      const pairs = [...new Map(associationEvidence.filter((item) => item.explicit_endpoint_pair).map((item) => {
         const pair = item.explicit_endpoint_pair;
         return [pair.a_end_site_id + "→" + pair.b_end_site_id, pair] as const;
       })).values()];
       const exact = pairs.length === 1 && pairs[0].a_end_site_id === aEnd && pairs[0].b_end_site_id === bEnd;
+      const reviewedExact = exact && reviewedCandidates.length > 0;
       return [{
         name: name ?? null, name_present: Boolean(name && sourceText.includes(String(name).toLowerCase())),
         source_file: sourceFile ?? null, source_file_present: Boolean(sourceFile && sourceText.includes(filename)),
         endpoint_pair_in_source: pairs.length === 1 ? pairs[0] : null, candidate_endpoint_pairs: pairs,
         association_candidate_count: candidates.length, association_conflict: pairs.length > 1,
-        association_exact_for_route: exact, association_status: exact ? "explicit_pair_matches_route" : "unresolved_or_mismatched_endpoint_pair",
+        association_exact_for_route: exact,
+        association_status: reviewedExact ? "engineer_reviewed_pair_matches_route" : exact ? "explicit_pair_matches_route" : "unresolved_or_mismatched_endpoint_pair",
       }];
     });
     const scheduledLength = route.scheduledLengthM ?? route.scheduled_length_m;
