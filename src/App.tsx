@@ -1153,6 +1153,27 @@ export default function App() {
         });
       }
 
+      if (Array.isArray(patch.routePatches) && patch.routePatches.length > 0) {
+        const routePatchMap = new Map<string, Record<string, unknown>>();
+        patch.routePatches.forEach((routePatch: Record<string, unknown>) => {
+          if (typeof routePatch.id === 'string') routePatchMap.set(routePatch.id, routePatch);
+        });
+        next.routes = next.routes.map((route) => {
+          const upd = routePatchMap.get(route.id);
+          if (!upd) return route;
+          return {
+            ...route,
+            routeId: typeof upd.routeId === 'string' ? upd.routeId : route.routeId,
+            routeName: typeof upd.routeName === 'string' ? upd.routeName : route.routeName,
+            cableLengthMeters:
+              typeof upd.cableLengthMeters === 'number' && upd.cableLengthMeters > 0
+                ? upd.cableLengthMeters
+                : route.cableLengthMeters,
+            cableType: typeof upd.cableType === 'string' ? upd.cableType : route.cableType,
+          };
+        });
+      }
+
       if (typeof patch.nodesPerSheet === 'number' && patch.nodesPerSheet >= 1 && patch.nodesPerSheet <= 6) {
         const perSheet = Math.round(patch.nodesPerSheet);
         next.nodes = next.nodes.map((n, idx) => ({
