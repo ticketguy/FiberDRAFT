@@ -81,7 +81,9 @@ alignment references, and scheduled lengths. It separately reports reference
 source-evidence completeness. Length-review flags and engineering observations
 remain visible as QA reference diagnostics but are not included in model pass/fail,
 because they require deterministic comparison of geographic and scheduled
-measurements. A benchmark pass requires both a correct model response and a
+measurements. Qualitative source findings remain model targets, while their
+exact-string observation metrics are diagnostic until a structured issue taxonomy
+is adopted. A benchmark pass requires both a correct model response and a
 source-complete reference target. This is not a substitute for independent OSP review.
 
 ## 4. Add more projects safely
@@ -114,7 +116,7 @@ against the v2 baseline.
 - Inspect the normalized evidence output for every project.
 - Resolve ambiguous Visio schedule rows and geographic endpoint associations.
 - Confirm scheduled lengths against Visio and calculate geographic lengths and QA discrepancy flags in the deterministic engineering layer.
-- Keep engineering observations and review flags out of LLM supervision; calculate them after model inference.
+- Keep measurement-derived observations and review flags out of LLM supervision; calculate them after model inference. Retain qualitative source findings as model targets only when their supporting evidence is present.
 - Add several independent multi-intermediate-site projects.
 - Re-run the generation evaluator and engineering evaluator on new held-out
   projects before considering deployment.
