@@ -108,7 +108,7 @@ async function createServer() {
   };
   const requireTrainingWriteAccess: express.RequestHandler = (req, res, next) => {
     const expected = process.env.FIBREDRAFT_TRAINING_WRITE_TOKEN || '';
-    const supplied = (req.header('authorization') || '').replace(/^Bearer\\s+/i, '');
+    const supplied = (req.header('authorization') || '').replace(/^Bearer\s+/i, '');
     if (!trainingBucketName) {
       res.status(503).json({ error: 'Training Cloud Storage is not configured. Set FIBREDRAFT_TRAINING_BUCKET.' });
       return;
@@ -134,7 +134,7 @@ async function createServer() {
     value: unknown,
     metadata: Record<string, string> = {}
   ) => {
-    const body = Buffer.from(JSON.stringify(value, null, 2) + '\\n', 'utf8');
+    const body = Buffer.from(JSON.stringify(value, null, 2) + '\n', 'utf8');
     const file = trainingStorage.bucket(trainingBucketName).file(objectName);
     await file.save(body, {
       resumable: false,
@@ -345,10 +345,123 @@ async function createServer() {
           approvalStatus: status,
           approvedBy,
         });
-        return res.status(201).json({ ...record, objectUri: saved.objectUri });
+
+        let pairCreated = false;
+        let pairObjectUri: string | undefined;
+        let pairReason: string | undefined;
+        if (status === 'approved') {
+          const bucket = trainingStorage.bucket(trainingBucketName);
+          const [revisionBuffer] = await bucket.file(revisionPath).download();
+          const revision = JSON.parse(revisionBuffer.toString('utf8'));
+          if (!revision.rootReferenceId) {
+            pairReason = 'This revision has no registered root source file yet.';
+          } else if (!revision.parentRevisionId) {
+            pairReason = 'A training pair needs a parent input revision.';
+          } else {
+            const parentPath = `projects/${projectId}/revisions/${revision.parentRevisionId}.json`;
+            const [parentExists] = await bucket.file(parentPath).exists();
+            const referencePath = `projects/${projectId}/references/${revision.rootReferenceId}/manifest.json`;
+            const [referenceExists] = await bucket.file(referencePath).exists();
+            if (!parentExists) {
+              pairReason = 'The input parent revision is missing.';
+            } else if (!referenceExists) {
+              pairReason = 'The locked root source manifest is missing.';
+            } else {
+              const [parentBuffer] = await bucket.file(parentPath).download();
+              const [referenceBuffer] = await bucket.file(referencePath).download();
+              const parent = JSON.parse(parentBuffer.toString('utf8'));
+              const reference = JSON.parse(referenceBuffer.toString('utf8'));
+              const taskType =
+                revision.revisionKind === 'qa_corrected'
+                  ? 'qa_correction'
+                  : revision.revisionKind === 'model_inference'
+                    ? 'model_inference_review'
+                    : revision.revisionKind === 'deterministic_baseline'
+                      ? 'hld_to_lld'
+                      : 'instructional_edit';
+              const pair = {
+                schema_version: '1.0',
+                pair_id: `${projectId}-${revisionId}`,
+                project_id: projectId,
+                task_type: taskType,
+                root_reference: {
+                  revision_id: reference.rootReferenceId,
+                  source_file_name: reference.sourceFileName,
+                  source_file_uri: reference.sourceFileUri,
+                  sha256: reference.sha256,
+                  locked: true,
+                  author_label: 'Original project source',
+                },
+                input: {
+                  revision_id: parent.revisionId,
+                  revision_kind: parent.revisionKind,
+                  artifact_uri: parent.objectUri,
+                  engineering_package: parent.engineeringPackage,
+                },
+                target: {
+                  revision_id: revision.revisionId,
+                  revision_kind: revision.revisionKind,
+                  artifact_uri: `gs://${trainingBucketName}/${revisionPath}`,
+                  engineering_package: revision.engineeringPackage,
+                  approval_status: 'approved',
+                  approved_by: record.approvedBy,
+                  approved_at: record.createdAt,
+                },
+                instruction: revision.instruction || 'Review and approve the FiberDraft engineering revision.',
+                model_context: revision.modelContext || {},
+                created_at: record.createdAt,
+                application: {
+                  name: 'FiberDraft',
+                  version: process.env.npm_package_version || 'unknown',
+                  git_commit: process.env.GITHUB_SHA || '',
+                },
+              };
+              const pairSave = await saveTrainingJson(
+                `training-pairs/${projectId}/${revisionId}.json`,
+                pair,
+                { projectId, pairId: pair.pair_id, approvalStatus: 'approved' }
+              );
+              pairCreated = true;
+              pairObjectUri = pairSave.objectUri;
+            }
+          }
+        }
+        return res.status(201).json({
+          ...record,
+          objectUri: saved.objectUri,
+          pairCreated,
+          pairObjectUri,
+          pairReason,
+        });
       } catch (err) {
         console.error('[FiberDraft Training Approval Error]', err);
         return res.status(500).json({ error: 'Unable to record engineer approval.' });
+      }
+    }
+  );
+
+
+  app.get(
+    '/api/training/dataset.jsonl',
+    requireTrainingWriteAccess,
+    async (_req, res) => {
+      try {
+        const bucket = trainingStorage.bucket(trainingBucketName);
+        const [files] = await bucket.getFiles({ prefix: 'training-pairs/' });
+        const pairFiles = files.filter((file: any) => file.name.endsWith('.json'));
+        const rows = await Promise.all(
+          pairFiles.map(async (file: any) => {
+            const [buffer] = await file.download();
+            return JSON.parse(buffer.toString('utf8'));
+          })
+        );
+        rows.sort((a: any, b: any) => String(a.pair_id).localeCompare(String(b.pair_id)));
+        res.setHeader('Content-Type', 'application/x-ndjson; charset=utf-8');
+        res.setHeader('Content-Disposition', 'attachment; filename="fibredraft-approved-training-pairs.jsonl"');
+        return res.send(rows.map((row: any) => JSON.stringify(row)).join('\n') + (rows.length ? '\n' : ''));
+      } catch (err) {
+        console.error('[FiberDraft Training Dataset Error]', err);
+        return res.status(500).json({ error: 'Unable to export approved FiberDraft training pairs.' });
       }
     }
   );
