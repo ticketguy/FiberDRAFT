@@ -174,8 +174,11 @@ def _target_errors(target: dict[str, Any], pair_id: str) -> list[str]:
                     f"{pair_id}: route sequence {sequence} scheduled length is not numeric."
                 )
 
-    if not isinstance(target.get("engineeringObservations"), list):
-        errors.append(f"{pair_id}: engineeringObservations must be a list.")
+    if (
+        "engineeringObservations" in target
+        and not isinstance(target.get("engineeringObservations"), list)
+    ):
+        errors.append(f"{pair_id}: engineeringObservations must be a list when supplied.")
 
     return errors
 
