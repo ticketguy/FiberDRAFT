@@ -198,7 +198,7 @@ async function createServer() {
         sourceFileName = sourceFileName.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 160);
         const contentType = (req.header('x-fibredraft-content-type') || 'application/octet-stream').slice(0, 120);
         const sha256 = createHash('sha256').update(req.body).digest('hex');
-        const rootReferenceId = `manual-${sha256.slice(0, 24)}`;
+        const rootReferenceId = `root-${sha256.slice(0, 24)}`;
         const objectName = `projects/${projectId}/references/${rootReferenceId}/source/${sourceFileName}`;
         const sourceFile = trainingStorage.bucket(trainingBucketName).file(objectName);
         const [sourceExists] = await sourceFile.exists();
@@ -208,7 +208,7 @@ async function createServer() {
             preconditionOpts: { ifGenerationMatch: 0 },
             metadata: {
               contentType,
-              metadata: { sha256, rootReferenceId, projectId, locked: 'true', source: 'manual-reference' },
+              metadata: { sha256, rootReferenceId, projectId, locked: 'true', source: 'project-root-source' },
             },
           });
         }
@@ -271,6 +271,7 @@ async function createServer() {
         }
         const allowedKinds = new Set([
           'manual_reference',
+          'hld_kmz',
           'deterministic_baseline',
           'gemini_edit',
           'human_edit',
