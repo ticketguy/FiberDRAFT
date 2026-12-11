@@ -58,11 +58,11 @@ function scheduleChoiceId(documentId: string, fragment: ScheduleFragment): strin
   return documentId + "::" + (fragment.page ?? 0) + "::" + (fragment.row_index ?? 0) + "::" + (fragment.shape_id ?? "");
 }
 function sourcePairInText(text: string, aEnd: string, bEnd: string): boolean {
-  const pattern = /\b((?:IMO|AN|DL|IM|T)\s*[-:]?\s*\d+[A-Z]?)\s*(TO|->|→)\s*((?:IMO|AN|DL|IM|T)\s*[-:]?\s*\d+[A-Z]?)\b/i;
-  const match = pattern.exec(text);
-  if (!match) return false;
+  const pattern = /\b((?:IMO|AN|DL|IM|T)\s*[-:]?\s*\d+[A-Z]?)\s*(TO|->|→)\s*((?:IMO|AN|DL|IM|T)\s*[-:]?\s*\d+[A-Z]?)\b/gi;
   const normal = (value: string) => value.replace(/\s+/g, "").replace(/[:\-]/g, "").toUpperCase();
-  return normal(match[1]) === normal(aEnd) && normal(match[3]) === normal(bEnd);
+  return [...text.matchAll(pattern)].some((match) =>
+    normal(match[1]) === normal(aEnd) && normal(match[3]) === normal(bEnd)
+  );
 }
 function sourceNumberTokens(text: string): number[] {
   return [...text.matchAll(/(?<![A-Za-z])\d[\d,]*(?:\.\d+)?/g)]
@@ -674,8 +674,8 @@ export const SourceBackedDataPipelinePanel: React.FC = () => {
 
       <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
         <label><span className={labelClass}>Project name</span><input className={inputClass} value={project.project_name} onChange={(event) => updateProject({ project_name: event.target.value })} placeholder="e.g. Agulu–Nanka fibre route" /></label>
-        <label><span className={labelClass}>Project ID (stable)</span><input className={inputClass} value={project.project_id} onChange={(event) => updateProject({ project_id: safeSlug(event.target.value) })} placeholder="agulu_nanka" /></label>
-        <label><span className={labelClass}>Dataset split</span><select className={inputClass} value={project.split} onChange={(event) => updateProject({ split: event.target.value as RouteTopologySplit })}><option value="train">Training</option><option value="validation">Validation</option><option value="test">Held-out test</option></select></label>
+        <label><span className={labelClass}>Project ID (stable)</span><input className={inputClass} value={project.project_id} disabled={project.approved_examples.length > 0} onChange={(event) => updateProject({ project_id: safeSlug(event.target.value) })} placeholder="agulu_nanka" /></label>
+        <label><span className={labelClass}>Dataset split</span><select className={inputClass} value={project.split} disabled={project.approved_examples.length > 0} onChange={(event) => updateProject({ split: event.target.value as RouteTopologySplit })}><option value="train">Training</option><option value="validation">Validation</option><option value="test">Held-out test</option></select></label>
         <label><span className={labelClass}>Engineer / reviewer</span><input className={inputClass} value={project.reviewer} onChange={(event) => updateProject({ reviewer: event.target.value })} placeholder="Name or engineering ID" /></label>
       </div>
       <div className="flex flex-wrap items-center gap-2">
