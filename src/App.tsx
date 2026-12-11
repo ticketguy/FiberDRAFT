@@ -157,6 +157,7 @@ export default function App() {
     kind: TrainingRevisionKind;
     instruction?: string;
     modelContext?: { provider?: string; modelId?: string; generationId?: string };
+    supervisedOutput?: unknown;
   } | null>(null);
 
   const [activeTab, setActiveTab] = useState<WorkspaceTab>('sheets');
@@ -296,6 +297,7 @@ export default function App() {
         kind: TrainingRevisionKind;
         instruction?: string;
         modelContext?: { provider?: string; modelId?: string; generationId?: string };
+        supervisedOutput?: unknown;
         rootReferenceId?: string;
         rootRevision?: boolean;
       }
@@ -316,6 +318,7 @@ export default function App() {
               revisionKind: meta.kind,
               instruction: meta.instruction,
               modelContext: meta.modelContext,
+              supervisedOutput: meta.supervisedOutput,
               engineeringPackage: targetPackage,
               createdAt: new Date().toISOString(),
             },
@@ -441,6 +444,7 @@ export default function App() {
         kind: TrainingRevisionKind;
         instruction?: string;
         modelContext?: { provider?: string; modelId?: string; generationId?: string };
+        supervisedOutput?: unknown;
       }
     ) => {
       pendingRevisionMetaRef.current = revisionMeta || { kind: 'human_edit' };
@@ -1022,6 +1026,7 @@ export default function App() {
           kind: 'model_inference',
           instruction: options.brief || 'Generate a fibre engineering package from the supplied HLD/KMZ.',
           modelContext: { provider: 'Google', modelId: customModelId || 'gemini-4-hydrogen' },
+          supervisedOutput: d,
         }
       );
       setActiveSheetNumber(5);
@@ -1224,6 +1229,7 @@ export default function App() {
         kind: 'gemini_edit',
         instruction,
         modelContext: { provider: 'Google', modelId: customModelId || 'gemini-4-hydrogen' },
+        supervisedOutput: patch,
       });
     } catch (err) {
       setErrorMessage(
@@ -1299,6 +1305,10 @@ export default function App() {
           modelContext: {
             provider: 'Google',
             modelId: data.modelUsed || customModelId || 'gemini-4-hydrogen',
+          },
+          supervisedOutput: {
+            auditSummary: data.auditSummary || '',
+            issues: data.issues || [],
           },
         }
       );
