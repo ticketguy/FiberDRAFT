@@ -419,7 +419,11 @@ async function createServer() {
                   approved_at: record.createdAt,
                 },
                 instruction: revision.instruction || 'Review and approve the FiberDraft engineering revision.',
-                model_context: revision.modelContext || {},
+                model_context: {
+                  provider: revision.modelContext?.provider,
+                  model_id: revision.modelContext?.modelId,
+                  generation_id: revision.modelContext?.generationId,
+                },
                 created_at: record.createdAt,
                 application: {
                   name: 'FiberDraft',
