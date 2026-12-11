@@ -156,6 +156,7 @@ class RouteEvidenceNormalizationTests(unittest.TestCase):
                     "alignments": [{
                         "name": "Market alignment",
                         "source_file": "Market.kmz",
+                        "endpoint": {"aEnd": "AN0001", "bEnd": "AN0002"},
                     }],
                 },
             },
@@ -186,6 +187,49 @@ class RouteEvidenceNormalizationTests(unittest.TestCase):
         self.assertTrue(
             audit["model_target_fields"]["routeUpdates"][0]["directed_pair_present"]
         )
+
+
+
+    def test_alignment_must_match_the_route_endpoint_pair(self):
+        prompt = {
+            "source_evidence": {
+                "visio_route_schedules": [{
+                    "text": ["AN0001 TO AN0002", "Market Road", "4000"],
+                }],
+                "geographic_sources": {
+                    "alignments": [{
+                        "name": "Market alignment",
+                        "source_file": "Market.kmz",
+                        "endpoint": {"aEnd": "AN0001", "bEnd": "AN0003"},
+                    }],
+                },
+            },
+        }
+        target = {
+            "nodeDesigns": [
+                {"nodeId": "AN0001"},
+                {"nodeId": "AN0002"},
+            ],
+            "routeUpdates": [{
+                "sequence": 1,
+                "aEndSiteId": "AN0001",
+                "bEndSiteId": "AN0002",
+                "routeName": "Market Road",
+                "scheduledLengthM": 4000,
+                "roadAlignmentRefs": [
+                    {"name": "Market alignment", "source_file": "Market.kmz"}
+                ],
+            }],
+        }
+
+        audit = audit_target_evidence(prompt, target)
+        ref = audit["model_target_fields"]["routeUpdates"][0]["alignment_refs"][0]
+        self.assertFalse(ref["association_exact_for_route"])
+        self.assertEqual(
+            ref["association_status"],
+            "unresolved_or_mismatched_endpoint_pair",
+        )
+        self.assertFalse(audit["complete"])
 
 
 if __name__ == "__main__":
