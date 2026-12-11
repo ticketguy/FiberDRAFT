@@ -1,0 +1,365 @@
+import JSZip from "jszip";
+import { haversineMeters, parseKmzOrKmlFile } from "./kmzParser";
+
+export type SourceFormat = "vsdx" | "pdf" | "kmz" | "kml";
+export interface ScheduleFragment {
+  text: string;
+  shape_id?: string;
+  shape_name?: string;
+  page?: number;
+  row_index?: number;
+  x?: number;
+  y?: number;
+  source_file: string;
+  source_format: SourceFormat;
+}
+export interface AlignmentSourceRecord {
+  id: string;
+  name: string;
+  source_file: string;
+  source_format: "kmz" | "kml";
+  folder_path: string[];
+  description?: string;
+  length_m: number;
+  start_coordinate?: [number, number];
+  end_coordinate?: [number, number];
+  start_site_candidates: Array<{ site_id: string; distance_m: number }>;
+  end_site_candidates: Array<{ site_id: string; distance_m: number }>;
+  explicit_endpoint_pair?: { a_end_site_id: string; b_end_site_id: string };
+  source_metadata?: Record<string, string>;
+}
+export interface ExtractedSourceDocument {
+  id: string;
+  name: string;
+  format: SourceFormat;
+  size_bytes: number;
+  sha256: string;
+  extracted_at: string;
+  page_count?: number;
+  schedules: ScheduleFragment[];
+  named_site_ids: string[];
+  alignments: AlignmentSourceRecord[];
+  supporting_text: Array<{ source_ref: string; text: string }>;
+  warnings: string[];
+  original_file: File;
+}
+type PdfJsModule = {
+  GlobalWorkerOptions: { workerSrc: string };
+  getDocument(args: { data: Uint8Array; useWorkerFetch?: boolean }): { promise: Promise<any> };
+};
+
+const SITE_ID = /\b(?:IMO|AN|DL|IM|T)\s*[-:]?\s*\d+[A-Z]?\b/gi;
+const PDFJS_URL = "https://cdn.jsdelivr.net/npm/pdfjs-dist@6.5.438/build/pdf.mjs";
+const PDFJS_WORKER_URL = "https://cdn.jsdelivr.net/npm/pdfjs-dist@6.5.438/build/pdf.worker.mjs";
+
+export function normalizeSourceSiteId(value: string): string {
+  return value.replace(/\s+/g, "").toUpperCase().replace(/[:\-]/g, "");
+}
+function siteIdsFromText(text: string): string[] {
+  return [...text.matchAll(SITE_ID)].map((match) => normalizeSourceSiteId(match[0]));
+}
+async function sha256(file: File): Promise<string> {
+  const hash = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
+  return [...new Uint8Array(hash)].map((value) => value.toString(16).padStart(2, "0")).join("");
+}
+function xmlElements(root: Document | Element, localName: string): Element[] {
+  return Array.from(root.getElementsByTagNameNS("*", localName));
+}
+function cellValue(shape: Element, name: string): string | undefined {
+  const cells = xmlElements(shape, "Cell");
+  const match = cells.find((cell) => cell.getAttribute("N")?.toLowerCase() === name.toLowerCase());
+  return match?.getAttribute("V") ?? undefined;
+}
+function cleanText(value: string): string {
+  return value.replace(/\u00a0/g, " ").replace(/[ \t]+/g, " ").replace(/\s*\n\s*/g, " ").trim();
+}
+
+async function extractVsdx(file: File): Promise<Pick<ExtractedSourceDocument, "schedules" | "supporting_text" | "warnings">> {
+  const zip = await JSZip.loadAsync(await file.arrayBuffer());
+  const pageEntries = Object.values(zip.files)
+    .filter((entry) => !entry.dir && /^visio\/pages\/page\d+\.xml$/i.test(entry.name))
+    .sort((a, b) => {
+      const pageA = Number(a.name.match(/page(\d+)\.xml/i)?.[1] ?? 0);
+      const pageB = Number(b.name.match(/page(\d+)\.xml/i)?.[1] ?? 0);
+      return pageA - pageB;
+    });
+  if (!pageEntries.length) throw new Error("This VSDX archive contains no Visio page XML.");
+  const schedules: ScheduleFragment[] = [];
+  const supportingText: Array<{ source_ref: string; text: string }> = [];
+  const warnings: string[] = [];
+
+  for (const [pageIndex, entry] of pageEntries.entries()) {
+    const pageNumber = Number(entry.name.match(/page(\d+)\.xml/i)?.[1] ?? pageIndex + 1);
+    const xml = new DOMParser().parseFromString(await entry.async("text"), "application/xml");
+    if (xml.querySelector("parsererror")) {
+      warnings.push("Page " + pageNumber + " could not be parsed as XML.");
+      continue;
+    }
+    const shapes = xmlElements(xml, "Shape");
+    const pageFragments: ScheduleFragment[] = [];
+    for (const shape of shapes) {
+      const textNodes = xmlElements(shape, "Text");
+      const words = textNodes.map((node) => cleanText(node.textContent ?? "")).filter(Boolean);
+      const uniqueWords = [...new Set(words)];
+      const shapeText = uniqueWords.join(" ").trim();
+      const shapeName = shape.getAttribute("Name") || shape.getAttribute("NameU") || "";
+      const cells = ["PinX", "PinY", "Width", "Height", "Prop.RouteName", "Prop.Route", "Prop.Length", "Prop.Distance", "Prop.SiteA", "Prop.SiteB"]
+        .map((key) => [key, cellValue(shape, key)] as const)
+        .filter(([, value]) => value !== undefined);
+      const cellText = cells.map(([key, value]) => key + "=" + value).join(" | ");
+      const combined = [shapeText, cellText].filter(Boolean).join(" | ");
+      if (!combined.trim()) continue;
+      pageFragments.push({
+        text: combined,
+        shape_id: shape.getAttribute("ID") ?? undefined,
+        shape_name: shapeName || undefined,
+        page: pageNumber,
+        x: Number(cellValue(shape, "PinX")) || undefined,
+        y: Number(cellValue(shape, "PinY")) || undefined,
+        row_index: pageFragments.length + 1,
+        source_file: file.name,
+        source_format: "vsdx",
+      });
+    }
+    // Visio's page coordinates use a bottom-left origin, so read from top to bottom.
+    pageFragments.sort((a, b) => (b.y ?? 0) - (a.y ?? 0) || (a.x ?? 0) - (b.x ?? 0));
+    pageFragments.forEach((fragment, index) => {
+      fragment.row_index = index + 1;
+      schedules.push(fragment);
+    });
+    supportingText.push({
+      source_ref: file.name + "#page=" + pageNumber,
+      text: pageFragments.map((fragment) => fragment.text).join("\n"),
+    });
+  }
+  if (!schedules.length) warnings.push("No text-bearing Visio shapes were found. The drawing may be image-only or contain unsupported embedded content.");
+  return { schedules, supporting_text: supportingText, warnings };
+}
+
+let pdfModulePromise: Promise<PdfJsModule> | null = null;
+async function loadPdfJs(): Promise<PdfJsModule> {
+  if (!pdfModulePromise) {
+    pdfModulePromise = import(/* @vite-ignore */ PDFJS_URL) as Promise<PdfJsModule>;
+  }
+  return pdfModulePromise;
+}
+function groupPdfTextItems(items: any[]): string[] {
+  const positioned = items
+    .filter((item) => typeof item.str === "string" && item.str.trim())
+    .map((item) => ({
+      text: cleanText(item.str),
+      x: Number(item.transform?.[4] ?? 0),
+      y: Number(item.transform?.[5] ?? 0),
+    }))
+    .sort((a, b) => b.y - a.y || a.x - b.x);
+  const lines: Array<{ y: number; parts: Array<{ x: number; text: string }> }> = [];
+  for (const item of positioned) {
+    let line = lines.find((candidate) => Math.abs(candidate.y - item.y) <= 2.5);
+    if (!line) {
+      line = { y: item.y, parts: [] };
+      lines.push(line);
+    }
+    line.parts.push({ x: item.x, text: item.text });
+  }
+  return lines
+    .sort((a, b) => b.y - a.y)
+    .map((line) => line.parts.sort((a, b) => a.x - b.x).map((part) => part.text).join(" ").trim())
+    .filter(Boolean);
+}
+async function extractPdf(file: File): Promise<Pick<ExtractedSourceDocument, "schedules" | "supporting_text" | "page_count" | "warnings">> {
+  const pdfjs = await loadPdfJs();
+  pdfjs.GlobalWorkerOptions.workerSrc = PDFJS_WORKER_URL;
+  const loadingTask = pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()) });
+  const pdf = await loadingTask.promise;
+  const schedules: ScheduleFragment[] = [];
+  const supportingText: Array<{ source_ref: string; text: string }> = [];
+  const warnings: string[] = [];
+
+  for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber++) {
+    const page = await pdf.getPage(pageNumber);
+    const content = await page.getTextContent();
+    const lines = groupPdfTextItems(content.items ?? []);
+    if (!lines.length) {
+      warnings.push("PDF page " + pageNumber + " has no extractable text. Scanned/image-only pages need OCR or a manually entered schedule.");
+      continue;
+    }
+    lines.forEach((text, index) => schedules.push({
+      text,
+      page: pageNumber,
+      row_index: index + 1,
+      source_file: file.name,
+      source_format: "pdf",
+    }));
+    supportingText.push({ source_ref: file.name + "#page=" + pageNumber, text: lines.join("\n") });
+  }
+  return { schedules, supporting_text: supportingText, page_count: pdf.numPages, warnings };
+}
+
+function explicitEndpoints(metadata: Record<string, string> | undefined): { a_end_site_id: string; b_end_site_id: string } | undefined {
+  if (!metadata) return undefined;
+  const normal = new Map(Object.entries(metadata).map(([key, value]) => [key.toLowerCase().replace(/[^a-z0-9]/g, ""), value]));
+  const a = normal.get("aendsiteid") || normal.get("fromsiteid") || normal.get("sitea");
+  const b = normal.get("bendsiteid") || normal.get("tositeid") || normal.get("siteb");
+  if (!a || !b) return undefined;
+  return { a_end_site_id: normalizeSourceSiteId(a), b_end_site_id: normalizeSourceSiteId(b) };
+}
+async function extractKmz(file: File): Promise<Pick<ExtractedSourceDocument, "named_site_ids" | "alignments" | "supporting_text" | "warnings">> {
+  const parsed = await parseKmzOrKmlFile(file);
+  const sitePlacemarks = parsed.placemarks.filter((placemark) => placemark.inferredType === "site");
+  const namedSiteIds = [...new Set(sitePlacemarks.flatMap((placemark) =>
+    siteIdsFromText([placemark.name, placemark.description].join(" "))
+  ))];
+  const sites = sitePlacemarks.flatMap((placemark) => {
+    const id = siteIdsFromText(placemark.name + " " + placemark.description)[0];
+    return id ? [{ id, lat: placemark.lat, lon: placemark.lon }] : [];
+  });
+  const alignments: AlignmentSourceRecord[] = parsed.polylines.map((line, index) => {
+    const first = line.points[0];
+    const last = line.points[line.points.length - 1];
+    const nearest = (point: [number, number] | undefined) => point
+      ? sites.map((site) => ({
+          site_id: site.id,
+          distance_m: Math.round(haversineMeters(point[0], point[1], site.lat, site.lon) * 10) / 10,
+        })).sort((a, b) => a.distance_m - b.distance_m).slice(0, 4)
+      : [];
+    const sourceMetadata = line.extendedData ?? {};
+    const pair = explicitEndpoints(sourceMetadata);
+    return {
+      id: file.name + "::" + index + "::" + line.name,
+      name: line.name || "Unnamed alignment " + (index + 1),
+      source_file: file.name,
+      source_format: file.name.toLowerCase().endsWith(".kmz") ? "kmz" : "kml",
+      folder_path: line.folderPath ?? [],
+      description: line.description,
+      length_m: line.lengthMeters,
+      start_coordinate: first,
+      end_coordinate: last,
+      start_site_candidates: nearest(first),
+      end_site_candidates: nearest(last),
+      explicit_endpoint_pair: pair,
+      source_metadata: sourceMetadata,
+    };
+  });
+  const supportingText = [
+    { source_ref: file.name + "#placemarks", text: parsed.placemarks.map((item) => [item.name, item.description].filter(Boolean).join(" ")).join("\n") },
+    { source_ref: file.name + "#alignments", text: parsed.polylines.map((item) => [item.name, item.description, item.folderPath.join("/")].filter(Boolean).join(" ")).join("\n") },
+  ];
+  const warnings = parsed.parseDiagnostics.map((issue) => issue.message);
+  return { named_site_ids: namedSiteIds, alignments, supporting_text: supportingText, warnings };
+}
+
+export async function extractSourceDocument(file: File): Promise<ExtractedSourceDocument> {
+  const extension = file.name.split(".").pop()?.toLowerCase() as SourceFormat | undefined;
+  if (!["vsdx", "pdf", "kmz", "kml"].includes(extension ?? "")) {
+    throw new Error("Unsupported source. Upload VSDX, PDF, KMZ or KML.");
+  }
+  if (file.size > 100 * 1024 * 1024) throw new Error(file.name + " exceeds the 100 MB per-file limit.");
+  const common = {
+    id: crypto.randomUUID(),
+    name: file.name,
+    format: extension!,
+    size_bytes: file.size,
+    sha256: await sha256(file),
+    extracted_at: new Date().toISOString(),
+    schedules: [] as ScheduleFragment[],
+    named_site_ids: [] as string[],
+    alignments: [] as AlignmentSourceRecord[],
+    supporting_text: [] as Array<{ source_ref: string; text: string }>,
+    warnings: [] as string[],
+    original_file: file,
+  };
+  let extracted: any;
+  if (extension === "vsdx") extracted = await extractVsdx(file);
+  else if (extension === "pdf") extracted = await extractPdf(file);
+  else extracted = await extractKmz(file);
+  return { ...common, ...extracted };
+}
+
+export function buildRouteTopologyPromptEvidence(
+  projectId: string,
+  documents: ExtractedSourceDocument[],
+  reviewedAssociations: Array<{
+    alignment_id: string;
+    a_end_site_id: string;
+    b_end_site_id: string;
+    review_status: "approved";
+    reviewer: string;
+    reviewed_at: string;
+    review_note: string;
+  }>,
+): Record<string, any> {
+  const schedules = documents.flatMap((document) => document.schedules.map((fragment) => ({
+    drawing: fragment.source_file,
+    source_format: fragment.source_format,
+    page: fragment.page,
+    schedule_rows: [fragment],
+  })));
+  const alignments = documents.flatMap((document) => document.alignments.map((alignment) => ({
+    name: alignment.name,
+    source_file: alignment.source_file,
+    source_format: alignment.source_format,
+    folder_path: alignment.folder_path,
+    endpoint: alignment.explicit_endpoint_pair ? {
+      aEnd: alignment.explicit_endpoint_pair.a_end_site_id,
+      bEnd: alignment.explicit_endpoint_pair.b_end_site_id,
+    } : undefined,
+    endpoint_candidates: {
+      start: alignment.start_site_candidates,
+      end: alignment.end_site_candidates,
+    },
+    source_length_m: alignment.length_m,
+    source_metadata: alignment.source_metadata,
+  })));
+  const pdfPages = documents.flatMap((document) => document.supporting_text
+    .filter((item) => document.format === "pdf")
+    .map((item) => ({ source_file: document.name, source_ref: item.source_ref, text: item.text })));
+  return {
+    project_id: projectId,
+    source_evidence: {
+      visio_route_schedules: schedules,
+      geographic_sources: {
+        named_site_ids: [...new Set(documents.flatMap((document) => document.named_site_ids))],
+        alignments,
+      },
+      supporting_pdf_pages: pdfPages,
+      source_manifest: documents.map((document) => ({
+        source_id: document.id,
+        source_file: document.name,
+        source_format: document.format,
+        size_bytes: document.size_bytes,
+        sha256: document.sha256,
+        extracted_at: document.extracted_at,
+      })),
+    },
+    reviewed_alignment_associations: reviewedAssociations.map((association) => {
+      const alignment = documents.flatMap((document) => document.alignments)
+        .find((item) => item.id === association.alignment_id);
+      return alignment ? {
+        alignment: alignment.name,
+        source_file: alignment.source_file,
+        endpoint: { aEnd: association.a_end_site_id, bEnd: association.b_end_site_id },
+        review_status: association.review_status,
+        reviewer: association.reviewer,
+        reviewed_at: association.reviewed_at,
+        review_note: association.review_note,
+        evidence_origin: "engineer_reviewed_source_association",
+      } : null;
+    }).filter(Boolean),
+  };
+}
+
+export function extractSuggestedDirectedPairs(documents: ExtractedSourceDocument[]): Array<{
+  a_end_site_id: string; b_end_site_id: string; source_ref: string; source_text: string;
+}> {
+  const pairPattern = /\b((?:IMO|AN|DL|IM|T)\s*[-:]?\s*\d+[A-Z]?)\s*(?:TO|->|→)\s*((?:IMO|AN|DL|IM|T)\s*[-:]?\s*\d+[A-Z]?)\b/gi;
+  return documents.flatMap((document) => document.schedules.flatMap((fragment) => {
+    const results = [...fragment.text.matchAll(pairPattern)];
+    return results.map((match) => ({
+      a_end_site_id: normalizeSourceSiteId(match[1]),
+      b_end_site_id: normalizeSourceSiteId(match[2]),
+      source_ref: document.name + (fragment.page ? "#page=" + fragment.page : "") +
+        (fragment.shape_id ? "#shape=" + fragment.shape_id : ""),
+      source_text: fragment.text,
+    }));
+  }));
+}
