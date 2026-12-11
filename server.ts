@@ -682,6 +682,7 @@ async function createServer() {
                 pairCreated = true;
                 pairObjectUri = pairSave.objectUri;
               }
+              }
             }
           }
         }
