@@ -21,6 +21,7 @@ export interface AlignmentSourceRecord {
   folder_path: string[];
   description?: string;
   length_m: number;
+  coordinate_parts: number[][][];
   start_coordinate?: [number, number];
   end_coordinate?: [number, number];
   start_site_candidates: Array<{ site_id: string; distance_m: number }>;
@@ -247,6 +248,7 @@ async function extractKmz(file: File): Promise<Pick<ExtractedSourceDocument, "na
       folder_path: line.folderPath ?? [],
       description: line.description,
       length_m: line.lengthMeters,
+      coordinate_parts: [line.points.map(([lat, lon]) => [lon, lat])],
       start_coordinate: first,
       end_coordinate: last,
       start_site_candidates: nearest(first),
@@ -261,6 +263,121 @@ async function extractKmz(file: File): Promise<Pick<ExtractedSourceDocument, "na
   ];
   const warnings = parsed.parseDiagnostics.map((issue) => issue.message);
   return { named_site_ids: namedSiteIds, alignments, supporting_text: supportingText, warnings };
+}
+
+
+const WGS84_A = 6378137;
+const WGS84_F = 1 / 298.257223563;
+const WGS84_B = (1 - WGS84_F) * WGS84_A;
+
+/** Vincenty inverse distance on WGS-84. Points use KML [longitude, latitude]. */
+export function wgs84DistanceMeters(first: [number, number], second: [number, number]): number {
+  const [lon1Degrees, lat1Degrees] = first;
+  const [lon2Degrees, lat2Degrees] = second;
+  if (![lon1Degrees, lat1Degrees, lon2Degrees, lat2Degrees].every(Number.isFinite)) {
+    throw new Error("WGS-84 distance requires finite longitude/latitude coordinates.");
+  }
+  if (Math.abs(lon1Degrees) > 180 || Math.abs(lon2Degrees) > 180 ||
+      Math.abs(lat1Degrees) > 90 || Math.abs(lat2Degrees) > 90) {
+    throw new Error("WGS-84 distance received coordinates outside valid ranges.");
+  }
+  if (lon1Degrees === lon2Degrees && lat1Degrees === lat2Degrees) return 0;
+
+  const toRadians = (value: number) => value * Math.PI / 180;
+  const phi1 = toRadians(lat1Degrees);
+  const phi2 = toRadians(lat2Degrees);
+  const L = toRadians(lon2Degrees - lon1Degrees);
+  const U1 = Math.atan((1 - WGS84_F) * Math.tan(phi1));
+  const U2 = Math.atan((1 - WGS84_F) * Math.tan(phi2));
+  const sinU1 = Math.sin(U1), cosU1 = Math.cos(U1);
+  const sinU2 = Math.sin(U2), cosU2 = Math.cos(U2);
+  let lambda = L;
+  let sinSigma = 0, cosSigma = 0, sigma = 0;
+  let sinAlpha = 0, cosSqAlpha = 0, cos2SigmaM = 0;
+  let converged = false;
+
+  for (let iteration = 0; iteration < 200; iteration++) {
+    const sinLambda = Math.sin(lambda), cosLambda = Math.cos(lambda);
+    sinSigma = Math.sqrt(
+      (cosU2 * sinLambda) ** 2 +
+      (cosU1 * sinU2 - sinU1 * cosU2 * cosLambda) ** 2
+    );
+    if (sinSigma === 0) return 0;
+    cosSigma = sinU1 * sinU2 + cosU1 * cosU2 * cosLambda;
+    sigma = Math.atan2(sinSigma, cosSigma);
+    sinAlpha = cosU1 * cosU2 * sinLambda / sinSigma;
+    cosSqAlpha = 1 - sinAlpha * sinAlpha;
+    cos2SigmaM = cosSqAlpha > 1e-15
+      ? cosSigma - 2 * sinU1 * sinU2 / cosSqAlpha
+      : 0;
+    const C = WGS84_F / 16 * cosSqAlpha *
+      (4 + WGS84_F * (4 - 3 * cosSqAlpha));
+    const previous = lambda;
+    lambda = L + (1 - C) * WGS84_F * sinAlpha *
+      (sigma + C * sinSigma *
+        (cos2SigmaM + C * cosSigma * (-1 + 2 * cos2SigmaM ** 2)));
+    if (Math.abs(lambda - previous) <= 1e-12) {
+      converged = true;
+      break;
+    }
+  }
+  if (!converged) {
+    throw new Error("WGS-84 inverse geodesic did not converge for this coordinate pair.");
+  }
+
+  const uSq = cosSqAlpha * (WGS84_A ** 2 - WGS84_B ** 2) / (WGS84_B ** 2);
+  const A = 1 + uSq / 16384 * (4096 + uSq * (-768 + uSq * (320 - 175 * uSq)));
+  const B = uSq / 1024 * (256 + uSq * (-128 + uSq * (74 - 47 * uSq)));
+  const deltaSigma = B * sinSigma *
+    (cos2SigmaM + B / 4 *
+      (cosSigma * (-1 + 2 * cos2SigmaM ** 2) -
+        B / 6 * cos2SigmaM *
+          (-3 + 4 * sinSigma ** 2) *
+          (-3 + 4 * cos2SigmaM ** 2)));
+  return WGS84_B * A * (sigma - deltaSigma);
+}
+
+export function wgs84RouteLengthMeters(coordinateParts: number[][][]): number {
+  if (!Array.isArray(coordinateParts) || coordinateParts.length === 0) {
+    throw new Error("The selected alignment has no measurable LineString geometry.");
+  }
+  let total = 0;
+  for (const part of coordinateParts) {
+    if (!Array.isArray(part) || part.length < 2) {
+      throw new Error("Each alignment LineString part must contain at least two coordinates.");
+    }
+    for (let index = 1; index < part.length; index++) {
+      total += wgs84DistanceMeters(part[index - 1] as [number, number], part[index] as [number, number]);
+    }
+  }
+  return total;
+}
+
+export function computeScheduledGeographicQa(
+  scheduledLengthMeters: number,
+  coordinateParts: number[][][],
+  toleranceMeters?: number,
+): Record<string, number | boolean | null | string> {
+  if (!Number.isFinite(scheduledLengthMeters) || scheduledLengthMeters <= 0) {
+    throw new Error("The Visio scheduled length must be a finite positive number.");
+  }
+  const geographic = wgs84RouteLengthMeters(coordinateParts);
+  const delta = scheduledLengthMeters - geographic;
+  const tolerance = toleranceMeters === undefined ? null : toleranceMeters;
+  if (tolerance !== null && (!Number.isFinite(tolerance) || tolerance < 0)) {
+    throw new Error("Length review tolerance must be finite and non-negative.");
+  }
+  return {
+    scheduled_length_m: Math.round(scheduledLengthMeters * 100) / 100,
+    geodesic_length_m: Math.round(geographic * 100) / 100,
+    signed_difference_m: Math.round(delta * 100) / 100,
+    absolute_difference_m: Math.round(Math.abs(delta) * 100) / 100,
+    difference_percent_of_geodesic: Math.round(Math.abs(delta) / geographic * 10000) / 100,
+    review_tolerance_m: tolerance,
+    review_required: tolerance === null ? null : Math.abs(delta) > tolerance,
+    review_status: tolerance === null ? "threshold_not_configured" : Math.abs(delta) > tolerance ? "review_required" : "within_configured_tolerance",
+    measurement_policy: "retain_scheduled_and_geodesic_values_separately",
+  };
 }
 
 export async function extractSourceDocument(file: File): Promise<ExtractedSourceDocument> {
