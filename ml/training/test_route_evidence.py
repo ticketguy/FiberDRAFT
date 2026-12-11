@@ -1,6 +1,6 @@
 import unittest
 
-from route_evidence import normalize_route_evidence
+from route_evidence import audit_target_evidence, normalize_route_evidence
 
 
 class RouteEvidenceNormalizationTests(unittest.TestCase):
@@ -100,6 +100,92 @@ class RouteEvidenceNormalizationTests(unittest.TestCase):
         }
         result = normalize_route_evidence(prompt)
         self.assertIsNone(result["geographic_alignments"][0]["explicit_endpoint_pair"])
+
+
+
+    def test_structured_schedule_rows_and_filename_aliases_are_preserved(self):
+        prompt = {
+            "project_id": "sample",
+            "source_evidence": {
+                "visio_route_schedules": [{
+                    "drawing": "Route.vsdx",
+                    "route_name": "Market Road",
+                    "scheduled_length_m": 4000,
+                    "schedule_rows": [
+                        {"row_index": 1, "text": "AN0001"},
+                        {"row_index": 2, "text": "AN0002"},
+                    ],
+                }],
+                "geographic_sources": {
+                    "alignments": [{
+                        "name": "Market alignment",
+                        "filename": "Market.kmz",
+                        "endpoint": {"aEnd": "AN0001", "bEnd": "AN0002"},
+                    }],
+                },
+            },
+        }
+        result = normalize_route_evidence(prompt)
+        schedule = result["visio_schedules"][0]
+        alignment = result["geographic_alignments"][0]
+
+        self.assertEqual(
+            schedule["site_ids_in_source_appearance_order"],
+            ["AN0001", "AN0002"],
+        )
+        self.assertEqual(
+            schedule["adjacent_site_pair_candidates"][0]["direction_status"],
+            "source_appearance_order_only",
+        )
+        self.assertEqual(schedule["route_name_field"], "Market Road")
+        self.assertEqual(schedule["scheduled_length_field_m"], 4000)
+        self.assertEqual(alignment["source_file"], "Market.kmz")
+        self.assertEqual(
+            alignment["association_status"],
+            "explicit_endpoint_pair_in_source",
+        )
+
+    def test_target_support_audit_separates_source_facts_from_derived_qa(self):
+        prompt = {
+            "project_id": "sample",
+            "source_evidence": {
+                "visio_route_schedules": [{
+                    "text": ["AN0001 TO AN0002", "Market Road", "4000"],
+                }],
+                "geographic_sources": {
+                    "alignments": [{
+                        "name": "Market alignment",
+                        "source_file": "Market.kmz",
+                    }],
+                },
+            },
+        }
+        target = {
+            "nodeDesigns": [
+                {"nodeId": "AN0001", "sequence": 1, "routeRole": "origin"},
+                {"nodeId": "AN0002", "sequence": 2, "routeRole": "destination"},
+            ],
+            "intermediateSites": [],
+            "routeUpdates": [{
+                "sequence": 1,
+                "aEndSiteId": "AN0001",
+                "bEndSiteId": "AN0002",
+                "routeName": "Market Road",
+                "scheduledLengthM": 4000,
+                "lengthReviewRequired": True,
+                "roadAlignmentRefs": [
+                    {"name": "Market alignment", "source_file": "Market.kmz"}
+                ],
+            }],
+            "engineeringObservations": ["Calculated geographic discrepancy."],
+        }
+
+        audit = audit_target_evidence(prompt, target)
+        self.assertTrue(audit["complete"])
+        self.assertTrue(audit["derived_qa_excluded_from_model"]["length_review_flags"])
+        self.assertTrue(
+            audit["model_target_fields"]["routeUpdates"][0]["directed_pair_present"]
+        )
 
 
 if __name__ == "__main__":
