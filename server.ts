@@ -436,6 +436,12 @@ async function createServer() {
                   approved_by: record.approvedBy,
                   approved_at: record.createdAt,
                 },
+                approval_evidence: {
+                  decision: 'approved',
+                  reviewed_by: record.approvedBy,
+                  reviewed_at: record.createdAt,
+                  qa_summary: record.qaSummary,
+                },
                 instruction: revision.instruction || 'Review and approve the FiberDraft engineering revision.',
                 model_context: {
                   provider: revision.modelContext?.provider,
