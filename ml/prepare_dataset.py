@@ -158,8 +158,16 @@ def validate_pair(record: dict[str, Any]) -> tuple[dict[str, Any] | None, str | 
     if not isinstance(application, dict) or application.get("name") != "FiberDraft":
         raise DatasetError("application.name must be 'FiberDraft'")
 
+    model_contracts = {
+        "hld_to_lld": "Return the FiberDraft generation response only: project metadata, route metadata, node classifications and sheet grouping, joint assignments, crossings, landmark labels, and QA findings. Preserve every supplied ID. Never output coordinates, chainage, UTM values, route polylines, or geometry.",
+        "model_inference_review": "Return a FiberDraft engineering decision response or supported refinement patch. Preserve IDs and leave all GPS/UTM coordinates, chainage, route polylines, and geometry to deterministic code.",
+        "instructional_edit": "Return only a supported FiberDraft refinement patch: changeSummary, metaPatch, nodePatches, routePatches, addCrossings, addLandmarks, fixDuplicateIds, or recalculateChainage. Do not output a full package or geometry.",
+        "qa_correction": "Return only a supported QA correction patch. Keep geometry and coordinate calculations deterministic; do not output GPS/UTM coordinates, chainage values, or route polylines.",
+        "qa_audit": "Return only auditSummary and issues with concrete findings from the supplied package. Do not create or change geometry.",
+    }
     prompt_payload = {
         "task_type": task_type,
+        "model_contract": model_contracts.get(task_type, "Return only the approved FiberDraft model-facing response schema. Never output geometry or coordinates."),
         "instruction": instruction,
         "project_id": project_id,
         "root_reference_id": root["revision_id"],
