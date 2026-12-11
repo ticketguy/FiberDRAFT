@@ -466,7 +466,7 @@ export const TrainingStudioPanel: React.FC<TrainingStudioPanelProps> = ({
                       </div>
                       <div className="text-[10px] text-slate-500 font-mono break-all">{revision.revisionId}</div>
                       <div className="text-[10px] text-slate-500">
-                        {new Date(revision.createdAt).toLocaleString()} · parent: {revision.parentRevisionId || 'none'}
+                        {revision.createdAt ? new Date(revision.createdAt).toLocaleString() : 'Timestamp unavailable'} · parent: {revision.parentRevisionId || 'none'}
                       </div>
                       {approval && <div className="text-[10px] text-slate-600">Reviewed by {approval.approvedBy}</div>}
                     </div>
