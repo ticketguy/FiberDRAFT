@@ -382,8 +382,9 @@ def audit_target_evidence(
     """Report whether target facts are actually represented in the source prompt.
 
     This is an audit only. It never copies target values into source evidence.
-    Derived QA (review flags and observations) is explicitly outside model
-    supervision and belongs to a deterministic post-inference engineering step.
+    Measurement-derived QA (geodesic lengths, discrepancy values and review
+    flags) belongs to deterministic post-inference engineering code. Qualitative
+    source-reasoning observations remain valid model-supervision candidates.
     """
     source_values = list(_walk_source_values(prompt_payload))
     source_strings = [str(value) for value in source_values if isinstance(value, str)]
@@ -526,10 +527,15 @@ def audit_target_evidence(
         },
         "derived_qa_excluded_from_model": {
             "length_review_flags": True,
-            "engineeringObservations": True,
+            "geodesic_lengths": True,
+            "scheduled_geographic_length_deltas": True,
+            "length_discrepancy_observations": True,
+            "qualitative_source_reasoning_observations": False,
             "reason": (
-                "These require deterministic comparison of scheduled and geographic "
-                "measurements; they must not be guessed by the language model."
+                "Geographic measurement values and their threshold decisions require "
+                "deterministic calculations. Qualitative findings about source order, "
+                "alignment provenance, missing IDs or conflicting versions may remain "
+                "model-supervised when their supporting evidence is present."
             ),
         },
         "complete": (
