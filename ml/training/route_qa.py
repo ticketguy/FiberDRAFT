@@ -15,6 +15,8 @@ import argparse
 import json
 import math
 import sys
+import xml.etree.ElementTree as ET
+import zipfile
 from pathlib import Path
 from typing import Any
 
@@ -139,6 +141,126 @@ def polyline_length_m(coordinates: list[Any]) -> float:
     )
 
 
+def _local_name(tag: str) -> str:
+    return tag.rsplit("}", 1)[-1]
+
+
+def _read_kml_document(source_file: Path) -> str:
+    """Read a KML document directly or from a KMZ archive."""
+    if source_file.suffix.casefold() == ".kml":
+        return source_file.read_text(encoding="utf-8")
+    if source_file.suffix.casefold() != ".kmz":
+        raise RouteQAError(
+            f"unsupported geospatial source {source_file}; expected .kml or .kmz."
+        )
+    try:
+        with zipfile.ZipFile(source_file) as archive:
+            kml_names = [
+                name for name in archive.namelist()
+                if name.casefold().endswith(".kml")
+            ]
+            if not kml_names:
+                raise RouteQAError(f"{source_file} contains no KML document.")
+            preferred = [
+                name for name in kml_names
+                if Path(name).name.casefold() == "doc.kml"
+            ]
+            chosen = sorted(preferred or kml_names)[0]
+            return archive.read(chosen).decode("utf-8-sig")
+    except zipfile.BadZipFile as exc:
+        raise RouteQAError(f"{source_file} is not a valid KMZ archive.") from exc
+
+
+def extract_named_line_strings(
+    source_file: str | Path,
+    alignment_name: str,
+) -> list[list[list[float]]]:
+    """Extract exact-name LineString parts from a KML/KMZ Placemark.
+
+    Returns separate line parts so disconnected geometries are not joined by
+    an artificial segment. Duplicate matching Placemarks fail closed.
+    """
+    path = Path(source_file).expanduser()
+    if not path.is_file():
+        raise RouteQAError(f"geospatial source file does not exist: {path}")
+    if not alignment_name or not alignment_name.strip():
+        raise RouteQAError("alignment_name is required for exact KML feature matching.")
+
+    try:
+        root = ET.fromstring(_read_kml_document(path))
+    except ET.ParseError as exc:
+        raise RouteQAError(f"invalid KML XML in {path}: {exc}") from exc
+
+    matches = []
+    wanted_name = " ".join(alignment_name.split()).casefold()
+    for placemark in root.iter():
+        if _local_name(placemark.tag) != "Placemark":
+            continue
+        direct_names = [
+            child.text or ""
+            for child in placemark
+            if _local_name(child.tag) == "name"
+        ]
+        candidate_name = " ".join((direct_names[0] if direct_names else "").split())
+        if candidate_name.casefold() != wanted_name:
+            continue
+
+        parts = []
+        for line in placemark.iter():
+            if _local_name(line.tag) != "LineString":
+                continue
+            coordinate_node = next(
+                (
+                    child for child in line.iter()
+                    if _local_name(child.tag) == "coordinates"
+                ),
+                None,
+            )
+            if coordinate_node is None or not (coordinate_node.text or "").strip():
+                continue
+            points = []
+            for token in (coordinate_node.text or "").replace("\n", " ").split():
+                fields = token.split(",")
+                if len(fields) < 2:
+                    raise RouteQAError(
+                        f"invalid KML coordinate {token!r} in {path}."
+                    )
+                try:
+                    points.append([float(fields[0]), float(fields[1])])
+                except ValueError as exc:
+                    raise RouteQAError(
+                        f"non-numeric KML coordinate {token!r} in {path}."
+                    ) from exc
+            if len(points) >= 2:
+                parts.append(points)
+        if parts:
+            matches.append(parts)
+
+    if not matches:
+        raise RouteQAError(
+            f"no LineString Placemark named {alignment_name!r} found in {path}."
+        )
+    if len(matches) != 1:
+        raise RouteQAError(
+            f"multiple LineString Placemarks named {alignment_name!r} found in {path}; "
+            "feature identity is ambiguous."
+        )
+    return matches[0]
+
+
+def route_line_length_m(coordinates: list[Any]) -> float:
+    """Calculate one continuous line or sum explicitly separate line parts."""
+    if (
+        isinstance(coordinates, list)
+        and coordinates
+        and isinstance(coordinates[0], (list, tuple))
+        and coordinates[0]
+        and isinstance(coordinates[0][0], (list, tuple))
+    ):
+        return sum(polyline_length_m(part) for part in coordinates)
+    return polyline_length_m(coordinates)
+
+
 def _length(value: Any, label: str) -> float:
     try:
         number = float(value)
@@ -163,7 +285,7 @@ def compute_route_length_qa(
 ) -> dict[str, Any]:
     """Return a deterministic comparison without overwriting either measurement."""
     scheduled = _length(scheduled_length_m, "scheduled_length_m")
-    geographic = polyline_length_m(coordinates)
+    geographic = route_line_length_m(coordinates)
 
     if review_tolerance_m is not None:
         tolerance = float(review_tolerance_m)
@@ -236,7 +358,13 @@ def compute_project_route_qa(
             })
             continue
 
-        coordinates = alignment.get("coordinates")
+        coordinates = alignment.get(
+            "coordinates", alignment.get("coordinate_parts")
+        )
+        if coordinates is None and alignment.get("source_file") and alignment.get("name"):
+            coordinates = extract_named_line_strings(
+                alignment["source_file"], str(alignment["name"])
+            )
         scheduled = route.get(
             "scheduledLengthM", route.get("scheduled_length_m")
         )
@@ -312,6 +440,13 @@ def main() -> int:
         routes = source.get("routeUpdates", source.get("route_updates", []))
         alignment_map = source.get("alignmentBySequence", source.get("alignment_by_sequence", {}))
         normalized_map = {int(key): value for key, value in alignment_map.items()}
+        for alignment in normalized_map.values():
+            if isinstance(alignment, dict) and alignment.get("source_file"):
+                source_path = Path(str(alignment["source_file"])).expanduser()
+                if not source_path.is_absolute():
+                    alignment["source_file"] = str(
+                        (args.input_json.parent / source_path).resolve()
+                    )
         result = compute_project_route_qa(
             routes,
             normalized_map,
