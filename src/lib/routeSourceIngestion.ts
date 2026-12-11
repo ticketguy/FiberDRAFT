@@ -287,13 +287,23 @@ export function buildRouteTopologyPromptEvidence(
     reviewed_at: string;
     review_note: string;
   }>,
+  manualEvidence: ScheduleFragment[] = [],
 ): Record<string, any> {
-  const schedules = documents.flatMap((document) => document.schedules.map((fragment) => ({
-    drawing: fragment.source_file,
-    source_format: fragment.source_format,
-    page: fragment.page,
-    schedule_rows: [fragment],
-  })));
+  const schedules = [
+    ...documents.flatMap((document) => document.schedules.map((fragment) => ({
+      drawing: fragment.source_file,
+      source_format: fragment.source_format,
+      page: fragment.page,
+      schedule_rows: [fragment],
+    }))),
+    ...manualEvidence.map((fragment) => ({
+      drawing: fragment.source_file,
+      source_format: "engineer_transcribed",
+      page: fragment.page,
+      schedule_rows: [fragment],
+      transcription_reviewer: fragment.shape_name,
+    })),
+  ];
   const alignments = documents.flatMap((document) => document.alignments.map((alignment) => ({
     name: alignment.name,
     source_file: alignment.source_file,
