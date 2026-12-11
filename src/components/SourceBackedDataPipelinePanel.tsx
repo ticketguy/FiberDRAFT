@@ -7,6 +7,7 @@ import {
 import {
   AlignmentSourceRecord, buildRouteTopologyPromptEvidence, extractSourceDocument,
   extractSuggestedDirectedPairs, ExtractedSourceDocument, ScheduleFragment,
+  computeScheduledGeographicQa,
 } from "../lib/routeSourceIngestion";
 import {
   auditTargetEvidence, buildRouteTopologyDataset, evaluateRouteTopologyPredictions,
@@ -27,6 +28,7 @@ const blankProject = (): ProjectWorkspace => ({
   reviewer: "",
   example_slug: "full_topology",
   engineering_observations: "",
+  length_review_tolerance_m: "",
   manual_evidence: [],
   source_documents: [],
   segments: [],
