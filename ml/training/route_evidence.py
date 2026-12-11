@@ -9,6 +9,7 @@ or source filenames look plausible. Unresolved associations remain unresolved.
 from __future__ import annotations
 
 import re
+from pathlib import Path
 from typing import Any
 
 SITE_ID_RE = re.compile(r"\b(?:IMO|AN|DL|IM|T)\s*[-:]?\s*\d+[A-Z]?\b", re.IGNORECASE)
