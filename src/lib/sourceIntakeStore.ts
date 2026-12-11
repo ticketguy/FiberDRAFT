@@ -21,6 +21,7 @@ export interface StoredSourceProject {
   reviewer: string;
   example_slug: string;
   engineering_observations: string;
+  length_review_tolerance_m: string;
   manual_evidence: ScheduleFragment[];
   source_documents: Array<Omit<ExtractedSourceDocument, "original_file">>;
   segments: RouteSegmentDraft[];
