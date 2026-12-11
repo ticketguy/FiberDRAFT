@@ -207,9 +207,17 @@ def score_example(prediction: dict[str, Any] | None, gold: dict[str, Any]) -> di
     node_precision = _safe_ratio(len(node_common), len(pred_id_set))
     node_recall = _safe_ratio(len(node_common), len(gold_id_set))
     node_order_exact = pred_ids == gold_ids
+    gold_sequence_by_site = {
+        row["site_id"]: row.get("sequence") or index
+        for index, row in enumerate(gold_nodes, 1)
+    }
+    pred_sequence_by_site = {
+        row["site_id"]: row.get("sequence")
+        for row in pred_nodes
+    }
     node_sequence_matches = sum(
-        1 for index, row in enumerate(gold_nodes, 1)
-        if index <= len(pred_nodes) and pred_nodes[index - 1].get("sequence") in (None, index)
+        1 for site_id, expected_sequence in gold_sequence_by_site.items()
+        if pred_sequence_by_site.get(site_id) == expected_sequence
     )
     node_sequence_accuracy = _safe_ratio(node_sequence_matches, len(gold_nodes))
 
@@ -307,8 +315,11 @@ def score_example(prediction: dict[str, Any] | None, gold: dict[str, Any]) -> di
     geometry_violation = _has_geometry(prediction)
     contract_shape_ok = nodes_shape_ok and routes_shape_ok and not geometry_violation
 
-    # A strict pass requires every reference decision represented in this target.
-    engineering_pass = all((
+    # The model is not responsible for deriving QA from geographic measurements.
+    # Length-review flags and engineering observations are assessed by the
+    # deterministic engineering post-processor, so they are reported but never
+    # used to pass/fail the language model.
+    model_prediction_pass = all((
         contract_shape_ok,
         node_order_exact,
         node_sequence_accuracy == 1.0,
@@ -320,9 +331,8 @@ def score_example(prediction: dict[str, Any] | None, gold: dict[str, Any]) -> di
         route_name_accuracy == 1.0,
         alignment_accuracy == 1.0,
         length_accuracy == 1.0,
-        length_review_accuracy == 1.0,
-        observations_exact,
     ))
+    engineering_pass = model_prediction_pass
 
     return {
         "json_object_present": bool(prediction),
@@ -350,7 +360,14 @@ def score_example(prediction: dict[str, Any] | None, gold: dict[str, Any]) -> di
         "engineering_observation_precision": observation_precision,
         "engineering_observation_recall": observation_recall,
         "engineering_observations_exact": observations_exact,
+        "length_review_flags_reference_present": any(
+            route.get("lengthReviewRequired", route.get("length_review_required")) is not None
+            for route in gold.get("routeUpdates", []) if isinstance(route, dict)
+        ),
+        "engineering_observation_reference_count": len(gold_observations),
+        "derived_qa_scored_as_model_output": False,
         "route_details": route_details,
+        "model_prediction_pass": model_prediction_pass,
         "engineering_pass": engineering_pass,
     }
 
@@ -364,6 +381,11 @@ def main() -> int:
     predictions_path = _local_or_gcs(args.predictions_uri, output_dir / "predictions.jsonl")
     test_rows = _read_jsonl(test_path)
     predictions = _read_jsonl(predictions_path)
+
+    try:
+        from .route_evidence import audit_target_evidence
+    except ImportError:
+        from route_evidence import audit_target_evidence
 
     gold_by_id = {}
     for row in test_rows:
@@ -391,10 +413,26 @@ def main() -> int:
             raise ValueError(f"{pair_id}: approved reference target is not a JSON object.")
 
         metrics = score_example(prediction, gold)
+        prompt_payload = None
+        if gold_messages and len(gold_messages) > 0:
+            prompt_payload = _json_object(gold_messages[0].get("content"))
+        source_support = (
+            audit_target_evidence(prompt_payload, gold)
+            if isinstance(prompt_payload, dict)
+            else {"complete": False, "error": "user prompt is not a JSON object"}
+        )
+        metrics["reference_source_evidence_complete"] = bool(source_support.get("complete"))
+        # A benchmark pass requires both a correct model response and source-
+        # supported reference labels. Unsupported gold facts are data defects,
+        # not model errors.
+        metrics["engineering_pass"] = bool(
+            metrics.get("model_prediction_pass") and source_support.get("complete")
+        )
         results.append({
             "pair_id": pair_id,
             "project_id": gold_row.get("metadata", {}).get("project_id"),
             "prediction_found": pair_id in pred_by_id,
+            "source_evidence_support": source_support,
             "metrics": metrics,
         })
 
@@ -405,7 +443,7 @@ def main() -> int:
         "alignment_reference_accuracy", "scheduled_length_accuracy",
         "length_review_flag_accuracy", "engineering_observation_precision",
         "engineering_observation_recall", "engineering_observations_exact",
-        "engineering_pass",
+        "reference_source_evidence_complete", "engineering_pass",
     ]
     count = len(results)
     summary = {}
@@ -426,11 +464,20 @@ def main() -> int:
         }),
         "metrics": summary,
         "deployment_status": "not_deployed",
+        "source_evidence_complete_examples": sum(
+            bool(row["metrics"].get("reference_source_evidence_complete"))
+            for row in results
+        ),
+        "source_evidence_incomplete_examples": sum(
+            not bool(row["metrics"].get("reference_source_evidence_complete"))
+            for row in results
+        ),
         "interpretation": (
-            "Strict engineering pass requires exact preservation of the supplied target's "
-            "site chain, roles, intermediate sites, route segments, endpoints, route names, "
-            "alignment references, scheduled lengths, review flags and engineering observations. "
-            "Human OSP review is still required."
+            "Model pass evaluates site identity/order, roles, intermediate sites, route "
+            "segments/endpoints, route names, alignment provenance and scheduled source lengths. "
+            "Length-review flags and engineering observations are deterministic QA outputs, "
+            "not language-model targets. A benchmark pass additionally requires the reference "
+            "target to be supported by evidence in the input prompt. Human OSP review remains required."
         ),
     }
 
