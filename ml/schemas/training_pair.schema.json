@@ -1,0 +1,259 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fibredraft.dev/schemas/training_pair.v1.json",
+  "title": "FiberDraft supervised engineering training pair",
+  "description": "An immutable, provenance-linked input/approved-target pair for FiberDraft engineering model training.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "pair_id",
+    "project_id",
+    "task_type",
+    "root_reference",
+    "input",
+    "target",
+    "instruction",
+    "created_at",
+    "application",
+    "approval_evidence",
+    "supervised_output"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "1.0"
+    },
+    "pair_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "project_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "task_type": {
+      "type": "string",
+      "enum": [
+        "hld_to_lld",
+        "instructional_edit",
+        "qa_correction",
+        "reference_style_learning",
+        "model_inference_review",
+        "qa_audit"
+      ]
+    },
+    "root_reference": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "revision_id",
+        "source_file_name",
+        "source_file_uri",
+        "sha256",
+        "locked"
+      ],
+      "properties": {
+        "revision_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "source_file_name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "source_file_uri": {
+          "type": "string",
+          "pattern": "^gs://"
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[a-fA-F0-9]{64}$"
+        },
+        "locked": {
+          "const": true
+        },
+        "author_label": {
+          "type": "string"
+        },
+        "notes": {
+          "type": "string"
+        }
+      }
+    },
+    "input": {
+      "$ref": "#/$defs/revision"
+    },
+    "target": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/revision"
+        },
+        {
+          "type": "object",
+          "required": [
+            "approval_status"
+          ],
+          "properties": {
+            "approval_status": {
+              "enum": [
+                "reference_locked",
+                "approved",
+                "candidate",
+                "rejected",
+                "superseded"
+              ]
+            },
+            "approved_by": {
+              "type": "string"
+            },
+            "approved_at": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "qa_report_uri": {
+              "type": "string"
+            }
+          }
+        }
+      ]
+    },
+    "instruction": {
+      "type": "string",
+      "minLength": 1
+    },
+    "model_context": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "provider": {
+          "type": "string"
+        },
+        "model_id": {
+          "type": "string"
+        },
+        "model_version": {
+          "type": "string"
+        },
+        "prompt_sha256": {
+          "type": "string",
+          "pattern": "^[a-fA-F0-9]{64}$"
+        },
+        "generation_id": {
+          "type": "string"
+        }
+      }
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "application": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name"
+      ],
+      "properties": {
+        "name": {
+          "const": "FiberDraft"
+        },
+        "version": {
+          "type": "string"
+        },
+        "git_commit": {
+          "type": "string"
+        }
+      }
+    },
+    "approval_evidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "decision",
+        "reviewed_by",
+        "reviewed_at"
+      ],
+      "properties": {
+        "decision": {
+          "const": "approved"
+        },
+        "reviewed_by": {
+          "type": "string",
+          "minLength": 1
+        },
+        "reviewed_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "qa_summary": {
+          "type": "string"
+        }
+      }
+    },
+    "supervised_output": {
+      "type": "object",
+      "description": "The exact model-facing decision payload. Must contain engineering decisions or a refinement/QA response, not a full geometric package.",
+      "minProperties": 1
+    }
+  },
+  "$defs": {
+    "revision": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "revision_id",
+        "revision_kind",
+        "engineering_package"
+      ],
+      "properties": {
+        "revision_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "revision_kind": {
+          "type": "string",
+          "enum": [
+            "hld_kmz",
+            "manual_reference",
+            "deterministic_baseline",
+            "gemini_edit",
+            "human_edit",
+            "fibredraft_output",
+            "model_inference",
+            "qa_corrected",
+            "qa_audit"
+          ]
+        },
+        "artifact_uri": {
+          "type": "string"
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[a-fA-F0-9]{64}$"
+        },
+        "engineering_package": {
+          "type": "object"
+        },
+        "approval_status": {
+          "enum": [
+            "reference_locked",
+            "approved",
+            "candidate",
+            "rejected",
+            "superseded"
+          ]
+        },
+        "approved_by": {
+          "type": "string"
+        },
+        "approved_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "qa_report_uri": {
+          "type": "string"
+        }
+      }
+    }
+  }
+}

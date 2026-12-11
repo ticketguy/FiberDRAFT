@@ -1,0 +1,45 @@
+name: FiberDraft ML and application checks
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main, "ml/**"]
+
+permissions:
+  contents: read
+
+jobs:
+  ml-data-pipeline:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Compile ML utilities
+        run: python -m py_compile ml/prepare_dataset.py ml/hash_reference.py ml/training/train_sft.py ml/training/evaluate_adapter.py infra/google-cloud/training/launch_vertex_training.py
+      - name: Validate schema and example JSON
+        run: |
+          python -m json.tool ml/schemas/training_pair.schema.json >/dev/null
+          python -m json.tool ml/examples/reference-to-gemini-approved-pair.example.json >/dev/null
+      - name: Run ML dataset tests
+        run: python -m unittest discover -s ml/tests -v
+      - name: Check Cloud bootstrap script syntax
+        run: bash -n infra/google-cloud/bootstrap-fibredraft-ml.sh infra/google-cloud/training/build-training-image.sh
+
+  application:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+      - name: TypeScript validation
+        run: npm run lint
+      - name: Multi-route engineering regression tests
+        run: npm test
+      - name: Production build
+        run: npm run build

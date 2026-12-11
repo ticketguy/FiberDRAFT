@@ -1,0 +1,11 @@
+# The base container supplies CUDA-enabled PyTorch.
+# Keep Transformers/PEFT versions aligned with the Qwen3.5 multimodal model API.
+transformers==5.24.1
+peft==0.22.0
+accelerate>=1.10,<2
+google-cloud-storage>=3.0,<4
+safetensors>=0.7,<1
+sentencepiece>=0.2,<1
+tiktoken>=0.11,<1
+protobuf>=5,<7
+Pillow>=11,<13
