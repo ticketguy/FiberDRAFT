@@ -303,6 +303,16 @@ export function buildRouteTopologyPromptEvidence(
     review_note: string;
   }>,
   manualEvidence: ScheduleFragment[] = [],
+  reviewedScheduleAssociations: Array<{
+    source_ref: string;
+    source_file: string;
+    a_end_site_id: string;
+    b_end_site_id: string;
+    review_status: "approved";
+    reviewer: string;
+    reviewed_at: string;
+    review_note: string;
+  }> = [],
 ): Record<string, any> {
   const schedules = [
     ...documents.flatMap((document) => document.schedules.map((fragment) => ({
@@ -370,6 +380,17 @@ export function buildRouteTopologyPromptEvidence(
         evidence_origin: "engineer_reviewed_source_association",
       } : null;
     }).filter(Boolean),
+    reviewed_schedule_associations: reviewedScheduleAssociations.map((association) => ({
+      source_ref: association.source_ref,
+      source_file: association.source_file,
+      a_end_site_id: association.a_end_site_id,
+      b_end_site_id: association.b_end_site_id,
+      review_status: association.review_status,
+      reviewer: association.reviewer,
+      reviewed_at: association.reviewed_at,
+      review_note: association.review_note,
+      evidence_origin: "engineer_reviewed_schedule_association",
+    })),
   };
 }
 
