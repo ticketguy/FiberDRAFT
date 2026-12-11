@@ -148,7 +148,7 @@ def _local_name(tag: str) -> str:
 def _read_kml_document(source_file: Path) -> str:
     """Read a KML document directly or from a KMZ archive."""
     if source_file.suffix.casefold() == ".kml":
-        return source_file.read_text(encoding="utf-8")
+        return source_file.read_text(encoding="utf-8-sig")
     if source_file.suffix.casefold() != ".kmz":
         raise RouteQAError(
             f"unsupported geospatial source {source_file}; expected .kml or .kmz."
