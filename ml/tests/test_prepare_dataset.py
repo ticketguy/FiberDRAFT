@@ -45,6 +45,12 @@ def make_pair(project_id: str, pair_id: str, status: str = "approved") -> dict:
             "engineering_package": {"id": f"input-{project_id}", "nodes": []},
         },
         "target": target,
+        "approval_evidence": {
+            "decision": "approved",
+            "reviewed_by": "engineer-review",
+            "reviewed_at": "2026-12-11T00:00:00Z",
+            "qa_summary": "QA checks reviewed."
+        } if status == "approved" else None,
         "instruction": "Apply the recorded design edit and retain engineering provenance.",
         "created_at": "2026-12-11T00:00:00Z",
         "application": {"name": "FiberDraft", "version": "test"},
