@@ -397,7 +397,7 @@ function normalizeRow(row: RouteTopologyRow, split: RouteTopologySplit): { row: 
     row: {
       ...row,
       messages: [
-        { role: "user", content: JSON.stringify(enrichedPrompt, Object.keys(enrichedPrompt).sort()) },
+        { role: "user", content: JSON.stringify(enrichedPrompt) },
         { role: "assistant", content: JSON.stringify(target) },
       ],
       metadata: nextMetadata,
