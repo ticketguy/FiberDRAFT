@@ -9,9 +9,19 @@ from route_qa import (
 
 
 class RouteLengthQATests(unittest.TestCase):
-    def test_haversine_polyline_length_is_deterministic(self):
+    def test_wgs84_equatorial_polyline_length_is_deterministic(self):
         length = polyline_length_m([[0.0, 0.0], [1.0, 0.0]])
-        self.assertAlmostEqual(length, 111195.08, delta=1.0)
+        self.assertAlmostEqual(length, 111319.49, delta=0.02)
+
+    def test_wgs84_meridional_distance_uses_ellipsoid(self):
+        length = polyline_length_m([[0.0, 0.0], [0.0, 1.0]])
+        self.assertAlmostEqual(length, 110574.39, delta=0.02)
+
+    def test_wgs84_distance_is_symmetric(self):
+        from route_qa import wgs84_geodesic_distance_m
+        forward = wgs84_geodesic_distance_m((6.2, 5.8), (6.1, 5.7))
+        reverse = wgs84_geodesic_distance_m((6.1, 5.7), (6.2, 5.8))
+        self.assertAlmostEqual(forward, reverse, delta=1e-6)
 
     def test_review_flag_uses_explicit_tolerance(self):
         result = compute_route_length_qa(
