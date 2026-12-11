@@ -258,6 +258,21 @@ async function createServer() {
     }
     const recalculateChainage = chainageChanged && chainageIsRecalculated;
 
+    const inputRoutes = new Map(
+      (Array.isArray(input.routes) ? input.routes : []).map((route: any) => [route.id, route])
+    );
+    const routePatches = (Array.isArray(target.routes) ? target.routes : []).flatMap((route: any) => {
+      const previous: any = inputRoutes.get(route.id);
+      if (!previous) return [];
+      const patch: Record<string, unknown> = { id: route.id };
+      for (const key of ['routeId', 'routeName', 'cableLengthMeters', 'cableType']) {
+        if (JSON.stringify(previous[key]) !== JSON.stringify(route[key]) && route[key] !== undefined) {
+          patch[key] = route[key];
+        }
+      }
+      return Object.keys(patch).length > 1 ? [patch] : [];
+    });
+
     const inputCrossingIds = new Set(
       (Array.isArray(input.crossings) ? input.crossings : []).map((crossing: any) => crossing.id)
     );
@@ -287,6 +302,7 @@ async function createServer() {
     const hasChanges =
       Object.keys(metaPatch).length > 0 ||
       nodePatches.length > 0 ||
+      routePatches.length > 0 ||
       addCrossings.length > 0 ||
       addLandmarks.length > 0 ||
       fixDuplicateIds ||
@@ -298,6 +314,7 @@ async function createServer() {
     };
     if (Object.keys(metaPatch).length > 0) patch.metaPatch = metaPatch;
     if (nodePatches.length > 0) patch.nodePatches = nodePatches;
+    if (routePatches.length > 0) patch.routePatches = routePatches;
     if (fixDuplicateIds) patch.fixDuplicateIds = true;
     if (recalculateChainage) patch.recalculateChainage = true;
     if (addCrossings.length > 0) patch.addCrossings = addCrossings;
@@ -957,6 +974,7 @@ Rules:
 - If asked to fix QA issues, set resolveAllQaIssues = true.
 - If asked to re-paginate sheets (e.g. "3 handholes per sheet"), set nodesPerSheet.
 - If asked to add thrustboring, culvert, drainage, or road crossings, return addCrossings with appropriate crossingKind ("THRUSTBORING" | "CULVERT" | "DRAINAGE" | "ROAD_CROSSING").
+- If asked to modify route names, cable type, or optical cable length, return routePatches keyed by existing route id; do not invent route IDs.
 - Always write a clear 1-2 sentence changeSummary confirming exactly what was engineered.`;
 
       const response = await ai.models.generateContent({
@@ -1008,6 +1026,20 @@ Rules:
                     jointSerial: { type: Type.STRING },
                     intervalMeters: { type: Type.INTEGER },
                     sheetGroup: { type: Type.INTEGER },
+                  },
+                  required: ['id'],
+                },
+              },
+              routePatches: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    id: { type: Type.STRING },
+                    routeId: { type: Type.STRING },
+                    routeName: { type: Type.STRING },
+                    cableLengthMeters: { type: Type.INTEGER },
+                    cableType: { type: Type.STRING },
                   },
                   required: ['id'],
                 },
