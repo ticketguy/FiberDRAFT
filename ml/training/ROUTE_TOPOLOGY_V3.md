@@ -1,8 +1,14 @@
 # FiberDraft route-topology v3 preparation and evaluation
 
-The v3 utilities add a source-only evidence normalization layer and a strict
-engineering comparison. They do not automatically approve source matches,
-create engineering labels, or authorize model deployment.
+The v3 utilities add source-only Visio/KMZ evidence normalization, target-to-source
+completeness auditing, and engineering-aware model evaluation. They do not
+automatically approve ambiguous source matches or authorize model deployment.
+
+The current preparation version deliberately separates model reasoning from
+deterministic QA: the LLM predicts ordered topology and source-linked route
+attributes; the engineering engine calculates geographic lengths, discrepancy
+deltas, review flags, and QA observations. Those derived QA fields are removed
+from the assistant training target and retained in metadata for audit only.
 
 ## 1. Unit tests
 
@@ -30,15 +36,35 @@ that do not connect adjacent sites, invalid sequence numbers, missing
 alignment provenance, or malformed observations.
 
 The normalizer:
-- extracts site-ID mentions from source Visio schedule text in source order;
-- distinguishes explicit TO/arrow pairs from multi-site text sequences whose
+- extracts site-ID mentions from string or structured Visio records in source order;
+- exposes adjacent site-pair candidates without asserting A-end/B-end direction;
+- distinguishes explicit TO/arrow pairs from dash-delimited sequences whose
   direction still needs schedule confirmation;
-- preserves alignment names and source filenames;
+- preserves schedule-level route names/length fields and alignment filename aliases;
+- retains measured/geodesic length attributes only when the source explicitly provides them;
 - marks alignments without explicit source endpoint pairs as unresolved;
 - identifies schedule site IDs absent from geographic named-site records;
 - never uses the assistant target to construct the normalized source evidence.
 
-Original evidence is retained unchanged alongside the normalized block.
+Original evidence is retained unchanged alongside the normalized block. Each
+example also receives a source_evidence_audit in metadata, and the output
+directory contains source_evidence_audit.json. This identifies whether target
+site IDs, directed endpoint pairs, route names, alignment names/files, and
+scheduled lengths are actually present in the user prompt. The audit never
+copies target facts into the prompt.
+
+To stop incomplete reference labels from being mistaken for model failures, run
+the strict evidence gate when the source prompts have been repaired:
+
+~~~bash
+python ml/training/prepare_route_topology_v3.py \
+  --input-dir /path/to/route_topology_pilot_v2 \
+  --output-dir /path/to/route_topology_v3_strict \
+  --require-complete-evidence
+~~~
+
+Do not enable this gate until every target field is explicitly represented in
+the source prompt or in a separately reviewed source-evidence overlay.
 
 ## 3. Run the engineering evaluator on an existing generation run
 
@@ -51,13 +77,18 @@ python ml/training/evaluate_engineering.py \
 
 The evaluator reports granular scores for site identities/order, node roles,
 intermediate sites, route sequence/count, directed endpoints, route names,
-alignment references, scheduled lengths, length-review flags and engineering
-observations. A strict engineering pass requires all target decisions to match.
-This is a reference-comparison gate, not a substitute for independent OSP review.
+alignment references, and scheduled lengths. It separately reports reference
+source-evidence completeness. Length-review flags and engineering observations
+remain visible as QA reference diagnostics but are not included in model pass/fail,
+because they require deterministic comparison of geographic and scheduled
+measurements. A benchmark pass requires both a correct model response and a
+source-complete reference target. This is not a substitute for independent OSP review.
 
 ## 4. Add more projects safely
 
-Additional rows must already be source-linked and engineer-approved. Put them
+Additional rows must already be source-linked and engineer-approved. Each
+additional row must include metadata.approval_status='approved',
+metadata.approved_by, and metadata.source_files[]. Put them
 in a JSONL file using the same two-message normalized chat structure and
 metadata fields (pair_id, project_id). Assign the entire new project batch
 to exactly one split explicitly:
@@ -82,7 +113,8 @@ against the v2 baseline.
 
 - Inspect the normalized evidence output for every project.
 - Resolve ambiguous Visio schedule rows and geographic endpoint associations.
-- Confirm that route lengths and QA discrepancy flags remain source-derived.
+- Confirm scheduled lengths against Visio and calculate geographic lengths and QA discrepancy flags in the deterministic engineering layer.
+- Keep engineering observations and review flags out of LLM supervision; calculate them after model inference.
 - Add several independent multi-intermediate-site projects.
 - Re-run the generation evaluator and engineering evaluator on new held-out
   projects before considering deployment.
