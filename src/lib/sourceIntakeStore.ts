@@ -1,4 +1,4 @@
-import type { ExtractedSourceDocument } from "./routeSourceIngestion";
+import type { ExtractedSourceDocument, ScheduleFragment } from "./routeSourceIngestion";
 import type { RouteTopologyRow, RouteTopologySplit } from "./routeTopologyPipeline";
 
 export interface RouteSegmentDraft {
@@ -18,6 +18,7 @@ export interface StoredSourceProject {
   reviewer: string;
   example_slug: string;
   engineering_observations: string;
+  manual_evidence: ScheduleFragment[];
   source_documents: Array<Omit<ExtractedSourceDocument, "original_file">>;
   segments: RouteSegmentDraft[];
   approved_examples: RouteTopologyRow[];
