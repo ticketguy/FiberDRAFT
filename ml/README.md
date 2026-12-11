@@ -58,6 +58,32 @@ The script writes `train.jsonl`, `validation.jsonl`, `test.jsonl`, and `manifest
 
 The resulting JSONL records use a generic `messages` format so the same source can feed a Transformers/TRL trainer or be adapted to a managed training API. Do not treat this generic format as a promise that any particular hosted model endpoint accepts it unchanged.
 
+## Connect the application to Google Cloud Storage
+
+The Express server exposes these training endpoints:
+
+- `GET /api/training/status`: reports whether the bucket and write token are configured.
+- `POST /api/training/projects/:projectId/reference`: stores the exact source file create-only and writes a SHA-256 manifest.
+- `POST /api/training/projects/:projectId/revisions`: stores complete immutable engineering-package snapshots with parent/root lineage.
+- `GET /api/training/projects/:projectId/revisions`: reads that project's revisions and append-only approval events.
+- `POST /api/training/projects/:projectId/approvals`: records an engineer approval/rejection event. An approval with a linked source and parent revision creates a supervised pair.
+- `GET /api/training/dataset.jsonl`: downloads pairs whose latest approval event is still `approved`.
+
+Configure these server-only environment variables in the runtime (never commit them):
+
+```text
+GCP_PROJECT_ID=dev-spirit-470300-g0
+GOOGLE_CLOUD_LOCATION=europe-west1
+FIBREDRAFT_TRAINING_BUCKET=dev-spirit-470300-g0-fibredraft-ml-20261211
+FIBREDRAFT_TRAINING_WRITE_TOKEN=<strong-random-secret>
+```
+
+Generate a dedicated write token in Cloud Shell with `openssl rand -hex 32`. Store it in the server runtime's secret manager / environment, then enter the same token in the Training Studio. The UI keeps it in page memory only; it is not written to Local Storage. Do not reuse the Gemini API key or a Google service-account key as this token.
+
+The Cloud Run (or other GCP runtime) service identity needs object create/read/list access on this bucket. For the initial MVP, `roles/storage.objectAdmin` scoped to this one bucket is sufficient; avoid project-wide Storage Admin. Use Application Default Credentials from the runtime identity—never upload a service-account JSON key to the browser or Git repository. The bucket must remain private.
+
+The ledger is append-only: source files, revision snapshots, and approval events use unique names and create-only generation preconditions. A later rejection does not rewrite a previous approval or pair; dataset export reads the latest decision and excludes the pair when the latest status is `rejected`.
+
 ## Google Cloud
 
 The first setup script is `../infra/google-cloud/bootstrap-fibredraft-ml.sh`. It:
@@ -66,7 +92,7 @@ The first setup script is `../infra/google-cloud/bootstrap-fibredraft-ml.sh`. It
 - enables Cloud Storage and Vertex AI APIs;
 - creates one private, versioned bucket in `europe-west1` if it does not already exist.
 
-The bucket is for source drawings, immutable revisions, pair logs, dataset splits, and model artifacts. Storage is billable based on stored bytes and operations. The script does **not** create a GPU VM, submit a training job, deploy a model, create service-account keys, or grant broad IAM roles.
+The bucket is for source drawings, immutable revisions, pair logs, dataset splits, and model artifacts. Storage is billable based on stored bytes and operations. After creating the bucket, set the server environment variables above and grant the server runtime identity bucket-scoped object access. The script does **not** create a GPU VM, submit a training job, deploy a model, create service-account keys, or grant broad IAM roles.
 
 `europe-west1` is selected for the initial GPU-backed training path. Re-check accelerator availability and quotas when selecting a specific GPU/job; an accelerator being listed for a region does not guarantee quota or immediate capacity.
 
