@@ -146,7 +146,7 @@ def validate_pair(record: dict[str, Any]) -> tuple[dict[str, Any] | None, str | 
         raise DatasetError("qa_audit supervised_output must contain issues")
     if task_type in {"instructional_edit", "qa_correction"} and not any(
         key in supervised_output
-        for key in ("metaPatch", "nodePatches", "addCrossings", "addLandmarks", "fixDuplicateIds", "recalculateChainage")
+        for key in ("metaPatch", "nodePatches", "routePatches", "addCrossings", "addLandmarks", "fixDuplicateIds", "recalculateChainage")
     ):
         raise DatasetError("refinement supervised_output must contain a supported engineering patch")
     if _contains_geometry_fields(supervised_output):
