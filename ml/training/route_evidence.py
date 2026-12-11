@@ -403,6 +403,20 @@ def audit_target_evidence(
         for pair in schedule["adjacent_site_pair_candidates"]:
             ordered_pairs.add((pair["first_site_id"], pair["next_site_id"]))
 
+    normalized_alignment_by_key = {}
+    for alignment in normalized["geographic_alignments"]:
+        key = (
+            str(alignment.get("name") or "").strip().casefold(),
+            Path(str(alignment.get("source_file") or "")).name.casefold(),
+        )
+        normalized_alignment_by_key[key] = alignment
+        pair = alignment.get("explicit_endpoint_pair")
+        if isinstance(pair, dict):
+            direct_pairs.add((
+                pair.get("a_end_site_id"),
+                pair.get("b_end_site_id"),
+            ))
+
     node_results = []
     nodes = target.get("nodeDesigns", [])
     if isinstance(nodes, list):
@@ -436,12 +450,31 @@ def audit_target_evidence(
                     ref.get("source_file") or ref.get("sourceFile")
                     or ref.get("source") or ref.get("filename")
                 )
+                normalized_alignment = normalized_alignment_by_key.get((
+                    str(name or "").strip().casefold(),
+                    Path(str(source_file or "")).name.casefold(),
+                ))
+                associated_pair = (
+                    normalized_alignment.get("explicit_endpoint_pair")
+                    if normalized_alignment else None
+                )
+                association_exact = bool(
+                    isinstance(associated_pair, dict)
+                    and associated_pair.get("a_end_site_id") == a_end
+                    and associated_pair.get("b_end_site_id") == b_end
+                )
                 ref_results.append({
                     "name": name,
                     "name_present": bool(name and str(name).casefold() in source_text),
                     "source_file": source_file,
                     "source_file_present": bool(
                         source_file and Path(str(source_file)).name.casefold() in source_text
+                    ),
+                    "endpoint_pair_in_source": associated_pair,
+                    "association_exact_for_route": association_exact,
+                    "association_status": (
+                        "explicit_pair_matches_route" if association_exact
+                        else "unresolved_or_mismatched_endpoint_pair"
                     ),
                 })
             scheduled_length = route.get(
@@ -500,7 +533,9 @@ def audit_target_evidence(
                 row["directed_pair_present"]
                 and (row["route_name"] is None or row["route_name_present"])
                 and all(
-                    ref["name_present"] and ref["source_file_present"]
+                    ref["name_present"]
+                    and ref["source_file_present"]
+                    and ref["association_exact_for_route"]
                     for ref in row["alignment_refs"]
                 )
                 and (
