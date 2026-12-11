@@ -42,7 +42,14 @@ def make_pair(project_id: str, pair_id: str, status: str = "approved") -> dict:
         "input": {
             "revision_id": f"{pair_id}-input",
             "revision_kind": "manual_reference",
-            "engineering_package": {"id": f"input-{project_id}", "nodes": []},
+            "engineering_package": {
+                "id": f"input-{project_id}",
+                "nodes": [],
+                "landmarks": [
+                    {"id": "lm1", "source": "pinned"},
+                    {"id": "lm2", "source": "suggested"},
+                ],
+            },
         },
         "target": target,
         "supervised_output": {
