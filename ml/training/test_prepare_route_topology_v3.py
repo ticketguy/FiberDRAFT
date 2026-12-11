@@ -15,7 +15,10 @@ class DeterministicQASupervisionTests(unittest.TestCase):
                 "lengthDifferenceM": 499.5,
                 "routeName": "Market Road",
             }],
-            "engineeringObservations": ["Review the scheduled/geographic difference."],
+            "engineeringObservations": [
+                "Review the scheduled/geographic difference.",
+                "Check Visio route ordering against the source alignment versions.",
+            ],
         }
 
         qa = _separate_deterministic_qa(target)
@@ -28,6 +31,10 @@ class DeterministicQASupervisionTests(unittest.TestCase):
         self.assertEqual(
             qa["engineeringObservations"],
             ["Review the scheduled/geographic difference."],
+        )
+        self.assertEqual(
+            target["engineeringObservations"],
+            ["Check Visio route ordering against the source alignment versions."],
         )
 
     def test_qa_separation_accepts_targets_without_qa_labels(self):
