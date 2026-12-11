@@ -772,6 +772,24 @@ export const SourceBackedDataPipelinePanel: React.FC = () => {
           const scheduleText = scheduleChoice ? [scheduleChoice.fragment.text, scheduleChoice.fragment.shape_name].filter(Boolean).join(" | ") : "";
           const schedulePairExact = scheduleText ? sourcePairInText(scheduleText, segment.aEndSiteId, segment.bEndSiteId) : false;
           const scheduleSitesPresent = scheduleText && sourceContainsSite(scheduleText, segment.aEndSiteId) && sourceContainsSite(scheduleText, segment.bEndSiteId);
+          let lengthQaPreview: Record<string, any> | null = null;
+          const scheduledForPreview = Number(segment.scheduledLengthM);
+          const toleranceForPreview = project.length_review_tolerance_m.trim()
+            ? Number(project.length_review_tolerance_m)
+            : undefined;
+          if (alignment && Number.isFinite(scheduledForPreview) && scheduledForPreview > 0 &&
+              (!project.length_review_tolerance_m.trim() ||
+               (Number.isFinite(toleranceForPreview) && Number(toleranceForPreview) >= 0))) {
+            try {
+              lengthQaPreview = computeScheduledGeographicQa(
+                scheduledForPreview,
+                alignment.coordinate_parts,
+                toleranceForPreview,
+              );
+            } catch {
+              lengthQaPreview = null;
+            }
+          }
           const candidates = alignment
             ? "Start: " + alignment.start_site_candidates.map((item) => item.site_id + " " + item.distance_m + "m").join(", ") +
               " · End: " + alignment.end_site_candidates.map((item) => item.site_id + " " + item.distance_m + "m").join(", ")
@@ -798,6 +816,18 @@ export const SourceBackedDataPipelinePanel: React.FC = () => {
               <label className="block"><span className={labelClass}>Named geographic alignment</span><select className={inputClass} value={segment.alignmentId} onChange={(event) => updateSegment(segment.id, { alignmentId: event.target.value, alignmentAssociationConfirmed: false })}><option value="">Select source alignment…</option>{allAlignments.map((item) => <option key={item.id} value={item.id}>{item.name} · {item.source_file}</option>)}</select></label>
               <p className="text-[10px] text-slate-500">{candidates}</p>
               {alignment?.explicit_endpoint_pair && <p className="text-[10px] text-slate-600">KMZ/KML endpoint metadata: {alignment.explicit_endpoint_pair.a_end_site_id} → {alignment.explicit_endpoint_pair.b_end_site_id}</p>}
+              {lengthQaPreview && (
+                <div className="rounded border border-slate-200 bg-slate-50 p-2 text-[10px]">
+                  <div className="font-semibold text-slate-800">Deterministic WGS-84 length QA preview</div>
+                  <div className="mt-1 grid grid-cols-2 gap-2 md:grid-cols-4">
+                    <span>Scheduled: {Number(lengthQaPreview.scheduled_length_m).toLocaleString()} m</span>
+                    <span>Geographic: {Number(lengthQaPreview.geodesic_length_m).toLocaleString()} m</span>
+                    <span>Difference: {Number(lengthQaPreview.signed_difference_m).toLocaleString()} m</span>
+                    <span>{lengthQaPreview.review_status === "threshold_not_configured" ? "Threshold not configured" : lengthQaPreview.review_required ? "Review required" : "Within tolerance"}</span>
+                  </div>
+                  <div className="mt-1 text-slate-500">This QA is metadata only. It is not included in the model's assistant target.</div>
+                </div>
+              )}
               {alignment && !exact && (
                 <div className="rounded border border-amber-200 bg-amber-50 p-2">
                   <label className="flex items-start gap-2 text-[11px] text-amber-950">
@@ -812,6 +842,10 @@ export const SourceBackedDataPipelinePanel: React.FC = () => {
           );
         })}
         <datalist id="fibredraft-site-ids">{siteIds.map((site) => <option key={site} value={site} />)}</datalist>
+        <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
+          <label><span className={labelClass}>Length review tolerance (m, optional)</span><input type="number" min="0" step="any" className={inputClass} value={project.length_review_tolerance_m} onChange={(event) => updateProject({ length_review_tolerance_m: event.target.value })} placeholder="Leave blank to keep threshold unconfigured" /><span className="mt-1 block text-[10px] text-slate-500">Only use an approved engineering tolerance. No default threshold is assumed.</span></label>
+          <div className="rounded-md bg-slate-50 p-3 text-[10px] text-slate-600">The WGS-84 ellipsoidal distance is calculated from the selected geographic LineString. The scheduled value remains separate. A review flag is produced only when you enter an approved tolerance.</div>
+        </div>
         <label className="block"><span className={labelClass}>Qualitative engineering observations (optional, one per line)</span><textarea className={inputClass} rows={3} value={project.engineering_observations} onChange={(event) => updateProject({ engineering_observations: event.target.value })} placeholder="Source-order conflict, missing site ID in a drawing revision, alignment version mismatch…" /></label>
       </div>
 
