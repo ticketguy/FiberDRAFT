@@ -229,6 +229,11 @@ def _normalize_alignment(record: Any, index: int, origin: str) -> dict[str, Any]
             nested_endpoint, "bEnd", "b_end", "bEndSiteId",
             "end", "end_site_id", "to",
         )
+    elif isinstance(nested_endpoint, str):
+        endpoint_match = PAIR_RE.search(nested_endpoint)
+        if endpoint_match:
+            a_end = a_end or endpoint_match.group(1)
+            b_end = b_end or endpoint_match.group(3)
 
     explicit_pair = None
     if a_end is not None and b_end is not None:
