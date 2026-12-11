@@ -356,9 +356,10 @@ export default function App() {
   );
 
   const handleLinkActivePackageAsReference = useCallback(
-    async (rootReferenceId: string): Promise<string> => {
+    async (rootReferenceId: string, sourceFileName = ''): Promise<string> => {
+      const rootKind: TrainingRevisionKind = /\\.(kmz|kml)$/i.test(sourceFileName) ? 'hld_kmz' : 'manual_reference';
       const revisionId = await recordTrainingRevision(pkg, {
-        kind: 'manual_reference',
+        kind: rootKind,
         rootReferenceId,
         rootRevision: true,
         instruction: 'Engineer confirmed this package snapshot represents the exact hand-designed original reference.',
