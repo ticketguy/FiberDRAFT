@@ -1,0 +1,125 @@
+import type { ExtractedSourceDocument, ScheduleFragment } from "./routeSourceIngestion";
+import type { RouteTopologyRow, RouteTopologySplit } from "./routeTopologyPipeline";
+
+export interface RouteSegmentDraft {
+  id: string;
+  aEndSiteId: string;
+  bEndSiteId: string;
+  routeName: string;
+  scheduledLengthM: string;
+  alignmentId: string;
+  alignmentAssociationConfirmed: boolean;
+  scheduleRefId: string;
+  scheduleAssociationConfirmed: boolean;
+  scheduleReviewNote: string;
+  reviewNote: string;
+}
+export interface StoredSourceProject {
+  project_id: string;
+  project_name: string;
+  split: RouteTopologySplit;
+  reviewer: string;
+  example_slug: string;
+  engineering_observations: string;
+  length_review_tolerance_m: string;
+  manual_evidence: ScheduleFragment[];
+  source_documents: Array<Omit<ExtractedSourceDocument, "original_file">>;
+  segments: RouteSegmentDraft[];
+  approved_examples: RouteTopologyRow[];
+  created_at: string;
+  updated_at: string;
+}
+interface StoredSourceBlob {
+  id: string;
+  project_id: string;
+  name: string;
+  type: string;
+  blob: Blob;
+}
+const DB_NAME = "fibredraft-source-ingestion";
+const DB_VERSION = 1;
+let dbPromise: Promise<IDBDatabase> | null = null;
+
+function openDb(): Promise<IDBDatabase> {
+  if (dbPromise) return dbPromise;
+  dbPromise = new Promise((resolve, reject) => {
+    const request = indexedDB.open(DB_NAME, DB_VERSION);
+    request.onupgradeneeded = () => {
+      const db = request.result;
+      if (!db.objectStoreNames.contains("projects")) db.createObjectStore("projects", { keyPath: "project_id" });
+      if (!db.objectStoreNames.contains("sources")) {
+        const sources = db.createObjectStore("sources", { keyPath: "id" });
+        sources.createIndex("project_id", "project_id", { unique: false });
+      }
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error ?? new Error("Unable to open FiberDraft IndexedDB."));
+  });
+  return dbPromise;
+}
+function requestResult<T>(request: IDBRequest<T>): Promise<T> {
+  return new Promise((resolve, reject) => {
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error ?? new Error("IndexedDB request failed."));
+  });
+}
+function transactionDone(transaction: IDBTransaction): Promise<void> {
+  return new Promise((resolve, reject) => {
+    transaction.oncomplete = () => resolve();
+    transaction.onerror = () => reject(transaction.error ?? new Error("IndexedDB transaction failed."));
+    transaction.onabort = () => reject(transaction.error ?? new Error("IndexedDB transaction aborted."));
+  });
+}
+
+export async function listSourceProjects(): Promise<StoredSourceProject[]> {
+  const db = await openDb();
+  const tx = db.transaction("projects", "readonly");
+  const rows = await requestResult(tx.objectStore("projects").getAll()) as StoredSourceProject[];
+  await transactionDone(tx);
+  return rows.sort((a, b) => b.updated_at.localeCompare(a.updated_at));
+}
+export async function getSourceProject(projectId: string): Promise<StoredSourceProject | null> {
+  const db = await openDb();
+  const tx = db.transaction("projects", "readonly");
+  const row = await requestResult(tx.objectStore("projects").get(projectId)) as StoredSourceProject | undefined;
+  await transactionDone(tx);
+  return row ?? null;
+}
+export async function getProjectSourceFiles(projectId: string): Promise<Map<string, File>> {
+  const db = await openDb();
+  const tx = db.transaction("sources", "readonly");
+  const rows = await requestResult(tx.objectStore("sources").index("project_id").getAll(projectId)) as StoredSourceBlob[];
+  await transactionDone(tx);
+  return new Map(rows.map((row) => [row.id, new File([row.blob], row.name, { type: row.type })]));
+}
+export async function saveSourceProject(
+  project: StoredSourceProject,
+  documents: ExtractedSourceDocument[],
+): Promise<void> {
+  const db = await openDb();
+  const tx = db.transaction(["projects", "sources"], "readwrite");
+  tx.objectStore("projects").put(project);
+  const sourceStore = tx.objectStore("sources");
+  const keep = new Set(documents.map((item) => item.id));
+  const existing = await requestResult(sourceStore.index("project_id").getAll(project.project_id)) as StoredSourceBlob[];
+  for (const item of existing) if (!keep.has(item.id)) sourceStore.delete(item.id);
+  for (const document of documents) {
+    sourceStore.put({
+      id: document.id,
+      project_id: project.project_id,
+      name: document.name,
+      type: document.original_file.type || "application/octet-stream",
+      blob: document.original_file,
+    } satisfies StoredSourceBlob);
+  }
+  await transactionDone(tx);
+}
+export async function deleteSourceProject(projectId: string): Promise<void> {
+  const db = await openDb();
+  const tx = db.transaction(["projects", "sources"], "readwrite");
+  tx.objectStore("projects").delete(projectId);
+  const sourceStore = tx.objectStore("sources");
+  const existing = await requestResult(sourceStore.index("project_id").getAll(projectId)) as StoredSourceBlob[];
+  for (const item of existing) sourceStore.delete(item.id);
+  await transactionDone(tx);
+}
