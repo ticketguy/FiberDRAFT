@@ -110,7 +110,7 @@ export const RouteTopologyPipelinePanel: React.FC = () => {
 
   const exportTrain = () => {
     if (!prepared) return;
-    if (!trainComplete) {
+    if (strictEvidence && !trainComplete) {
       setError("Training export is blocked: the train split contains targets not fully supported by their source prompts.");
       return;
     }
@@ -198,11 +198,11 @@ export const RouteTopologyPipelinePanel: React.FC = () => {
         </div>
         <div className="flex flex-wrap gap-2">
           <button type="button" onClick={() => void exportBundle()} disabled={busy} className="inline-flex items-center gap-2 px-3 py-2 text-xs font-semibold border border-slate-300 rounded-md hover:bg-slate-50 disabled:opacity-50"><Download className="w-3.5 h-3.5" />Export diagnostic bundle</button>
-          <button type="button" onClick={exportTrain} disabled={!trainComplete || busy} title={!trainComplete ? "Training data includes unsupported target facts." : "Export training data"} className="inline-flex items-center gap-2 px-3 py-2 text-xs font-semibold text-white bg-emerald-700 rounded-md hover:bg-emerald-800 disabled:opacity-40"><FileJson2 className="w-3.5 h-3.5" />Export train.jsonl for engine</button>
+          <button type="button" onClick={exportTrain} disabled={(strictEvidence && !trainComplete) || busy} title={!trainComplete ? "Training data includes unsupported target facts." : "Export training data"} className="inline-flex items-center gap-2 px-3 py-2 text-xs font-semibold text-white bg-emerald-700 rounded-md hover:bg-emerald-800 disabled:opacity-40"><FileJson2 className="w-3.5 h-3.5" />Export train.jsonl for engine</button>
           <button type="button" onClick={() => exportSplit("validation")} className="px-3 py-2 text-xs font-semibold border border-slate-300 rounded-md hover:bg-slate-50">Export validation.jsonl</button>
           <button type="button" onClick={() => exportSplit("test")} className="px-3 py-2 text-xs font-semibold border border-slate-300 rounded-md hover:bg-slate-50">Export test.jsonl</button>
         </div>
-        {!trainComplete && strictEvidence && <p className="text-[11px] text-amber-800">Engine export is disabled because the training split includes targets not fully supported by their source prompts. Repair the source record or add a separately reviewed source-evidence overlay, then run the pipeline again.</p>}
+        {!trainComplete && <p className="text-[11px] text-amber-800">{strictEvidence ? "Engine export is disabled because the training split includes targets not fully supported by their source prompts. Repair the source record or add a separately reviewed source-evidence overlay, then run the pipeline again." : "Warning: you have disabled the strict source-evidence gate. The training export is available for diagnostic experiments only; do not treat unsupported targets as verified supervision."}</p>}
 
         <div className="border-t border-slate-200 pt-4 space-y-2">
           <h4 className="text-xs font-bold text-slate-900">Source evidence audit</h4><p className="text-[11px] text-slate-500">Expand an example to inspect missing or ambiguous facts.</p>
