@@ -184,14 +184,25 @@ async function createServer() {
         const rootReferenceId = `manual-${sha256.slice(0, 24)}`;
         const objectName = `projects/${projectId}/references/${rootReferenceId}/source/${sourceFileName}`;
         const sourceFile = trainingStorage.bucket(trainingBucketName).file(objectName);
-        await sourceFile.save(req.body, {
-          resumable: false,
-          preconditionOpts: { ifGenerationMatch: 0 },
-          metadata: {
-            contentType,
-            metadata: { sha256, rootReferenceId, projectId, locked: 'true', source: 'manual-reference' },
-          },
-        });
+        const [sourceExists] = await sourceFile.exists();
+        if (!sourceExists) {
+          await sourceFile.save(req.body, {
+            resumable: false,
+            preconditionOpts: { ifGenerationMatch: 0 },
+            metadata: {
+              contentType,
+              metadata: { sha256, rootReferenceId, projectId, locked: 'true', source: 'manual-reference' },
+            },
+          });
+        }
+        const manifestFile = trainingStorage.bucket(trainingBucketName).file(
+          `projects/${projectId}/references/${rootReferenceId}/manifest.json`
+        );
+        const [manifestExists] = await manifestFile.exists();
+        if (manifestExists) {
+          const [existingManifest] = await manifestFile.download();
+          return res.status(200).json(JSON.parse(existingManifest.toString('utf8')));
+        }
         const createdAt = new Date().toISOString();
         const reference = {
           rootReferenceId,
@@ -416,13 +427,21 @@ async function createServer() {
                   git_commit: process.env.GITHUB_SHA || '',
                 },
               };
-              const pairSave = await saveTrainingJson(
-                `training-pairs/${projectId}/${revisionId}.json`,
-                pair,
-                { projectId, pairId: pair.pair_id, approvalStatus: 'approved' }
-              );
-              pairCreated = true;
-              pairObjectUri = pairSave.objectUri;
+              const pairObjectName = `training-pairs/${projectId}/${revisionId}.json`;
+              const pairFile = bucket.file(pairObjectName);
+              const [pairExists] = await pairFile.exists();
+              if (pairExists) {
+                pairCreated = true;
+                pairObjectUri = `gs://${trainingBucketName}/${pairObjectName}`;
+              } else {
+                const pairSave = await saveTrainingJson(
+                  pairObjectName,
+                  pair,
+                  { projectId, pairId: pair.pair_id, approvalStatus: 'approved' }
+                );
+                pairCreated = true;
+                pairObjectUri = pairSave.objectUri;
+              }
             }
           }
         }
@@ -449,12 +468,33 @@ async function createServer() {
         const bucket = trainingStorage.bucket(trainingBucketName);
         const [files] = await bucket.getFiles({ prefix: 'training-pairs/' });
         const pairFiles = files.filter((file: any) => file.name.endsWith('.json'));
-        const rows = await Promise.all(
+        const storedPairs = await Promise.all(
           pairFiles.map(async (file: any) => {
             const [buffer] = await file.download();
             return JSON.parse(buffer.toString('utf8'));
           })
         );
+        // A later rejection supersedes an earlier approval without mutating either event or pair object.
+        const eligibility = await Promise.all(
+          storedPairs.map(async (pair: any) => {
+            const projectId = safeSegment(pair.project_id, 'project_id');
+            const revisionId = safeSegment(pair.target?.revision_id, 'target revision_id');
+            const [events] = await bucket.getFiles({
+              prefix: `projects/${projectId}/approvals/${revisionId}/`,
+            });
+            const eventFiles = events.filter((file: any) => file.name.endsWith('.json'));
+            if (eventFiles.length === 0) return null;
+            const eventRows = await Promise.all(
+              eventFiles.map(async (file: any) => {
+                const [buffer] = await file.download();
+                return JSON.parse(buffer.toString('utf8'));
+              })
+            );
+            eventRows.sort((a: any, b: any) => String(a.createdAt).localeCompare(String(b.createdAt)));
+            return eventRows[eventRows.length - 1]?.status === 'approved' ? pair : null;
+          })
+        );
+        const rows = eligibility.filter((pair: any) => pair !== null);
         rows.sort((a: any, b: any) => String(a.pair_id).localeCompare(String(b.pair_id)));
         res.setHeader('Content-Type', 'application/x-ndjson; charset=utf-8');
         res.setHeader('Content-Disposition', 'attachment; filename="fibredraft-approved-training-pairs.jsonl"');
