@@ -117,12 +117,6 @@ class EngineeringEvaluatorTests(unittest.TestCase):
         self.assertFalse(result["engineering_pass"])
 
 
-def json_clone(value):
-    import json
-    return json.loads(json.dumps(value))
-
-
-
     def test_deterministic_qa_does_not_fail_model_engineering_pass(self):
         reference = make_reference()
         prediction = json_clone(reference)
@@ -145,6 +139,11 @@ def json_clone(value):
 
         self.assertTrue(result["node_order_exact"])
         self.assertLess(result["node_sequence_accuracy"], 1.0)
+
+
+def json_clone(value):
+    import json
+    return json.loads(json.dumps(value))
 
 
 if __name__ == "__main__":
