@@ -110,6 +110,13 @@ def validate_pair(record: dict[str, Any]) -> tuple[dict[str, Any] | None, str | 
     else:
         _required_text(target.get("approved_by"), "target.approved_by")
         _required_text(target.get("approved_at"), "target.approved_at")
+        evidence = record.get("approval_evidence")
+        if not isinstance(evidence, dict) or evidence.get("decision") != "approved":
+            raise DatasetError("approved targets require approval_evidence.decision='approved'")
+        if evidence.get("reviewed_by") != target.get("approved_by"):
+            raise DatasetError("approval_evidence reviewer must match target.approved_by")
+        if evidence.get("reviewed_at") != target.get("approved_at"):
+            raise DatasetError("approval_evidence timestamp must match target.approved_at")
 
     instruction = _required_text(record.get("instruction"), "instruction")
     created_at = _required_text(record.get("created_at"), "created_at")
