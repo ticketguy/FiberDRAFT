@@ -37,7 +37,8 @@
         "instructional_edit",
         "qa_correction",
         "reference_style_learning",
-        "model_inference_review"
+        "model_inference_review",
+        "qa_audit"
       ]
     },
     "root_reference": {
@@ -213,7 +214,8 @@
             "human_edit",
             "fibredraft_output",
             "model_inference",
-            "qa_corrected"
+            "qa_corrected",
+            "qa_audit"
           ]
         },
         "artifact_uri": {
