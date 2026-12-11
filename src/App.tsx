@@ -747,14 +747,19 @@ export default function App() {
 
   const handleApplyAutoFix = (autoFixKey: string) => {
     const fixed = applyAutoFixToPackage(pkg, autoFixKey);
-    commitPackageChange(fixed, 'Applied QA fix and updated affected CAD sheets.');
+    commitPackageChange(
+      fixed,
+      'Applied QA fix and updated affected CAD sheets.',
+      { kind: 'qa_corrected', instruction: `Apply the explicit QA correction: ${autoFixKey}.` }
+    );
   };
 
   const handleFixAll = () => {
     const fixed = applyAutoFixToPackage(pkg, 'fix-all');
     commitPackageChange(
       fixed,
-      'Resolved all flagged QA discrepancies across Cover, Strip Maps, and SLD.'
+      'Applied the available QA auto-fixes across Cover, Strip Maps, and SLD.',
+      { kind: 'qa_corrected', instruction: 'Apply all available FiberDraft QA auto-fixes, then require independent engineer verification.' }
     );
   };
 
@@ -1287,7 +1292,15 @@ export default function App() {
           aiSummary: data.auditSummary || pkg.aiSummary,
           updatedAt: new Date().toISOString(),
         },
-        data.auditSummary || `Completed AI audit: ${auditedIssues.length} findings.`
+        data.auditSummary || `Completed AI audit: ${auditedIssues.length} findings.`,
+        {
+          kind: 'qa_audit',
+          instruction: 'Audit the engineering package for verifiable OSP design defects and return QA findings with evidence.',
+          modelContext: {
+            provider: 'Google',
+            modelId: data.modelUsed || customModelId || 'gemini-4-hydrogen',
+          },
+        }
       );
     } catch (err) {
       setErrorMessage(err instanceof Error ? err.message : 'Unable to run QA audit.');
