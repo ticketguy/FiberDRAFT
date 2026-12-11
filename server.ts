@@ -401,12 +401,12 @@ async function createServer() {
               const parent = JSON.parse(parentBuffer.toString('utf8'));
               const reference = JSON.parse(referenceBuffer.toString('utf8'));
               const taskType =
-                revision.revisionKind === 'qa_corrected'
-                  ? 'qa_correction'
-                  : revision.revisionKind === 'model_inference'
-                    ? 'model_inference_review'
-                    : revision.revisionKind === 'deterministic_baseline'
-                      ? 'hld_to_lld'
+                parent.revisionKind === 'hld_kmz' || parent.revisionKind === 'deterministic_baseline'
+                  ? 'hld_to_lld'
+                  : revision.revisionKind === 'qa_corrected'
+                    ? 'qa_correction'
+                    : revision.revisionKind === 'model_inference'
+                      ? 'model_inference_review'
                       : 'instructional_edit';
               const pair = {
                 schema_version: '1.0',
