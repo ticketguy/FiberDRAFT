@@ -151,6 +151,8 @@ export default function App() {
   const trainingLineageRef = useRef(trainingLineageByProject);
   const revisionQueueRef = useRef<Map<string, Promise<void>>>(new Map());
   const previousPackageRef = useRef(pkg);
+  const revisionDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingHumanRevisionRef = useRef<EngineeringPackage | null>(null);
   const pendingRevisionMetaRef = useRef<{
     kind: TrainingRevisionKind;
     instruction?: string;
@@ -393,8 +395,42 @@ export default function App() {
     previousPackageRef.current = pkg;
     const meta = pendingRevisionMetaRef.current || { kind: 'human_edit' as const };
     pendingRevisionMetaRef.current = null;
+
+    if (meta.kind === 'human_edit') {
+      // Coalesce pointer-move events into a settled CAD edit instead of uploading
+      // an immutable revision for every mouse-move frame.
+      pendingHumanRevisionRef.current = pkg;
+      if (revisionDebounceRef.current) clearTimeout(revisionDebounceRef.current);
+      revisionDebounceRef.current = setTimeout(() => {
+        const settledPackage = pendingHumanRevisionRef.current;
+        pendingHumanRevisionRef.current = null;
+        revisionDebounceRef.current = null;
+        if (settledPackage) {
+          void recordTrainingRevision(settledPackage, { kind: 'human_edit' });
+        }
+      }, 1500);
+      return;
+    }
+
+    // Preserve ordering if a human edit is followed by generation or an AI edit.
+    if (revisionDebounceRef.current) {
+      clearTimeout(revisionDebounceRef.current);
+      revisionDebounceRef.current = null;
+    }
+    const pendingHumanPackage = pendingHumanRevisionRef.current;
+    pendingHumanRevisionRef.current = null;
+    if (pendingHumanPackage) {
+      void recordTrainingRevision(pendingHumanPackage, { kind: 'human_edit' });
+    }
     void recordTrainingRevision(pkg, meta);
   }, [pkg, recordTrainingRevision]);
+
+  useEffect(
+    () => () => {
+      if (revisionDebounceRef.current) clearTimeout(revisionDebounceRef.current);
+    },
+    []
+  );
 
   const commitPackageChange = useCallback(
     (
