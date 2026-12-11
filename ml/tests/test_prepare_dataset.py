@@ -45,6 +45,10 @@ def make_pair(project_id: str, pair_id: str, status: str = "approved") -> dict:
             "engineering_package": {"id": f"input-{project_id}", "nodes": []},
         },
         "target": target,
+        "supervised_output": {
+            "changeSummary": "Engineer-approved node and style edits.",
+            "nodePatches": [{"id": "HH01", "isJointBox": True}]
+        },
         "approval_evidence": {
             "decision": "approved",
             "reviewed_by": "engineer-review",
