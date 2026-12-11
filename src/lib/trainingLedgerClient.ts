@@ -5,6 +5,7 @@ export type TrainingRevisionKind =
   | 'gemini_edit'
   | 'human_edit'
   | 'qa_corrected'
+  | 'qa_audit'
   | 'model_inference'
   | 'fibredraft_output';
 
