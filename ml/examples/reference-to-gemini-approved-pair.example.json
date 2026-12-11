@@ -64,5 +64,17 @@
     "reviewed_by": "engineer-reviewer-label",
     "reviewed_at": "2026-12-11T00:00:00Z",
     "qa_summary": "Replace with the engineer's QA review findings and validation evidence."
+  },
+  "supervised_output": {
+    "aiSummary": "Engineer-approved FTTS engineering decisions.",
+    "projectTitle": "Replace with approved project title",
+    "region": "Replace with approved region",
+    "fibreCode": "Replace with approved fibre code",
+    "cableSpec": "GYFTY 96F G.652D",
+    "routeUpdates": [],
+    "nodeDesigns": [],
+    "crossings": [],
+    "landmarkReviews": [],
+    "qaIssues": []
   }
 }
