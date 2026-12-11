@@ -1,0 +1,756 @@
+import React, { useEffect, useMemo, useState } from "react";
+import JSZip from "jszip";
+import {
+  AlertCircle, CheckCircle2, Database, Download, FileArchive, FileText, FolderOpen,
+  LoaderCircle, Plus, Save, ShieldCheck, Trash2, Upload, XCircle,
+} from "lucide-react";
+import {
+  AlignmentSourceRecord, buildRouteTopologyPromptEvidence, extractSourceDocument,
+  extractSuggestedDirectedPairs, ExtractedSourceDocument, ScheduleFragment,
+} from "../lib/routeSourceIngestion";
+import {
+  auditTargetEvidence, buildRouteTopologyDataset, evaluateRouteTopologyPredictions,
+  PreparedRouteTopologyDataset, RouteTopologyRow, RouteTopologySplit,
+} from "../lib/routeTopologyPipeline";
+import {
+  deleteSourceProject, getProjectSourceFiles, getSourceProject, listSourceProjects,
+  RouteSegmentDraft, saveSourceProject, StoredSourceProject,
+} from "../lib/sourceIntakeStore";
+
+type ProjectWorkspace = Omit<StoredSourceProject, "source_documents"> & {
+  source_documents: ExtractedSourceDocument[];
+};
+const blankProject = (): ProjectWorkspace => ({
+  project_id: "",
+  project_name: "",
+  split: "train",
+  reviewer: "",
+  example_slug: "full_topology",
+  engineering_observations: "",
+  manual_evidence: [],
+  source_documents: [],
+  segments: [],
+  approved_examples: [],
+  created_at: new Date().toISOString(),
+  updated_at: new Date().toISOString(),
+});
+function safeSlug(value: string): string {
+  return value.toLowerCase().trim().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 90);
+}
+function fileJsonl(rows: RouteTopologyRow[]): string {
+  return rows.map((row) => JSON.stringify(row)).join("\n") + (rows.length ? "\n" : "");
+}
+function download(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = filename;
+  anchor.click();
+  URL.revokeObjectURL(url);
+}
+function getAllAlignments(documents: ExtractedSourceDocument[]): AlignmentSourceRecord[] {
+  return documents.flatMap((document) => document.alignments);
+}
+function getAllSiteIds(documents: ExtractedSourceDocument[]): string[] {
+  const ids = documents.flatMap((document) => [
+    ...document.named_site_ids,
+    ...document.schedules.flatMap((fragment) => [...fragment.text.matchAll(/\b(?:IMO|AN|DL|IM|T)\s*[-:]?\s*\d+[A-Z]?\b/gi)].map((match) =>
+      match[0].replace(/\s+/g, "").replace(/[:\-]/g, "").toUpperCase()
+    )),
+  ]);
+  return [...new Set(ids)];
+}
+function expectedExactPair(alignment: AlignmentSourceRecord | undefined, aEnd: string, bEnd: string): boolean {
+  return Boolean(
+    alignment?.explicit_endpoint_pair &&
+    alignment.explicit_endpoint_pair.a_end_site_id === aEnd.trim().toUpperCase() &&
+    alignment.explicit_endpoint_pair.b_end_site_id === bEnd.trim().toUpperCase()
+  );
+}
+function auditFailureReasons(audit: ReturnType<typeof auditTargetEvidence>): string[] {
+  const reasons: string[] = [];
+  for (const node of audit.model_target_fields.nodeDesigns) {
+    if (!node.present_in_source) reasons.push("Site " + (node.site_id ?? "unknown") + " is absent from uploaded source evidence.");
+  }
+  for (const route of audit.model_target_fields.routeUpdates) {
+    if (!route.directed_pair_present) reasons.push("Segment " + route.sequence + " has no explicit or engineer-reviewed A/B direction.");
+    if (route.route_name && !route.route_name_present) reasons.push("Route name for segment " + route.sequence + " is not found in source evidence.");
+    if (!route.scheduled_length_present) reasons.push("Scheduled length for segment " + route.sequence + " is not found in source evidence.");
+    for (const ref of route.alignment_refs ?? []) {
+      if (!ref.name_present) reasons.push("Alignment name is not found in its source document.");
+      if (!ref.source_file_present) reasons.push("Alignment source filename is missing from the evidence.");
+      if (!ref.association_exact_for_route) reasons.push("Alignment association for segment " + route.sequence + " remains unresolved or conflicting.");
+    }
+  }
+  return [...new Set(reasons)];
+}
+function removeFileFromProject(project: ProjectWorkspace, documentId: string): ProjectWorkspace {
+  return {
+    ...project,
+    source_documents: project.source_documents.filter((item) => item.id !== documentId),
+    segments: project.segments.map((segment) =>
+      segment.alignmentId && project.source_documents.find((item) => item.id === documentId)?.alignments.some((a) => a.id === segment.alignmentId)
+        ? { ...segment, alignmentId: "", alignmentAssociationConfirmed: false }
+        : segment
+    ),
+  };
+}
+function toStoredProject(project: ProjectWorkspace): StoredSourceProject {
+  return {
+    ...project,
+    source_documents: project.source_documents.map(({ original_file: _file, ...metadata }) => metadata),
+    updated_at: new Date().toISOString(),
+  };
+}
+async function restoreProject(project: StoredSourceProject): Promise<ProjectWorkspace> {
+  const fileMap = await getProjectSourceFiles(project.project_id);
+  const documents: ExtractedSourceDocument[] = project.source_documents.map((document) => ({
+    ...document,
+    original_file: fileMap.get(document.id) ?? new File([], document.name, { type: "application/octet-stream" }),
+    warnings: fileMap.has(document.id) ? document.warnings : [...document.warnings, "Original file bytes are missing from this browser's source archive."],
+  }));
+  return { ...project, source_documents: documents, manual_evidence: project.manual_evidence ?? [] };
+}
+
+export const SourceBackedDataPipelinePanel: React.FC = () => {
+  const [project, setProject] = useState<ProjectWorkspace>(blankProject);
+  const [savedProjects, setSavedProjects] = useState<StoredSourceProject[]>([]);
+  const [selectedSavedProject, setSelectedSavedProject] = useState("");
+  const [manualText, setManualText] = useState("");
+  const [manualSource, setManualSource] = useState("");
+  const [manualPage, setManualPage] = useState("1");
+  const [predictionFile, setPredictionFile] = useState<File | null>(null);
+  const [evaluation, setEvaluation] = useState<any>(null);
+  const [prepared, setPrepared] = useState<PreparedRouteTopologyDataset | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [saveState, setSaveState] = useState<"idle" | "saving" | "saved" | "error">("idle");
+  const [expandedDocument, setExpandedDocument] = useState<string | null>(null);
+  const [expandedExample, setExpandedExample] = useState<string | null>(null);
+  const [uploadInputKey, setUploadInputKey] = useState(0);
+
+  const allAlignments = useMemo(() => getAllAlignments(project.source_documents), [project.source_documents]);
+  const siteIds = useMemo(() => getAllSiteIds(project.source_documents), [project.source_documents]);
+  const sourceWarnings = useMemo(
+    () => project.source_documents.flatMap((document) => document.warnings.map((warning) => document.name + ": " + warning)),
+    [project.source_documents],
+  );
+
+  const refreshSavedProjects = async () => {
+    try { setSavedProjects(await listSourceProjects()); }
+    catch (err) { setSaveState("error"); setError(err instanceof Error ? err.message : "Could not list saved projects."); }
+  };
+
+  useEffect(() => { void refreshSavedProjects(); }, []);
+
+  useEffect(() => {
+    if (!project.project_id || !project.project_name) return;
+    const timeout = window.setTimeout(() => {
+      setSaveState("saving");
+      saveSourceProject(toStoredProject(project), project.source_documents)
+        .then(() => setSaveState("saved"))
+        .catch((err) => {
+          setSaveState("error");
+          setError(err instanceof Error ? err.message : "Unable to save source project in browser storage.");
+        });
+    }, 650);
+    return () => window.clearTimeout(timeout);
+  }, [project]);
+
+  const updateProject = (patch: Partial<ProjectWorkspace>) => {
+    setProject((previous) => ({ ...previous, ...patch, updated_at: new Date().toISOString() }));
+    setPrepared(null);
+    setEvaluation(null);
+  };
+
+  const createProject = () => {
+    const name = project.project_name.trim();
+    const id = safeSlug(project.project_id || name);
+    if (!name || !id) { setError("Enter a project name and a valid project ID."); return; }
+    if (!/^[a-z0-9][a-z0-9._-]{0,119}$/.test(id)) { setError("Project ID must use letters, numbers, dots, underscores or hyphens."); return; }
+    setError("");
+    updateProject({ project_id: id, project_name: name });
+    setNotice("Project workspace created. Original source files and evidence will be saved in this browser.");
+  };
+
+  const loadSavedProject = async (id: string) => {
+    if (!id) return;
+    setBusy(true); setError(""); setNotice("");
+    try {
+      const record = await getSourceProject(id);
+      if (!record) throw new Error("Saved project was not found.");
+      const restored = await restoreProject(record);
+      setProject(restored);
+      setSelectedSavedProject(id);
+      setPrepared(null); setEvaluation(null);
+      setNotice("Loaded " + restored.project_name + " with " + restored.source_documents.length + " source document(s) and " + restored.approved_examples.length + " approved example(s).");
+    } catch (err) { setError(err instanceof Error ? err.message : String(err)); }
+    finally { setBusy(false); }
+  };
+
+  const startNewProject = () => {
+    setProject(blankProject());
+    setSelectedSavedProject("");
+    setManualText(""); setManualSource(""); setManualPage("1");
+    setPrepared(null); setEvaluation(null); setError(""); setNotice("New project workspace.");
+  };
+
+  const handleSourceFiles = async (files: FileList | null) => {
+    if (!files?.length) return;
+    if (!project.project_id) { setError("Create or load a project before importing source documents."); return; }
+    setBusy(true); setError(""); setNotice("");
+    const extracted: ExtractedSourceDocument[] = [];
+    const failures: string[] = [];
+    for (const file of Array.from(files)) {
+      try { extracted.push(await extractSourceDocument(file)); }
+      catch (err) { failures.push(file.name + ": " + (err instanceof Error ? err.message : String(err))); }
+    }
+    if (extracted.length) {
+      setProject((previous) => ({
+        ...previous,
+        source_documents: [...previous.source_documents.filter((item) => !extracted.some((next) => next.sha256 === item.sha256)), ...extracted],
+        updated_at: new Date().toISOString(),
+      }));
+      setNotice("Extracted " + extracted.length + " document(s)." + (failures.length ? " " + failures.length + " could not be read." : ""));
+    }
+    if (failures.length) setError(failures.join("\n"));
+    setUploadInputKey((value) => value + 1);
+    setBusy(false);
+  };
+
+  const addSuggestedSegments = () => {
+    const suggestions = extractSuggestedDirectedPairs(project.source_documents);
+    if (!suggestions.length) {
+      setError("No explicit site-to-site TO/arrow pairs were found. Add route segments manually from the reviewed source records.");
+      return;
+    }
+    const next = suggestions.map((suggestion, index) => ({
+      id: crypto.randomUUID(),
+      aEndSiteId: suggestion.a_end_site_id,
+      bEndSiteId: suggestion.b_end_site_id,
+      routeName: "",
+      scheduledLengthM: "",
+      alignmentId: "",
+      alignmentAssociationConfirmed: false,
+      reviewNote: "Candidate extracted from " + suggestion.source_ref,
+    }));
+    updateProject({ segments: [...project.segments, ...next] });
+    setNotice("Added " + next.length + " directed route candidate(s). Confirm route name, scheduled length, order and alignment association before approval.");
+  };
+
+  const addSegment = () => {
+    updateProject({
+      segments: [...project.segments, {
+        id: crypto.randomUUID(), aEndSiteId: "", bEndSiteId: "", routeName: "",
+        scheduledLengthM: "", alignmentId: "", alignmentAssociationConfirmed: false, reviewNote: "",
+      }],
+    });
+  };
+
+  const updateSegment = (id: string, patch: Partial<RouteSegmentDraft>) => {
+    updateProject({ segments: project.segments.map((item) => item.id === id ? { ...item, ...patch } : item) });
+  };
+  const removeSegment = (id: string) => updateProject({ segments: project.segments.filter((item) => item.id !== id) });
+
+  const addManualEvidence = () => {
+    const text = manualText.trim();
+    if (!project.project_id || !text) { setError("Create a project and enter the transcribed source text."); return; }
+    const source = manualSource.trim() || "Engineer-transcribed source evidence";
+    const fragment: ScheduleFragment = {
+      text,
+      page: Number(manualPage) > 0 ? Number(manualPage) : undefined,
+      row_index: project.manual_evidence.length + 1,
+      source_file: source,
+      source_format: "pdf",
+      shape_name: "Engineer transcription",
+    };
+    updateProject({ manual_evidence: [...project.manual_evidence, fragment] });
+    setManualText("");
+    setNotice("Manual transcription added as a separately identified evidence record. It does not replace the original source file.");
+  };
+  const removeManualEvidence = (index: number) => updateProject({ manual_evidence: project.manual_evidence.filter((_, itemIndex) => itemIndex !== index) });
+
+  const buildApprovedRow = async (): Promise<RouteTopologyRow> => {
+    if (!project.project_id || !project.project_name) throw new Error("Create or load the project first.");
+    if (!project.source_documents.length) throw new Error("Upload at least one original VSDX, PDF, KMZ or KML source document.");
+    if (!project.reviewer.trim()) throw new Error("Enter the engineer/reviewer identity before approving an example.");
+    if (!/^[a-z0-9][a-z0-9._-]{0,119}$/.test(project.project_id)) throw new Error("Invalid project ID.");
+    if (!project.segments.length) throw new Error("Add at least one route segment.");
+
+    const nodeIds: string[] = [];
+    const routeUpdates: Array<Record<string, any>> = [];
+    const overlays: Array<{
+      alignment_id: string; a_end_site_id: string; b_end_site_id: string;
+      review_status: "approved"; reviewer: string; reviewed_at: string; review_note: string;
+    }> = [];
+    for (const [index, segment] of project.segments.entries()) {
+      const a = segment.aEndSiteId.trim().toUpperCase();
+      const b = segment.bEndSiteId.trim().toUpperCase();
+      const routeName = segment.routeName.trim();
+      const scheduledLength = Number(segment.scheduledLengthM);
+      if (!a || !b || a === b) throw new Error("Segment " + (index + 1) + " requires two different site identifiers.");
+      if (!routeName) throw new Error("Enter the source route name for segment " + (index + 1) + ".");
+      if (!Number.isFinite(scheduledLength) || scheduledLength <= 0) throw new Error("Segment " + (index + 1) + " requires a positive scheduled length in metres.");
+      if (index > 0 && a !== nodeIds[index]) throw new Error("Route discontinuity at segment " + (index + 1) + ": its A-end must equal the previous segment's B-end (" + nodeIds[index] + ").");
+      const alignment = allAlignments.find((item) => item.id === segment.alignmentId);
+      if (!alignment) throw new Error("Choose a named KMZ/KML alignment for segment " + (index + 1) + ".");
+      const sourcePairExact = expectedExactPair(alignment, a, b);
+      if (!sourcePairExact && !segment.alignmentAssociationConfirmed) {
+        throw new Error("Segment " + (index + 1) + " has no source-explicit alignment endpoints. Inspect the endpoint candidates and tick the engineer-confirmed association control.");
+      }
+      if (!sourcePairExact) {
+        overlays.push({
+          alignment_id: alignment.id,
+          a_end_site_id: a,
+          b_end_site_id: b,
+          review_status: "approved",
+          reviewer: project.reviewer.trim(),
+          reviewed_at: new Date().toISOString(),
+          review_note: segment.reviewNote.trim() || "Engineer reviewed the alignment identity and endpoint association against the source drawing.",
+        });
+      }
+      if (index === 0) nodeIds.push(a);
+      nodeIds.push(b);
+      routeUpdates.push({
+        sequence: index + 1,
+        aEndSiteId: a,
+        bEndSiteId: b,
+        routeName,
+        scheduledLengthM: scheduledLength,
+        roadAlignmentRefs: [{ name: alignment.name, source_file: alignment.source_file }],
+        sourceScheduleRef: segment.reviewNote.trim() || undefined,
+      });
+    }
+    if (new Set(nodeIds).size !== nodeIds.length) throw new Error("The route chain contains a repeated site ID. Split branches/loops into separate topology examples rather than forcing them into one linear chain.");
+    const slug = safeSlug(project.example_slug || "full_topology");
+    if (!slug) throw new Error("Enter an example identifier.");
+    const pairId = project.project_id + "-" + slug + "-full_topology";
+    if (project.approved_examples.some((row) => row.metadata.pair_id === pairId)) {
+      throw new Error("This project already has an approved example with ID " + pairId + ".");
+    }
+
+    const prompt = buildRouteTopologyPromptEvidence(project.project_id, project.source_documents, overlays, project.manual_evidence);
+    const target: Record<string, any> = {
+      projectTitle: project.project_name,
+      nodeDesigns: nodeIds.map((nodeId, index) => ({
+        nodeId,
+        sequence: index + 1,
+        routeRole: index === 0 ? "origin" : index === nodeIds.length - 1 ? "destination" : "intermediate",
+      })),
+      intermediateSites: nodeIds.slice(1, -1),
+      routeUpdates,
+    };
+    if (project.engineering_observations.trim()) {
+      target.engineeringObservations = project.engineering_observations.split(/\r?\n/).map((value) => value.trim()).filter(Boolean);
+    }
+    const audit = auditTargetEvidence(prompt, target);
+    const failures = auditFailureReasons(audit);
+    if (!audit.complete || failures.length) {
+      throw new Error("This label is not source-complete yet:\n- " + failures.join("\n- ") + "\n\nAdd the missing source text or resolve the relevant alignment association. The app will not create or infer these facts for you.");
+    }
+
+    const sourceFiles = project.source_documents.map((document) => ({
+      source_file: document.name,
+      source_format: document.format,
+      sha256: document.sha256,
+      size_bytes: document.size_bytes,
+    }));
+    const row: RouteTopologyRow = {
+      messages: [
+        { role: "user", content: JSON.stringify(prompt) },
+        { role: "assistant", content: JSON.stringify(target) },
+      ],
+      metadata: {
+        pair_id: pairId,
+        project_id: project.project_id,
+        project_name: project.project_name,
+        task_type: "route_topology",
+        dataset_version: "route_topology_v3_model_target_v2",
+        approval_status: "approved",
+        approved_by: project.reviewer.trim(),
+        approved_at: new Date().toISOString(),
+        source_files: sourceFiles,
+        source_evidence_audit: audit,
+        source_evidence_complete: true,
+        split: project.split,
+      },
+    };
+    const oneProject: Record<RouteTopologySplit, RouteTopologyRow[]> = {
+      train: project.split === "train" ? [row] : [],
+      validation: project.split === "validation" ? [row] : [],
+      test: project.split === "test" ? [row] : [],
+    };
+    const checked = await buildRouteTopologyDataset(oneProject, { requireCompleteEvidence: true });
+    return checked.splits[project.split][0];
+  };
+
+  const approveExample = async () => {
+    setBusy(true); setError(""); setNotice("");
+    try {
+      const row = await buildApprovedRow();
+      const next = { ...project, approved_examples: [...project.approved_examples, row] };
+      setProject(next);
+      setNotice("Engineer-approved source-backed example added to " + project.split + ". The original source files, extracted evidence, reviewer identity and approval record are retained in this browser.");
+    } catch (err) { setError(err instanceof Error ? err.message : String(err)); }
+    finally { setBusy(false); }
+  };
+
+  const removeApprovedExample = (pairId: string) => {
+    updateProject({ approved_examples: project.approved_examples.filter((row) => row.metadata.pair_id !== pairId) });
+  };
+
+  const collectAllRows = async () => {
+    const projects = await listSourceProjects();
+    const rows: Record<RouteTopologySplit, RouteTopologyRow[]> = { train: [], validation: [], test: [] };
+    for (const saved of projects) {
+      const stored = await getSourceProject(saved.project_id);
+      if (!stored) continue;
+      for (const row of stored.approved_examples ?? []) {
+        rows[stored.split].push(row);
+      }
+    }
+    for (const split of ["train", "validation", "test"] as const) {
+      rows[split].push(...project.approved_examples.filter((row) =>
+        !rows[split].some((existing) => existing.metadata.pair_id === row.metadata.pair_id)
+      ));
+    }
+    return rows;
+  };
+
+  const prepareAll = async () => {
+    setBusy(true); setError(""); setNotice(""); setPrepared(null); setEvaluation(null);
+    try {
+      await saveSourceProject(toStoredProject(project), project.source_documents);
+      const rows = await collectAllRows();
+      const result = await buildRouteTopologyDataset(rows, { requireCompleteEvidence: true });
+      setPrepared(result);
+      const total = result.splits.train.length + result.splits.validation.length + result.splits.test.length;
+      if (!total) throw new Error("No approved examples are available. Approve at least one source-complete example in a project.");
+      setNotice("All approved examples passed source-evidence and engineering-target validation. Project-level split integrity is verified.");
+    } catch (err) { setError(err instanceof Error ? err.message : String(err)); }
+    finally { setBusy(false); }
+  };
+
+  const exportDatasetBundle = async () => {
+    if (!prepared) return;
+    setBusy(true); setError("");
+    try {
+      const zip = new JSZip();
+      for (const split of ["train", "validation", "test"] as const) {
+        zip.file(split + ".jsonl", fileJsonl(prepared.splits[split]));
+      }
+      zip.file("manifest.json", JSON.stringify(prepared.manifest, null, 2) + "\n");
+      zip.file("source_evidence_audit.json", JSON.stringify(prepared.audit, null, 2) + "\n");
+      const projects = await listSourceProjects();
+      const sourceManifest: any[] = [];
+      const sourceFolder = zip.folder("source_files");
+      const evidenceFolder = zip.folder("extracted_evidence");
+      for (const saved of projects) {
+        const stored = await getSourceProject(saved.project_id);
+        if (!stored || !(stored.approved_examples ?? []).length) continue;
+        const files = await getProjectSourceFiles(saved.project_id);
+        const projectEvidence = {
+          project_id: saved.project_id,
+          project_name: saved.project_name,
+          split: saved.split,
+          manual_evidence: saved.manual_evidence ?? [],
+          source_documents: saved.source_documents,
+          approved_example_ids: saved.approved_examples.map((row) => row.metadata.pair_id),
+        };
+        evidenceFolder?.file(saved.project_id + ".json", JSON.stringify(projectEvidence, null, 2));
+        for (const document of saved.source_documents) {
+          const blob = files.get(document.id);
+          sourceManifest.push({
+            project_id: saved.project_id,
+            split: saved.split,
+            source_file: document.name,
+            source_format: document.format,
+            size_bytes: document.size_bytes,
+            sha256: document.sha256,
+            original_file_in_bundle: blob ? "source_files/" + saved.project_id + "/" + document.sha256.slice(0, 12) + "_" + document.name.replace(/[^a-zA-Z0-9._-]/g, "_") : null,
+          });
+          if (blob) {
+            const folder = sourceFolder?.folder(saved.project_id);
+            folder?.file(document.sha256.slice(0, 12) + "_" + document.name.replace(/[^a-zA-Z0-9._-]/g, "_"), blob);
+          }
+        }
+      }
+      zip.file("source_manifest.json", JSON.stringify(sourceManifest, null, 2) + "\n");
+      zip.file("README.txt",
+        "FiberDraft source-backed route topology dataset\\n\\n" +
+        "This bundle contains approved JSONL splits, preparation manifest, target-to-source evidence audit, extracted source metadata and original uploaded source documents. Each training example was explicitly approved by a named reviewer. Original source files are immutable inputs; reviewed alignment associations are stored as separate overlays.\\n\\n" +
+        "Train, validation and test projects are separated as whole projects. Never move a held-out test project into training. Model hyperparameters belong in Little Fig or Outerflow, not in this dataset bundle.\\n"
+      );
+      const blob = await zip.generateAsync({ type: "blob", compression: "DEFLATE" });
+      download(blob, "fibredraft_source_backed_route_topology_dataset.zip");
+      setNotice("Exported complete source-backed bundle: three splits, manifest, evidence audit, extracted source records and original uploaded source files.");
+    } catch (err) { setError(err instanceof Error ? err.message : String(err)); }
+    finally { setBusy(false); }
+  };
+
+  const exportSplit = (split: RouteTopologySplit) => {
+    if (!prepared) return;
+    download(new Blob([fileJsonl(prepared.splits[split])], { type: "application/jsonl;charset=utf-8" }), "fibredraft_route_topology_" + split + ".jsonl");
+  };
+
+  const runEvaluation = async () => {
+    if (!prepared || !predictionFile) return;
+    setBusy(true); setError(""); setEvaluation(null);
+    try {
+      const predictions: Array<Record<string, any>> = [];
+      for (const [index, line] of (await predictionFile.text()).split(/\r?\n/).entries()) {
+        if (!line.trim()) continue;
+        let item: any;
+        try { item = JSON.parse(line); } catch { throw new Error("Prediction file line " + (index + 1) + " is invalid JSON."); }
+        if (!item || typeof item.pair_id !== "string" || !item.prediction || typeof item.prediction !== "object" || Array.isArray(item.prediction)) {
+          throw new Error("Each prediction line must contain pair_id and a prediction JSON object.");
+        }
+        predictions.push(item);
+      }
+      const result = await evaluateRouteTopologyPredictions(prepared.splits.test, predictions);
+      setEvaluation(result);
+      setNotice("Held-out engineering evaluation completed: " + result.summary.engineering_pass_count + "/" + result.summary.examples + " engineering passes.");
+    } catch (err) { setError(err instanceof Error ? err.message : String(err)); }
+    finally { setBusy(false); }
+  };
+  const exportEvaluation = () => {
+    if (!evaluation) return;
+    download(new Blob([JSON.stringify(evaluation, null, 2) + "\n"], { type: "application/json;charset=utf-8" }), "fibredraft_engineering_evaluation.json");
+  };
+
+  const labelClass = "block text-[11px] font-semibold text-slate-700 mb-1";
+  const inputClass = "w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-xs text-slate-800";
+  const fileInputClass = "block w-full text-xs text-slate-700 file:mr-2 file:rounded file:border-0 file:bg-slate-100 file:px-3 file:py-2";
+
+  return (
+    <section className="bg-white border border-slate-200 rounded-lg p-5 space-y-5">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <div className="flex items-center gap-2 text-slate-900">
+            <Database className="w-4 h-4 text-blue-700" />
+            <h3 className="text-sm font-bold">FiberDraft Source-to-Training Pipeline</h3>
+          </div>
+          <p className="mt-1 max-w-4xl text-xs leading-relaxed text-slate-600">
+            Import original route documents, extract source evidence, resolve segment-to-alignment relationships, approve a complete engineering target, and export auditable training splits. Nothing is fabricated to fill missing source facts.
+          </p>
+        </div>
+        <span className="rounded border border-emerald-200 bg-emerald-50 px-2 py-1 text-[10px] font-semibold text-emerald-800">Original-source workflow</span>
+      </div>
+
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
+        <label><span className={labelClass}>Project name</span><input className={inputClass} value={project.project_name} onChange={(event) => updateProject({ project_name: event.target.value })} placeholder="e.g. Agulu–Nanka fibre route" /></label>
+        <label><span className={labelClass}>Project ID (stable)</span><input className={inputClass} value={project.project_id} onChange={(event) => updateProject({ project_id: safeSlug(event.target.value) })} placeholder="agulu_nanka" /></label>
+        <label><span className={labelClass}>Dataset split</span><select className={inputClass} value={project.split} onChange={(event) => updateProject({ split: event.target.value as RouteTopologySplit })}><option value="train">Training</option><option value="validation">Validation</option><option value="test">Held-out test</option></select></label>
+        <label><span className={labelClass}>Engineer / reviewer</span><input className={inputClass} value={project.reviewer} onChange={(event) => updateProject({ reviewer: event.target.value })} placeholder="Name or engineering ID" /></label>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <button type="button" onClick={createProject} className="rounded-md bg-slate-900 px-3 py-2 text-xs font-semibold text-white">Create / validate project</button>
+        <button type="button" onClick={startNewProject} className="rounded-md border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-700">New project</button>
+        <div className="ml-auto flex min-w-[240px] items-center gap-2">
+          <select className={inputClass} value={selectedSavedProject} onChange={(event) => { setSelectedSavedProject(event.target.value); void loadSavedProject(event.target.value); }}>
+            <option value="">Load saved project…</option>
+            {savedProjects.map((saved) => <option key={saved.project_id} value={saved.project_id}>{saved.project_name} · {saved.split}</option>)}
+          </select>
+          <button type="button" title="Refresh saved projects" onClick={() => void refreshSavedProjects()} className="rounded-md border border-slate-300 p-2"><FolderOpen className="h-4 w-4" /></button>
+        </div>
+        <span className="inline-flex items-center gap-1 text-[10px] text-slate-500">
+          {saveState === "saving" ? <LoaderCircle className="h-3 w-3 animate-spin" /> : saveState === "saved" ? <CheckCircle2 className="h-3 w-3 text-emerald-600" /> : saveState === "error" ? <XCircle className="h-3 w-3 text-red-600" /> : <Save className="h-3 w-3" />}
+          {saveState === "saving" ? "Saving locally" : saveState === "saved" ? "Saved in this browser" : saveState === "error" ? "Local save error" : "Browser persistence"}
+        </span>
+      </div>
+
+      <div className="border-t border-slate-200 pt-4 space-y-3">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h4 className="text-xs font-bold text-slate-900">1. Import original source documents</h4>
+            <p className="mt-1 text-[11px] text-slate-500">Supported inputs: Visio .vsdx, text-based PDF, Google Earth .kmz and .kml. Each original file is SHA-256 fingerprinted and retained in this browser's IndexedDB source archive.</p>
+          </div>
+          <label className="inline-flex cursor-pointer items-center gap-2 rounded-md bg-blue-700 px-3 py-2 text-xs font-semibold text-white">
+            <Upload className="h-3.5 w-3.5" /> Add source files
+            <input key={uploadInputKey} type="file" multiple accept=".vsdx,.pdf,.kmz,.kml" className="hidden" disabled={!project.project_id || busy} onChange={(event) => void handleSourceFiles(event.target.files)} />
+          </label>
+        </div>
+        {!project.project_id && <p className="rounded-md border border-amber-200 bg-amber-50 p-3 text-[11px] text-amber-900">Create a project before importing source files.</p>}
+        {busy && <div className="flex items-center gap-2 text-xs text-blue-700"><LoaderCircle className="h-4 w-4 animate-spin" />Processing source documents or dataset…</div>}
+        {project.source_documents.length > 0 && (
+          <div className="space-y-2">
+            {project.source_documents.map((document) => (
+              <div key={document.id} className="rounded-md border border-slate-200 p-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <FileText className="h-4 w-4 text-blue-700" />
+                  <span className="flex-1 text-xs font-semibold text-slate-900">{document.name}</span>
+                  <span className="rounded bg-slate-100 px-2 py-1 text-[10px] uppercase text-slate-600">{document.format}</span>
+                  <span className="text-[10px] text-slate-500">{(document.size_bytes / 1024 / 1024).toFixed(2)} MB</span>
+                  <button type="button" onClick={() => setExpandedDocument(expandedDocument === document.id ? null : document.id)} className="rounded border border-slate-300 px-2 py-1 text-[10px]">{expandedDocument === document.id ? "Hide" : "Inspect"}</button>
+                  <button type="button" onClick={() => updateProject({ source_documents: removeFileFromProject(project, document.id).source_documents, segments: removeFileFromProject(project, document.id).segments })} className="rounded border border-red-200 p-1 text-red-600" title="Remove source file"><Trash2 className="h-3.5 w-3.5" /></button>
+                </div>
+                <div className="mt-1 break-all text-[9px] text-slate-400">SHA-256 {document.sha256}</div>
+                <div className="mt-2 flex flex-wrap gap-3 text-[10px] text-slate-600">
+                  <span>{document.schedules.length} text fragments</span><span>{document.named_site_ids.length} named site IDs</span><span>{document.alignments.length} geographic alignments</span>
+                </div>
+                {expandedDocument === document.id && (
+                  <div className="mt-3 space-y-2 border-t border-slate-100 pt-3">
+                    {document.warnings.map((warning, index) => <p key={index} className="text-[10px] text-amber-800">Warning: {warning}</p>)}
+                    {document.alignments.map((alignment) => (
+                      <div key={alignment.id} className="rounded bg-slate-50 p-2 text-[10px]">
+                        <div className="font-semibold text-slate-800">{alignment.name}</div>
+                        <div className="text-slate-500">{alignment.source_file} · {alignment.folder_path.join(" / ")} · {alignment.length_m.toLocaleString()} m</div>
+                        <div className="mt-1 text-slate-600">Start candidates: {alignment.start_site_candidates.map((item) => item.site_id + " (" + item.distance_m + "m)").join(", ") || "none"} </div>
+                        <div className="text-slate-600">End candidates: {alignment.end_site_candidates.map((item) => item.site_id + " (" + item.distance_m + "m)").join(", ") || "none"}</div>
+                        {alignment.explicit_endpoint_pair && <div className="mt-1 font-semibold text-emerald-700">Source explicitly records {alignment.explicit_endpoint_pair.a_end_site_id} → {alignment.explicit_endpoint_pair.b_end_site_id}</div>}
+                      </div>
+                    ))}
+                    <div className="max-h-44 overflow-y-auto rounded border border-slate-200 bg-white p-2">
+                      {document.schedules.slice(0, 120).map((fragment, index) => (
+                        <div key={index} className="border-b border-slate-100 py-1 text-[10px] text-slate-700">
+                          <span className="mr-2 text-slate-400">{fragment.page ? "p." + fragment.page : "shape"}{fragment.shape_id ? " #" + fragment.shape_id : ""}</span>{fragment.text}
+                        </div>
+                      ))}
+                      {document.schedules.length > 120 && <div className="pt-2 text-[10px] text-slate-500">Showing first 120 of {document.schedules.length} fragments.</div>}
+                    </div>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+        {sourceWarnings.length > 0 && <div className="rounded-md border border-amber-200 bg-amber-50 p-3 text-[10px] text-amber-900">{sourceWarnings.map((warning, index) => <div key={index}>{warning}</div>)}</div>}
+        <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
+          <div className="rounded-md bg-slate-50 p-3 text-[11px] text-slate-600"><strong>Extracted site identifiers:</strong> {siteIds.length ? siteIds.join(", ") : "None yet."}</div>
+          <div className="rounded-md bg-slate-50 p-3 text-[11px] text-slate-600"><strong>Alignment records:</strong> {allAlignments.length} named LineStrings with source filename, geometry length and nearest-site candidates. Nearest sites are suggestions, not accepted endpoint links.</div>
+        </div>
+      </div>
+
+      <div className="border-t border-slate-200 pt-4 space-y-3">
+        <div>
+          <h4 className="text-xs font-bold text-slate-900">2. Review route schedule evidence and define the ordered engineering chain</h4>
+          <p className="mt-1 text-[11px] text-slate-500">The app suggests directed pairs only when the source text explicitly contains TO, an arrow, or structured A/B fields. Route name and scheduled length must be checked against the source document.</p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" onClick={addSuggestedSegments} disabled={!project.source_documents.length} className="rounded-md border border-blue-300 px-3 py-2 text-xs font-semibold text-blue-800 disabled:opacity-40">Add explicit TO / arrow pairs</button>
+          <button type="button" onClick={addSegment} disabled={!project.project_id} className="inline-flex items-center gap-1 rounded-md border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-700 disabled:opacity-40"><Plus className="h-3.5 w-3.5" />Add segment manually</button>
+        </div>
+        {project.segments.map((segment, index) => {
+          const alignment = allAlignments.find((item) => item.id === segment.alignmentId);
+          const exact = expectedExactPair(alignment, segment.aEndSiteId, segment.bEndSiteId);
+          const candidates = alignment
+            ? "Start: " + alignment.start_site_candidates.map((item) => item.site_id + " " + item.distance_m + "m").join(", ") +
+              " · End: " + alignment.end_site_candidates.map((item) => item.site_id + " " + item.distance_m + "m").join(", ")
+            : "Select an alignment to inspect its nearest named site candidates.";
+          return (
+            <div key={segment.id} className="rounded-md border border-slate-200 p-3 space-y-3">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-slate-900">Segment {index + 1}</span>
+                <button type="button" onClick={() => removeSegment(segment.id)} className="rounded p-1 text-red-600 hover:bg-red-50"><Trash2 className="h-3.5 w-3.5" /></button>
+              </div>
+              <div className="grid grid-cols-1 gap-2 md:grid-cols-4">
+                <label><span className={labelClass}>A-end site ID</span><input className={inputClass} value={segment.aEndSiteId} list="fibredraft-site-ids" onChange={(event) => updateSegment(segment.id, { aEndSiteId: event.target.value.toUpperCase(), alignmentAssociationConfirmed: false })} placeholder="e.g. T2778" /></label>
+                <label><span className={labelClass}>B-end site ID</span><input className={inputClass} value={segment.bEndSiteId} list="fibredraft-site-ids" onChange={(event) => updateSegment(segment.id, { bEndSiteId: event.target.value.toUpperCase(), alignmentAssociationConfirmed: false })} placeholder="e.g. T2678" /></label>
+                <label><span className={labelClass}>Route name (from source)</span><input className={inputClass} value={segment.routeName} onChange={(event) => updateSegment(segment.id, { routeName: event.target.value })} placeholder="Source schedule route name" /></label>
+                <label><span className={labelClass}>Scheduled length (m)</span><input type="number" min="0" step="any" className={inputClass} value={segment.scheduledLengthM} onChange={(event) => updateSegment(segment.id, { scheduledLengthM: event.target.value })} placeholder="Visio schedule length" /></label>
+              </div>
+              <label className="block"><span className={labelClass}>Named geographic alignment</span><select className={inputClass} value={segment.alignmentId} onChange={(event) => updateSegment(segment.id, { alignmentId: event.target.value, alignmentAssociationConfirmed: false })}><option value="">Select source alignment…</option>{allAlignments.map((item) => <option key={item.id} value={item.id}>{item.name} · {item.source_file}</option>)}</select></label>
+              <p className="text-[10px] text-slate-500">{candidates}</p>
+              {alignment?.explicit_endpoint_pair && <p className="text-[10px] text-slate-600">KMZ/KML endpoint metadata: {alignment.explicit_endpoint_pair.a_end_site_id} → {alignment.explicit_endpoint_pair.b_end_site_id}</p>}
+              {alignment && !exact && (
+                <div className="rounded border border-amber-200 bg-amber-50 p-2">
+                  <label className="flex items-start gap-2 text-[11px] text-amber-950">
+                    <input type="checkbox" checked={segment.alignmentAssociationConfirmed} onChange={(event) => updateSegment(segment.id, { alignmentAssociationConfirmed: event.target.checked })} />
+                    <span><strong>Engineer-confirmed alignment association.</strong> I inspected the source alignment and confirm it represents this A-end/B-end pair. Nearest-site distance alone is not sufficient.</span>
+                  </label>
+                  <label className="mt-2 block"><span className="text-[10px] font-semibold text-slate-700">Review note / provenance</span><input className={inputClass + " mt-1"} value={segment.reviewNote} onChange={(event) => updateSegment(segment.id, { reviewNote: event.target.value })} placeholder="Describe the drawing/schedule check supporting this association." /></label>
+                </div>
+              )}
+              {exact && <p className="text-[10px] font-semibold text-emerald-700">Endpoint association is explicitly present in the geographic source.</p>}
+            </div>
+          );
+        })}
+        <datalist id="fibredraft-site-ids">{siteIds.map((site) => <option key={site} value={site} />)}</datalist>
+        <label className="block"><span className={labelClass}>Qualitative engineering observations (optional, one per line)</span><textarea className={inputClass} rows={3} value={project.engineering_observations} onChange={(event) => updateProject({ engineering_observations: event.target.value })} placeholder="Source-order conflict, missing site ID in a drawing revision, alignment version mismatch…" /></label>
+      </div>
+
+      <div className="border-t border-slate-200 pt-4 space-y-3">
+        <div>
+          <h4 className="text-xs font-bold text-slate-900">3. Add manually transcribed evidence when a PDF page is scanned or a drawing label is unreadable</h4>
+          <p className="mt-1 text-[11px] text-slate-500">Scanned PDFs are detected as image-only and are not silently OCR'd. You can transcribe the visible row and record its source filename/page. The original PDF remains preserved alongside the transcription.</p>
+        </div>
+        <div className="grid grid-cols-1 gap-2 md:grid-cols-3">
+          <label><span className={labelClass}>Original source filename</span><input className={inputClass} value={manualSource} onChange={(event) => setManualSource(event.target.value)} placeholder="route_schedule.pdf" /></label>
+          <label><span className={labelClass}>Page number</span><input type="number" min="1" className={inputClass} value={manualPage} onChange={(event) => setManualPage(event.target.value)} /></label>
+          <div className="flex items-end"><button type="button" onClick={addManualEvidence} disabled={!manualText.trim()} className="w-full rounded-md border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-700 disabled:opacity-40">Add transcription</button></div>
+        </div>
+        <textarea rows={3} className={inputClass} value={manualText} onChange={(event) => setManualText(event.target.value)} placeholder="Transcribe the exact visible schedule row, site pair, road name and scheduled length. Do not infer unreadable values." />
+        {project.manual_evidence.map((fragment, index) => <div key={index} className="flex items-start gap-2 rounded bg-slate-50 p-2 text-[10px] text-slate-700"><div className="flex-1"><strong>{fragment.source_file} · page {fragment.page ?? "?"}</strong><div>{fragment.text}</div></div><button type="button" onClick={() => removeManualEvidence(index)} className="text-red-600"><Trash2 className="h-3.5 w-3.5" /></button></div>)}
+      </div>
+
+      <div className="border-t border-slate-200 pt-4 space-y-3">
+        <div>
+          <h4 className="text-xs font-bold text-slate-900">4. Approve this supervised engineering example</h4>
+          <p className="mt-1 text-[11px] text-slate-500">The assistant target is assembled from the ordered site chain and reviewed route segments. Approval is blocked if any target site, route direction, route name, scheduled length or alignment provenance is absent from source evidence.</p>
+        </div>
+        <div className="grid grid-cols-1 gap-2 md:grid-cols-[1fr_220px]">
+          <label><span className={labelClass}>Example identifier</span><input className={inputClass} value={project.example_slug} onChange={(event) => updateProject({ example_slug: safeSlug(event.target.value) })} placeholder="full_topology" /></label>
+          <div className="flex items-end"><button type="button" onClick={() => void approveExample()} disabled={busy || !project.project_id || !project.source_documents.length} className="w-full rounded-md bg-emerald-700 px-3 py-2 text-xs font-semibold text-white disabled:opacity-40"><ShieldCheck className="mr-1 inline h-3.5 w-3.5" />Approve &amp; add to {project.split}</button></div>
+        </div>
+        {project.approved_examples.length > 0 && (
+          <div className="rounded-md border border-emerald-200 bg-emerald-50 p-3 space-y-2">
+            <div className="text-xs font-bold text-emerald-900">{project.approved_examples.length} approved example(s) saved to this project</div>
+            {project.approved_examples.map((row) => <div key={row.metadata.pair_id} className="flex items-center gap-2 text-[10px] text-emerald-900"><CheckCircle2 className="h-3.5 w-3.5" /><span className="flex-1 font-mono">{row.metadata.pair_id}</span><span>{row.metadata.approved_by}</span><button type="button" onClick={() => removeApprovedExample(row.metadata.pair_id)} className="text-red-700"><Trash2 className="h-3.5 w-3.5" /></button></div>)}
+          </div>
+        )}
+      </div>
+
+      {error && <div className="flex items-start gap-2 rounded-md border border-red-200 bg-red-50 p-3 text-xs text-red-800"><XCircle className="h-4 w-4 shrink-0" /><span className="whitespace-pre-wrap">{error}</span></div>}
+      {notice && <div className="flex items-start gap-2 rounded-md border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700"><CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" /><span>{notice}</span></div>}
+
+      <div className="border-t border-slate-200 pt-4 space-y-3">
+        <div>
+          <h4 className="text-xs font-bold text-slate-900">5. Prepare and export the complete dataset</h4>
+          <p className="mt-1 text-[11px] text-slate-500">The dataset is assembled from all approved projects saved in this browser. Projects are assigned as whole groups to train, validation or held-out test; the pipeline rejects cross-split leakage and incomplete evidence.</p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" onClick={() => void prepareAll()} disabled={busy} className="inline-flex items-center gap-2 rounded-md bg-slate-900 px-3 py-2 text-xs font-semibold text-white disabled:opacity-40"><Database className="h-3.5 w-3.5" />Prepare all approved projects</button>
+          <button type="button" onClick={() => void refreshSavedProjects()} disabled={busy} className="rounded-md border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-700">Refresh project list</button>
+          <button type="button" onClick={async () => { if (!project.project_id) return; await deleteSourceProject(project.project_id); startNewProject(); await refreshSavedProjects(); }} disabled={!project.project_id || busy} className="rounded-md border border-red-200 px-3 py-2 text-xs font-semibold text-red-700">Delete current browser archive</button>
+        </div>
+        {prepared && (
+          <>
+            <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
+              {(["train","validation","test"] as const).map((split) => <div key={split} className="rounded border border-slate-200 bg-slate-50 p-3"><div className="text-[10px] uppercase text-slate-500">{split}</div><div className="text-xl font-bold font-mono text-slate-900">{prepared.splits[split].length}</div><div className="text-[10px] text-slate-500">{prepared.manifest.project_groups[split].length} projects</div></div>)}
+              <div className="rounded border border-slate-200 bg-slate-50 p-3"><div className="text-[10px] uppercase text-slate-500">Source complete</div><div className="text-xl font-bold font-mono text-slate-900">{prepared.manifest.source_evidence_complete_examples}/{prepared.audit.length}</div><div className="text-[10px] text-slate-500">Approved pairs</div></div>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" onClick={() => void exportDatasetBundle()} disabled={busy} className="inline-flex items-center gap-2 rounded-md bg-blue-700 px-3 py-2 text-xs font-semibold text-white disabled:opacity-40"><FileArchive className="h-3.5 w-3.5" />Export complete source bundle (.zip)</button>
+              {(["train","validation","test"] as const).map((split) => <button key={split} type="button" onClick={() => exportSplit(split)} className="inline-flex items-center gap-2 rounded-md border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-700"><Download className="h-3.5 w-3.5" />{split}.jsonl</button>)}
+            </div>
+            <div className="max-h-48 overflow-y-auto rounded border border-slate-200">
+              {prepared.audit.map((item) => <div key={item.pair_id} className="flex items-center gap-2 border-b border-slate-100 px-3 py-2 text-[10px]"><CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" /><span className="flex-1 font-mono">{item.pair_id}</span><span>{item.split}</span><span>{item.complete ? "Source complete" : "Incomplete"}</span></div>)}
+            </div>
+            <div className="border-t border-slate-200 pt-3 space-y-2">
+              <h4 className="text-xs font-bold text-slate-900">6. Evaluate Little Fig / Outerflow predictions on held-out projects</h4>
+              <p className="text-[11px] text-slate-500">Upload predictions.jsonl with one row per pair: { "{ pair_id, prediction: { nodeDesigns, intermediateSites, routeUpdates } }" }. Test projects remain outside training.</p>
+              <div className="flex flex-wrap items-end gap-2">
+                <label className="min-w-[220px] flex-1"><span className={labelClass}>Predictions JSONL</span><input type="file" accept=".jsonl" className={fileInputClass} onChange={(event) => { setPredictionFile(event.target.files?.[0] ?? null); setEvaluation(null); }} /></label>
+                <button type="button" onClick={() => void runEvaluation()} disabled={!predictionFile || busy} className="rounded-md bg-slate-900 px-3 py-2 text-xs font-semibold text-white disabled:opacity-40">Evaluate held-out set</button>
+              </div>
+              {evaluation && <div className="rounded border border-slate-200 p-3 space-y-2">
+                <div className="flex items-center justify-between"><div className="text-xs font-bold text-slate-900">{evaluation.summary.engineering_pass_count}/{evaluation.summary.examples} engineering passes</div><button type="button" onClick={exportEvaluation} className="rounded border border-slate-300 px-2 py-1 text-[10px]">Export report</button></div>
+                <div className="grid grid-cols-2 gap-2 md:grid-cols-4">{[
+                  ["Node order",evaluation.summary.node_order_exact],["Node roles",evaluation.summary.node_role_accuracy],
+                  ["Intermediate sites",evaluation.summary.intermediate_sites_exact],["Route endpoints",evaluation.summary.route_endpoint_accuracy],
+                  ["Route names",evaluation.summary.route_name_accuracy],["Alignment refs",evaluation.summary.alignment_reference_accuracy],
+                  ["Scheduled length",evaluation.summary.scheduled_length_accuracy],["Source evidence",evaluation.summary.source_evidence_complete_rate],
+                ].map(([label,value]) => <div key={String(label)} className="rounded bg-slate-50 p-2"><div className="text-[10px] text-slate-500">{label}</div><div className="font-mono text-sm font-bold text-slate-900">{(Number(value)*100).toFixed(1)}%</div></div>)}</div>
+              </div>}
+            </div>
+          </>
+        )}
+      </div>
+
+      <div className="border-t border-slate-200 pt-3 text-[10px] leading-relaxed text-slate-500">
+        Extraction runs in your browser. VSDX parsing extracts page shape text and shape metadata; PDF.js extracts selectable PDF text; KMZ/KML parsing extracts named site placemarks, named route LineStrings, source metadata and nearest-site candidates. Image-only PDF pages are flagged for manual transcription. The app never treats nearest-site proximity or order of appearance as proof of an endpoint relationship. Browser source archives are local to this browser/profile; export the source bundle to preserve and move the raw files and audit evidence.
+      </div>
+    </section>
+  );
+};
