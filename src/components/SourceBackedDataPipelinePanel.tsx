@@ -331,6 +331,12 @@ export const SourceBackedDataPipelinePanel: React.FC = () => {
       source_ref: string; source_file: string; a_end_site_id: string; b_end_site_id: string;
       review_status: "approved"; reviewer: string; reviewed_at: string; review_note: string;
     }> = [];
+    const deterministicLengthQa: Array<Record<string, any>> = [];
+    const toleranceText = project.length_review_tolerance_m.trim();
+    const lengthTolerance = toleranceText ? Number(toleranceText) : undefined;
+    if (toleranceText && (!Number.isFinite(lengthTolerance) || Number(lengthTolerance) < 0)) {
+      throw new Error("Length review tolerance must be a finite, non-negative number of metres.");
+    }
     const sourceEvidenceLinks: Record<string, any> = {};
 
     for (const [index, segment] of project.segments.entries()) {
@@ -377,6 +383,15 @@ export const SourceBackedDataPipelinePanel: React.FC = () => {
       const alignment = allAlignments.find((item) => item.id === segment.alignmentId);
       if (!alignment) throw new Error("Choose a named KMZ/KML alignment for segment " + sequence + ".");
       const alignmentPairExact = expectedExactPair(alignment, a, b);
+      const lengthQa = computeScheduledGeographicQa(scheduledLength, alignment.coordinate_parts, lengthTolerance);
+      deterministicLengthQa.push({
+        sequence,
+        route_name: alignment.name,
+        source_file: alignment.source_file,
+        a_end_site_id: a,
+        b_end_site_id: b,
+        ...lengthQa,
+      });
       if (!alignmentPairExact) {
         if (!segment.alignmentAssociationConfirmed || !segment.reviewNote.trim()) {
           throw new Error("Segment " + sequence + " has no source-explicit alignment endpoints. Inspect the endpoint candidates, confirm the association and enter a review note.");
@@ -491,6 +506,7 @@ export const SourceBackedDataPipelinePanel: React.FC = () => {
         source_evidence_links: sourceEvidenceLinks,
         source_evidence_audit: audit,
         source_evidence_complete: true,
+        deterministic_qa_reference: { route_updates: deterministicLengthQa },
         split: project.split,
       },
     };
