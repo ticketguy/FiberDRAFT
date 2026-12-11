@@ -32,6 +32,7 @@ export interface TrainingRevisionInput {
     modelId?: string;
     generationId?: string;
   };
+  supervisedOutput?: unknown;
   engineeringPackage: unknown;
   createdAt?: string;
 }
