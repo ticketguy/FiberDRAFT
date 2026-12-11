@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import re
 import shutil
 import sys
 from collections import Counter
@@ -92,9 +93,10 @@ def _target_errors(target: dict[str, Any], pair_id: str) -> list[str]:
             errors.append(f"{pair_id}: nodeDesigns[{index}] must be an object.")
             continue
         expected_sequence = index + 1
-        if node.get("sequence") is not None and node.get("sequence") != expected_sequence:
+        if node.get("sequence") != expected_sequence:
             errors.append(
-                f"{pair_id}: node {node_ids[index]} sequence should be {expected_sequence}."
+                f"{pair_id}: node {node_ids[index]} sequence is "
+                f"{node.get('sequence')!r}; expected {expected_sequence}."
             )
         role = str(node.get("routeRole") or node.get("route_role") or "").casefold()
         expected_role = (
@@ -155,7 +157,10 @@ def _target_errors(target: dict[str, Any], pair_id: str) -> list[str]:
                     )
                     continue
                 name = ref.get("name") or ref.get("alignment")
-                source = ref.get("source_file") or ref.get("sourceFile")
+                source = (
+                    ref.get("source_file") or ref.get("sourceFile")
+                    or ref.get("source") or ref.get("filename")
+                )
                 if not name or not source:
                     errors.append(
                         f"{pair_id}: route sequence {sequence} alignment reference must "
@@ -163,7 +168,11 @@ def _target_errors(target: dict[str, Any], pair_id: str) -> list[str]:
                     )
 
         length = route.get("scheduledLengthM", route.get("scheduled_length_m"))
-        if length is not None:
+        if length is None:
+            errors.append(
+                f"{pair_id}: route sequence {sequence} is missing its Visio scheduled length."
+            )
+        else:
             try:
                 if float(length) <= 0:
                     errors.append(
@@ -173,6 +182,20 @@ def _target_errors(target: dict[str, Any], pair_id: str) -> list[str]:
                 errors.append(
                     f"{pair_id}: route sequence {sequence} scheduled length is not numeric."
                 )
+
+    variant = pair_id.rsplit("-", 1)[-1]
+    if variant == "full_topology":
+        expected_route_sequences = set(range(1, len(node_ids)))
+    else:
+        segment_match = re.fullmatch(r"segment_(\d+)", variant)
+        expected_route_sequences = (
+            {int(segment_match.group(1))} if segment_match else None
+        )
+    if expected_route_sequences is not None and seen_sequences != expected_route_sequences:
+        errors.append(
+            f"{pair_id}: route sequences {sorted(seen_sequences)} do not match "
+            f"the required sequence set {sorted(expected_route_sequences)}."
+        )
 
     if (
         "engineeringObservations" in target
