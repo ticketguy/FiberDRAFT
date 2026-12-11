@@ -149,3 +149,100 @@ test("JSONL parser reports invalid lines and requires message arrays", () => {
   assert.throws(() => parseRouteTopologyJsonl("{bad json}\n", "train"), /line 1: invalid JSON/);
   assert.throws(() => parseRouteTopologyJsonl('{"metadata":{}}\n', "train"), /messages/);
 });
+
+
+test("engineer-reviewed schedule and alignment overlays resolve source ambiguity with provenance", () => {
+  const prompt = {
+    project_id: "reviewed-project",
+    source_evidence: {
+      visio_route_schedules: [{
+        drawing: "Route.pdf",
+        source_format: "pdf",
+        schedule_rows: [{ text: "T1001 – T1002 | Market Road | 4000 m", page: 2, row_index: 4 }],
+      }],
+      geographic_sources: {
+        named_site_ids: ["T1001", "T1002"],
+        alignments: [{
+          name: "Market alignment",
+          source_file: "Route.kmz",
+          endpoint_candidates: { start: ["T1001"], end: ["T1002"] },
+        }],
+      },
+    },
+    reviewed_schedule_associations: [{
+      source_ref: "Route.pdf#page=2#row=4",
+      source_file: "Route.pdf",
+      a_end_site_id: "T1001",
+      b_end_site_id: "T1002",
+      review_status: "approved",
+      reviewer: "OSP Engineer",
+      reviewed_at: "2026-12-11T12:00:00.000Z",
+      review_note: "Order confirmed against the printed Visio route schedule.",
+    }],
+    reviewed_alignment_associations: [{
+      alignment: "Market alignment",
+      source_file: "Route.kmz",
+      endpoint: { aEnd: "T1001", bEnd: "T1002" },
+      review_status: "approved",
+      reviewer: "OSP Engineer",
+      reviewed_at: "2026-12-11T12:01:00.000Z",
+      review_note: "Alignment inspected against the route drawing.",
+    }],
+  };
+  const target = {
+    nodeDesigns: [
+      { nodeId: "T1001", sequence: 1, routeRole: "origin" },
+      { nodeId: "T1002", sequence: 2, routeRole: "destination" },
+    ],
+    intermediateSites: [],
+    routeUpdates: [{
+      sequence: 1,
+      aEndSiteId: "T1001",
+      bEndSiteId: "T1002",
+      routeName: "Market Road",
+      scheduledLengthM: 4000,
+      roadAlignmentRefs: [{ name: "Market alignment", source_file: "Route.kmz" }],
+    }],
+  };
+  const audit = auditTargetEvidence(prompt, target);
+  assert.equal(audit.complete, true, JSON.stringify(audit));
+  assert.equal(audit.model_target_fields.routeUpdates[0].directed_pair_present, true);
+  assert.equal(
+    audit.model_target_fields.routeUpdates[0].alignment_refs[0].association_status,
+    "engineer_reviewed_pair_matches_route",
+  );
+});
+
+test("reviewed schedule overlay without reviewer identity is not accepted as direction evidence", () => {
+  const prompt = {
+    source_evidence: { visio_route_schedules: [{ text: ["T1001 – T1002", "Market Road", "4000"] }] },
+    reviewed_schedule_associations: [{
+      source_ref: "Route.pdf#page=2#row=4",
+      source_file: "Route.pdf",
+      a_end_site_id: "T1001",
+      b_end_site_id: "T1002",
+      review_status: "approved",
+      reviewer: "",
+      reviewed_at: "2026-12-11T12:00:00.000Z",
+      review_note: "No reviewer.",
+    }],
+  };
+  const target = {
+    nodeDesigns: [
+      { nodeId: "T1001", sequence: 1, routeRole: "origin" },
+      { nodeId: "T1002", sequence: 2, routeRole: "destination" },
+    ],
+    intermediateSites: [],
+    routeUpdates: [{
+      sequence: 1,
+      aEndSiteId: "T1001",
+      bEndSiteId: "T1002",
+      routeName: "Market Road",
+      scheduledLengthM: 4000,
+      roadAlignmentRefs: [{ name: "Market alignment", source_file: "Route.kmz" }],
+    }],
+  };
+  const audit = auditTargetEvidence(prompt, target);
+  assert.equal(audit.model_target_fields.routeUpdates[0].directed_pair_present, false);
+});
+
