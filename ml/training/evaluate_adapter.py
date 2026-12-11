@@ -268,13 +268,11 @@ def main() -> int:
     output_dir = Path(args.output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
     (output_dir / "evaluation-report.json").write_text(
-        json.dumps(report, indent=2, ensure_ascii=False) + "
-", encoding="utf-8"
+        json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
     )
     with (output_dir / "predictions.jsonl").open("w", encoding="utf-8") as handle:
         for row in results:
-            handle.write(json.dumps(row, ensure_ascii=False) + "
-")
+            handle.write(json.dumps(row, ensure_ascii=False) + "\n")
 
     print(json.dumps(report, indent=2, ensure_ascii=False))
     return 0 if geometry_violations == 0 and contract_valid == count else 2
