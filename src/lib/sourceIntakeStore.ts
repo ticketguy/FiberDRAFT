@@ -9,6 +9,9 @@ export interface RouteSegmentDraft {
   scheduledLengthM: string;
   alignmentId: string;
   alignmentAssociationConfirmed: boolean;
+  scheduleRefId: string;
+  scheduleAssociationConfirmed: boolean;
+  scheduleReviewNote: string;
   reviewNote: string;
 }
 export interface StoredSourceProject {
