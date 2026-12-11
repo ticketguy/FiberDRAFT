@@ -254,16 +254,27 @@ export const SourceBackedDataPipelinePanel: React.FC = () => {
       setError("No explicit site-to-site TO/arrow pairs were found. Add route segments manually from the reviewed source records.");
       return;
     }
-    const next = suggestions.map((suggestion, index) => ({
-      id: crypto.randomUUID(),
-      aEndSiteId: suggestion.a_end_site_id,
-      bEndSiteId: suggestion.b_end_site_id,
-      routeName: "",
-      scheduledLengthM: "",
-      alignmentId: "",
-      alignmentAssociationConfirmed: false,
-      reviewNote: "Candidate extracted from " + suggestion.source_ref,
-    }));
+    const next = suggestions.map((suggestion) => {
+      const document = project.source_documents.find((item) => item.name === suggestion.source_ref.split("#")[0]);
+      const pageMatch = /#page=(\\d+)/.exec(suggestion.source_ref);
+      const page = pageMatch ? Number(pageMatch[1]) : undefined;
+      const fragment = document?.schedules.find((item) =>
+        item.text === suggestion.source_text && (page === undefined || item.page === page)
+      );
+      return {
+        id: crypto.randomUUID(),
+        aEndSiteId: suggestion.a_end_site_id,
+        bEndSiteId: suggestion.b_end_site_id,
+        routeName: "",
+        scheduledLengthM: "",
+        alignmentId: "",
+        alignmentAssociationConfirmed: false,
+        scheduleRefId: document && fragment ? scheduleChoiceId(document.id, fragment) : "",
+        scheduleAssociationConfirmed: true,
+        scheduleReviewNote: "",
+        reviewNote: "Candidate extracted from " + suggestion.source_ref,
+      };
+    });
     updateProject({ segments: [...project.segments, ...next] });
     setNotice("Added " + next.length + " directed route candidate(s). Confirm route name, scheduled length, order and alignment association before approval.");
   };
@@ -272,7 +283,8 @@ export const SourceBackedDataPipelinePanel: React.FC = () => {
     updateProject({
       segments: [...project.segments, {
         id: crypto.randomUUID(), aEndSiteId: "", bEndSiteId: "", routeName: "",
-        scheduledLengthM: "", alignmentId: "", alignmentAssociationConfirmed: false, reviewNote: "",
+        scheduledLengthM: "", alignmentId: "", alignmentAssociationConfirmed: false,
+        scheduleRefId: "", scheduleAssociationConfirmed: false, scheduleReviewNote: "", reviewNote: "",
       }],
     });
   };
@@ -292,7 +304,7 @@ export const SourceBackedDataPipelinePanel: React.FC = () => {
       row_index: project.manual_evidence.length + 1,
       source_file: source,
       source_format: "pdf",
-      shape_name: "Engineer transcription",
+      shape_name: project.reviewer.trim(),
     };
     updateProject({ manual_evidence: [...project.manual_evidence, fragment] });
     setManualText("");
