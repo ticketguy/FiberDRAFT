@@ -1,0 +1,106 @@
+import unittest
+
+from route_evidence import normalize_route_evidence
+
+
+class RouteEvidenceNormalizationTests(unittest.TestCase):
+    def test_explicit_direction_and_ambiguous_sequence_are_distinguished(self):
+        prompt = {
+            "project_id": "ebedei_obiaruku_amai_kwale",
+            "source_evidence": {
+                "visio_route_schedules": [
+                    {
+                        "drawing": "Obiaruku.vsdx",
+                        "text": [
+                            "T2778 TO T2678",
+                            "Obiaruku",
+                            "T2678 – T2664 – T2649",
+                        ],
+                    }
+                ],
+                "geographic_sources": {
+                    "named_site_ids": ["T2678", "T2666", "T2649"],
+                    "alignments": [
+                        {"name": "Abraka 1", "source_file": "Ebedei.kmz"},
+                    ],
+                },
+            },
+            "alignment_source_evidence": [
+                {"alignment": "Abraka 1", "source_file": "Ebedei.kmz"},
+            ],
+        }
+
+        result = normalize_route_evidence(prompt)
+        schedule = result["visio_schedules"][0]
+
+        self.assertEqual(
+            schedule["explicit_directed_pairs"][0]["a_end_site_id"],
+            "T2778",
+        )
+        self.assertEqual(
+            schedule["explicit_directed_pairs"][0]["b_end_site_id"],
+            "T2678",
+        )
+        self.assertEqual(
+            schedule["ordered_multi_site_sequences"][0]["site_ids_in_source_order"],
+            ["T2678", "T2664", "T2649"],
+        )
+        self.assertIn(
+            "T2778",
+            result["site_id_coverage"]["schedule_ids_not_named_in_geographic_sources"],
+        )
+        self.assertEqual(
+            result["geographic_alignments"][0]["association_status"],
+            "unresolved_no_explicit_endpoint_pair",
+        )
+        self.assertEqual(
+            schedule["text_fragments_in_source_order"][1]["source_text"],
+            "Obiaruku",
+        )
+
+    def test_nested_explicit_endpoint_pair_is_preserved(self):
+        prompt = {
+            "source_evidence": {
+                "geographic_sources": {
+                    "alignments": [
+                        {
+                            "name": "Abraka 2A",
+                            "source_file": "Amai.kmz",
+                            "endpoint": {
+                                "aEnd": "T2678",
+                                "bEnd": "T2664",
+                            },
+                        }
+                    ]
+                }
+            }
+        }
+
+        result = normalize_route_evidence(prompt)
+        alignment = result["geographic_alignments"][0]
+
+        self.assertEqual(
+            alignment["explicit_endpoint_pair"],
+            {"a_end_site_id": "T2678", "b_end_site_id": "T2664"},
+        )
+        self.assertEqual(
+            alignment["association_status"],
+            "explicit_endpoint_pair_in_source",
+        )
+
+    def test_no_alignment_pair_is_invented_from_name_or_filename(self):
+        prompt = {
+            "source_evidence": {
+                "geographic_sources": {
+                    "alignments": [
+                        {"name": "Abraka 2B", "source_file": "T2664 Amai.kmz"}
+                    ]
+                }
+            }
+        }
+        result = normalize_route_evidence(prompt)
+        self.assertIsNone(result["geographic_alignments"][0]["explicit_endpoint_pair"])
+
+
+if __name__ == "__main__":
+    unittest.main()
