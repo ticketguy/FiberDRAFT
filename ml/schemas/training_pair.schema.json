@@ -16,7 +16,8 @@
     "instruction",
     "created_at",
     "application",
-    "approval_evidence"
+    "approval_evidence",
+    "supervised_output"
   ],
   "properties": {
     "schema_version": {
@@ -188,6 +189,11 @@
           "type": "string"
         }
       }
+    },
+    "supervised_output": {
+      "type": "object",
+      "description": "The exact model-facing decision payload. Must contain engineering decisions or a refinement/QA response, not a full geometric package.",
+      "minProperties": 1
     }
   },
   "$defs": {
