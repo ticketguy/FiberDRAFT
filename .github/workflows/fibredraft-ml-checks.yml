@@ -18,7 +18,7 @@ jobs:
         with:
           python-version: "3.11"
       - name: Compile ML utilities
-        run: python -m py_compile ml/prepare_dataset.py ml/hash_reference.py ml/training/train_sft.py ml/training/evaluate_adapter.py ml/training/evaluate_engineering.py ml/training/route_evidence.py ml/training/prepare_route_topology_v3.py infra/google-cloud/training/launch_vertex_training.py
+        run: python -m py_compile ml/prepare_dataset.py ml/hash_reference.py ml/training/train_sft.py ml/training/evaluate_adapter.py ml/training/evaluate_engineering.py ml/training/route_evidence.py ml/training/route_qa.py ml/training/prepare_route_topology_v3.py infra/google-cloud/training/launch_vertex_training.py
       - name: Validate schema and example JSON
         run: |
           python -m json.tool ml/schemas/training_pair.schema.json >/dev/null
