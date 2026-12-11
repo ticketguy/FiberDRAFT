@@ -121,15 +121,30 @@ async function extractVsdx(file: File): Promise<Pick<ExtractedSourceDocument, "s
         source_format: "vsdx",
       });
     }
-    // Visio's page coordinates use a bottom-left origin, so read from top to bottom.
+    // Visio uses a bottom-left page origin. Group shape text on the same horizontal
+    // baseline into a table-like row while retaining the source shape identifiers.
     pageFragments.sort((a, b) => (b.y ?? 0) - (a.y ?? 0) || (a.x ?? 0) - (b.x ?? 0));
-    pageFragments.forEach((fragment, index) => {
+    const groupedRows: ScheduleFragment[] = [];
+    for (const fragment of pageFragments) {
+      const row = fragment.y === undefined
+        ? undefined
+        : groupedRows.find((candidate) => candidate.y !== undefined && Math.abs(candidate.y - fragment.y!) <= 0.025);
+      if (row) {
+        row.text = [row.text, fragment.text].filter(Boolean).join(" | ");
+        row.shape_id = [row.shape_id, fragment.shape_id].filter(Boolean).join(",");
+        row.shape_name = [row.shape_name, fragment.shape_name].filter(Boolean).join(" | ");
+        row.x = Math.min(row.x ?? fragment.x ?? 0, fragment.x ?? 0);
+      } else {
+        groupedRows.push({ ...fragment });
+      }
+    }
+    groupedRows.forEach((fragment, index) => {
       fragment.row_index = index + 1;
       schedules.push(fragment);
     });
     supportingText.push({
       source_ref: file.name + "#page=" + pageNumber,
-      text: pageFragments.map((fragment) => fragment.text).join("\n"),
+      text: groupedRows.map((fragment) => fragment.text).join("\n"),
     });
   }
   if (!schedules.length) warnings.push("No text-bearing Visio shapes were found. The drawing may be image-only or contain unsupported embedded content.");
