@@ -90,8 +90,12 @@ class TrainingDatasetTests(unittest.TestCase):
     def test_suggested_landmarks_are_removed_from_training_payload(self):
         normalized, reason = validate_pair(make_pair("project-a", "pair-a"))
         self.assertIsNone(reason)
-        target = json.loads(normalized["messages"][1]["content"])
-        self.assertEqual([x["id"] for x in target["landmarks"]], ["lm1"])
+        user_payload = json.loads(normalized["messages"][0]["content"])
+        cleaned_input_package = user_payload["engineering_package"]
+        self.assertEqual(
+            [x["id"] for x in cleaned_input_package["landmarks"]],
+            ["lm1"],
+        )
 
     def test_locked_reference_must_be_unchanged(self):
         row = make_pair("project-a", "pair-a", "reference_locked")
