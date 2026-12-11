@@ -58,5 +58,11 @@
     "name": "FiberDraft",
     "version": "REPLACE_WITH_APP_VERSION",
     "git_commit": "REPLACE_WITH_GIT_COMMIT"
+  },
+  "approval_evidence": {
+    "decision": "approved",
+    "reviewed_by": "engineer-reviewer-label",
+    "reviewed_at": "2026-12-11T00:00:00Z",
+    "qa_summary": "Replace with the engineer's QA review findings and validation evidence."
   }
 }
