@@ -223,7 +223,7 @@ def collate_encoded_rows(features: list[dict[str, list[int]]], pad_token_id: int
 
 def encode_rows(
     records: list[dict[str, Any]],
-    tokenizer: Any,
+    processor: Any,
     max_seq_length: int,
     split_name: str,
 ) -> tuple[JsonlTorchDataset, dict[str, int]]:
@@ -316,11 +316,11 @@ def main() -> int:
     test_records = read_jsonl(test_path) if test_path else []
 
     processor, tokenizer, model, dtype = get_processor_and_model(args)
-    train_dataset, train_skips = encode_rows(train_records, tokenizer, args.max_seq_length, "train")
+    train_dataset, train_skips = encode_rows(train_records, processor, args.max_seq_length, "train")
     validation_dataset, validation_skips = encode_rows(
-        validation_records, tokenizer, args.max_seq_length, "validation"
+        validation_records, processor, args.max_seq_length, "validation"
     )
-    test_dataset, test_skips = encode_rows(test_records, tokenizer, args.max_seq_length, "test") if test_records else (None, {})
+    test_dataset, test_skips = encode_rows(test_records, processor, args.max_seq_length, "test") if test_records else (None, {})
 
     if len(train_dataset) < args.minimum_train_examples:
         raise ValueError(
