@@ -181,3 +181,35 @@ The FiberDraft Training tab now includes a browser-side **Route Topology Data Pi
 The pipeline does not create or approve labels and does not promote adjacent source appearances into directed A-end/B-end pairs. It operates on existing prepared route-topology chat examples; it does not yet extract a complete training prompt/target pair from raw VSDX or PDF drawings. Raw-source extraction and engineer-reviewed evidence overlays remain a separate ingestion-stage task.
 
 Training hyperparameters and model selection stay in Little Fig or Outerflow. FiberDraft owns evidence lineage, dataset preparation, split integrity, and engineering evaluation.
+
+
+## 7. Import original sources and build approved examples inside FiberDraft
+
+The Training Studio now presents **FiberDraft Source-to-Training Pipeline** as the primary route-topology intake workflow.
+
+### Source extraction
+- **VSDX:** reads the Visio page XML from the archive, extracts shape text and selected shape properties (route/length/site A/site B), retains page and shape identity, and groups same-row text-bearing shapes into schedule rows.
+- **PDF:** PDF.js extracts selectable text by page and groups positioned text into rows. Image-only/scanned pages are explicitly flagged; transcribe the visible source record in the manual-evidence area and preserve the original PDF. The importer does not claim OCR accuracy or silently guess scanned table values.
+- **KMZ/KML:** the existing FiberDraft geospatial parser reads named site placemarks and named LineStrings, keeps file/folder provenance, geographic line coordinates and lengths, and lists nearest endpoint site candidates. Those candidates are not accepted as engineering associations by proximity alone.
+
+Each source receives a SHA-256 fingerprint. Original files and extracted records are stored in the browser's IndexedDB project archive. The user can export an offline source bundle containing the exact originals, extracted evidence, source manifest, evidence audit, prepared splits and dataset manifest. Browser storage is local to the browser profile; export the bundle for durable transfer/backup.
+
+### Human-reviewed source relationships
+For each route segment, the engineer must select a schedule row/page and a named geographic alignment. The selected schedule record must contain both endpoint IDs, the route name and the numeric scheduled length. If A→B direction is not explicit in the source row, the engineer must record a separate direction approval with reviewer identity and a review note. If KMZ/KML endpoint metadata does not prove the alignment pair, the engineer must inspect the geographic alignment and record a separate association approval. Nearest-site candidates are shown for assistance only.
+
+Reviewed schedule and alignment relationships are kept as explicit evidence overlays with reviewer, timestamp, source identity and note. They do not rewrite the original file. Approval fails closed when the selected evidence does not support the target fields.
+
+### Deterministic route-length QA
+The source review panel calculates a WGS-84 ellipsoidal length from the selected LineString geometry and compares it to the Visio/PDF scheduled value. It preserves scheduled length, geodesic length, signed/absolute difference and percentage separately in `metadata.deterministic_qa_reference`. Review tolerance is optional and has no default. Without an engineer-configured tolerance the result remains `threshold_not_configured`; the app does not invent a pass/fail threshold. These measurements and flags are excluded from the assistant target.
+
+### Project approval and export
+An approved example contains the ordered site chain, route segments, source files and hashes, exact schedule-row references, geographic alignment identity, reviewed association evidence, reviewer identity, timestamp, split and target-to-source audit. The pipeline checks ordered topology, adjacent segment endpoints, role/intermediate-site correctness, source completeness and project-level split leakage.
+
+The project split becomes locked once its first example is approved. Exporting the complete source bundle includes:
+- `train.jsonl`, `validation.jsonl`, `test.jsonl`
+- dataset `manifest.json` and `source_evidence_audit.json`
+- per-project extracted evidence records and original VSDX/PDF/KMZ/KML files
+- a source manifest with SHA-256 hashes and archive paths
+- deterministic QA stored outside the supervised assistant responses
+
+Upload the training JSONL through the Little Fig UI or Outerflow Model Development workspace. Keep model choice and training hyperparameters there, not in FiberDraft or a Colab notebook. After training, bring back a prediction JSONL and run the held-out engineering evaluator inside FiberDraft.
