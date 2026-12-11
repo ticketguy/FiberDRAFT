@@ -39,5 +39,7 @@ jobs:
         run: npm install --no-audit --no-fund
       - name: TypeScript validation
         run: npm run lint
+      - name: Multi-route engineering regression tests
+        run: npm test
       - name: Production build
         run: npm run build
