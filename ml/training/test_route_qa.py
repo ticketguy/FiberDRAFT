@@ -1,10 +1,14 @@
 import unittest
+import tempfile
+import zipfile
+from pathlib import Path
 
 from route_qa import (
     RouteQAError,
     compute_project_route_qa,
     compute_route_length_qa,
     polyline_length_m,
+    extract_named_line_strings,
 )
 
 
@@ -73,6 +77,57 @@ class RouteLengthQATests(unittest.TestCase):
     def test_invalid_coordinates_fail_closed(self):
         with self.assertRaises(RouteQAError):
             polyline_length_m([[181.0, 0.0], [182.0, 0.0]])
+
+
+
+    def test_named_kml_line_is_loaded_from_source_file(self):
+        kml = """<?xml version="1.0" encoding="UTF-8"?>
+        <kml xmlns="http://www.opengis.net/kml/2.2">
+          <Document><Placemark><name>Abraka 1</name><LineString>
+            <coordinates>6.2,5.8,0 6.1,5.7,0</coordinates>
+          </LineString></Placemark></Document>
+        </kml>"""
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "route.kml"
+            path.write_text(kml, encoding="utf-8")
+            parts = extract_named_line_strings(path, "Abraka 1")
+            self.assertEqual(len(parts), 1)
+            self.assertEqual(parts[0][0], [6.2, 5.8])
+
+            result = compute_project_route_qa(
+                [{
+                    "sequence": 1,
+                    "aEndSiteId": "T2778",
+                    "bEndSiteId": "T2678",
+                    "scheduledLengthM": 10400,
+                }],
+                {1: {"name": "Abraka 1", "source_file": str(path)}},
+            )
+            self.assertIn("geodesic_length_m", result["routeLengthQA"][0])
+
+    def test_named_kmz_line_is_loaded_from_archive(self):
+        kml = """<kml xmlns="http://www.opengis.net/kml/2.2">
+        <Document><Placemark><name>Abraka 2A</name><LineString>
+        <coordinates>6.15,5.84,0 6.20,5.75,0</coordinates>
+        </LineString></Placemark></Document></kml>"""
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "alignment.kmz"
+            with zipfile.ZipFile(path, "w") as archive:
+                archive.writestr("doc.kml", kml)
+            parts = extract_named_line_strings(path, "Abraka 2A")
+            self.assertEqual(len(parts), 1)
+            self.assertEqual(parts[0][0], [6.15, 5.84])
+
+    def test_duplicate_named_kml_features_fail_closed(self):
+        kml = """<kml xmlns="http://www.opengis.net/kml/2.2"><Document>
+        <Placemark><name>Same</name><LineString><coordinates>0,0 1,0</coordinates></LineString></Placemark>
+        <Placemark><name>Same</name><LineString><coordinates>0,0 0,1</coordinates></LineString></Placemark>
+        </Document></kml>"""
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "duplicate.kml"
+            path.write_text(kml, encoding="utf-8")
+            with self.assertRaises(RouteQAError):
+                extract_named_line_strings(path, "Same")
 
 
 if __name__ == "__main__":
