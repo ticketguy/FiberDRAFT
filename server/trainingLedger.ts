@@ -9,7 +9,7 @@ const storage = new Storage({
 
 function safeSegment(value: unknown, fieldName: string): string {
   if (typeof value !== 'string' || !/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,119}$/.test(value)) {
-    throw new Error(\`Invalid \${fieldName}.\`);
+    throw new Error(`Invalid ${fieldName}.`);
   }
   return value;
 }
@@ -59,7 +59,7 @@ async function saveJson(
     },
   });
   return {
-    objectUri: \`gs://\${bucketName}/\${objectName}\`,
+    objectUri: `gs://${bucketName}/${objectName}`,
     sha256: createHash('sha256').update(body).digest('hex'),
   };
 }
@@ -151,7 +151,7 @@ function buildRefinementSupervisedOutput(inputPackage: any, targetPackage: any) 
     inputNodeList.some((node: any, index: number) => node.id !== targetNodes[index]?.id);
   const targetPrefix = target.meta?.nodePrefix || 'HH';
   const idsAreSequential = targetNodes.every(
-    (node: any, index: number) => node.id === \`\${targetPrefix}\${String(index + 1).padStart(2, '0')}\`
+    (node: any, index: number) => node.id === `${targetPrefix}${String(index + 1).padStart(2, '0')}`
   );
   const fixDuplicateIds = orderedIdsChanged && idsAreSequential;
 
@@ -315,8 +315,8 @@ export function registerTrainingLedgerRoutes(app: express.Express) {
         sourceFileName = sourceFileName.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 160);
         const contentType = (req.header('x-fibredraft-content-type') || 'application/octet-stream').slice(0, 120);
         const sha256 = createHash('sha256').update(req.body).digest('hex');
-        const rootReferenceId = \`root-\${sha256.slice(0, 24)}\`;
-        const objectName = \`projects/\${projectId}/references/\${rootReferenceId}/source/\${sourceFileName}\`;
+        const rootReferenceId = `root-${sha256.slice(0, 24)}`;
+        const objectName = `projects/${projectId}/references/${rootReferenceId}/source/${sourceFileName}`;
         const sourceFile = storage.bucket(bucketName).file(objectName);
         const [sourceExists] = await sourceFile.exists();
         if (!sourceExists) {
@@ -330,7 +330,7 @@ export function registerTrainingLedgerRoutes(app: express.Express) {
           });
         }
 
-        const manifestName = \`projects/\${projectId}/references/\${rootReferenceId}/manifest.json\`;
+        const manifestName = `projects/${projectId}/references/${rootReferenceId}/manifest.json`;
         const manifestFile = storage.bucket(bucketName).file(manifestName);
         const [manifestExists] = await manifestFile.exists();
         if (manifestExists) {
@@ -343,7 +343,7 @@ export function registerTrainingLedgerRoutes(app: express.Express) {
           rootReferenceId,
           projectId,
           sourceFileName,
-          sourceFileUri: \`gs://\${bucketName}/\${objectName}\`,
+          sourceFileUri: `gs://${bucketName}/${objectName}`,
           sha256,
           sizeBytes: req.body.length,
           contentType,
@@ -408,7 +408,7 @@ export function registerTrainingLedgerRoutes(app: express.Express) {
           engineeringPackage,
           createdAt: typeof createdAt === 'string' ? createdAt : new Date().toISOString(),
         };
-        const objectName = \`projects/\${projectId}/revisions/\${safeRevisionId}.json\`;
+        const objectName = `projects/${projectId}/revisions/${safeRevisionId}.json`;
         const saved = await saveJson(objectName, record, {
           projectId, revisionId: safeRevisionId, revisionKind, rootReferenceId: safeRoot || '',
         });
@@ -432,8 +432,8 @@ export function registerTrainingLedgerRoutes(app: express.Express) {
       try {
         const projectId = safeSegment(req.params.projectId, 'projectId');
         const bucket = storage.bucket(bucketName);
-        const [revisionFiles] = await bucket.getFiles({ prefix: \`projects/\${projectId}/revisions/\` });
-        const [approvalFiles] = await bucket.getFiles({ prefix: \`projects/\${projectId}/approvals/\` });
+        const [revisionFiles] = await bucket.getFiles({ prefix: `projects/${projectId}/revisions/` });
+        const [approvalFiles] = await bucket.getFiles({ prefix: `projects/${projectId}/approvals/` });
         const readStoredJson = async (file: any) => {
           const [buffer] = await file.download();
           return JSON.parse(buffer.toString('utf8'));
@@ -473,7 +473,7 @@ export function registerTrainingLedgerRoutes(app: express.Express) {
         }
 
         const bucket = storage.bucket(bucketName);
-        const revisionPath = \`projects/\${projectId}/revisions/\${revisionId}.json\`;
+        const revisionPath = `projects/${projectId}/revisions/${revisionId}.json`;
         const [revisionExists] = await bucket.file(revisionPath).exists();
         if (!revisionExists) {
           res.status(404).json({ error: 'Revision not found.' });
@@ -489,7 +489,7 @@ export function registerTrainingLedgerRoutes(app: express.Express) {
           createdAt: new Date().toISOString(),
           qaSummary: typeof req.body?.qaSummary === 'string' ? req.body.qaSummary.slice(0, 4000) : '',
         };
-        const objectName = \`projects/\${projectId}/approvals/\${revisionId}/\${record.eventId}.json\`;
+        const objectName = `projects/${projectId}/approvals/${revisionId}/${record.eventId}.json`;
         const saved = await saveJson(objectName, record, {
           projectId, revisionId, approvalStatus: status, approvedBy,
         });
@@ -506,8 +506,8 @@ export function registerTrainingLedgerRoutes(app: express.Express) {
           } else if (!revision.parentRevisionId) {
             pairReason = 'A training pair needs a parent input revision.';
           } else {
-            const parentPath = \`projects/\${projectId}/revisions/\${revision.parentRevisionId}.json\`;
-            const referencePath = \`projects/\${projectId}/references/\${revision.rootReferenceId}/manifest.json\`;
+            const parentPath = `projects/${projectId}/revisions/${revision.parentRevisionId}.json`;
+            const referencePath = `projects/${projectId}/references/${revision.rootReferenceId}/manifest.json`;
             const [parentExists, referenceExists] = await Promise.all([
               bucket.file(parentPath).exists(),
               bucket.file(referencePath).exists(),
@@ -539,7 +539,7 @@ export function registerTrainingLedgerRoutes(app: express.Express) {
               } else {
                 const pair = {
                   schema_version: '1.0',
-                  pair_id: \`\${projectId}-\${revisionId}\`,
+                  pair_id: `${projectId}-${revisionId}`,
                   project_id: projectId,
                   task_type: taskType,
                   root_reference: {
@@ -559,7 +559,7 @@ export function registerTrainingLedgerRoutes(app: express.Express) {
                   target: {
                     revision_id: revision.revisionId,
                     revision_kind: revision.revisionKind,
-                    artifact_uri: \`gs://\${bucketName}/\${revisionPath}\`,
+                    artifact_uri: `gs://${bucketName}/${revisionPath}`,
                     engineering_package: revision.engineeringPackage,
                     approval_status: 'approved',
                     approved_by: record.approvedBy,
@@ -586,12 +586,12 @@ export function registerTrainingLedgerRoutes(app: express.Express) {
                   },
                 };
 
-                const pairObjectName = \`training-pairs/\${projectId}/\${revisionId}.json\`;
+                const pairObjectName = `training-pairs/${projectId}/${revisionId}.json`;
                 const pairFile = bucket.file(pairObjectName);
                 const [pairExists] = await pairFile.exists();
                 if (pairExists) {
                   pairCreated = true;
-                  pairObjectUri = \`gs://\${bucketName}/\${pairObjectName}\`;
+                  pairObjectUri = `gs://${bucketName}/${pairObjectName}`;
                 } else {
                   const pairSave = await saveJson(pairObjectName, pair, {
                     projectId, pairId: pair.pair_id, approvalStatus: 'approved',
@@ -639,7 +639,7 @@ export function registerTrainingLedgerRoutes(app: express.Express) {
             const projectId = safeSegment(pair.project_id, 'project_id');
             const revisionId = safeSegment(pair.target?.revision_id, 'target revision_id');
             const [events] = await bucket.getFiles({
-              prefix: \`projects/\${projectId}/approvals/\${revisionId}/\`,
+              prefix: `projects/${projectId}/approvals/${revisionId}/`,
             });
             const eventFiles = events.filter((file: any) => file.name.endsWith('.json'));
             if (eventFiles.length === 0) return null;
