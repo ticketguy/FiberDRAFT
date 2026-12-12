@@ -28,10 +28,10 @@
     "react": "^19.0.1",
     "react-dom": "^19.0.1",
     "vite": "^8.3.0",
-    "@google-cloud/storage": "^7.16.0"
+    "@google-cloud/storage": "^7.16.0",
+    "@types/node": "^22.14.0"
   },
   "devDependencies": {
-    "@types/node": "^22.14.0",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "autoprefixer": "^10.4.21",
