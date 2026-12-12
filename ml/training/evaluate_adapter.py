@@ -87,14 +87,67 @@ def _contains_geometry(value: Any) -> bool:
     return False
 
 
+GEOMETRY_SUPERVISION_TASKS = {
+    "full_project_package",
+    "asset_schedule",
+    "route_geometry",
+    "cad_sheet_layout",
+    "engineering_qa",
+}
+
+
 def _contract_valid(task_type: str, value: dict[str, Any]) -> bool:
-    if _contains_geometry(value):
+    if _contains_geometry(value) and task_type not in GEOMETRY_SUPERVISION_TASKS:
         return False
     if task_type in {"hld_to_lld", "model_inference_review"}:
         return (
             isinstance(value.get("nodeDesigns"), list)
             and isinstance(value.get("intermediateSites"), list)
             and isinstance(value.get("routeUpdates"), list)
+        )
+    if task_type == "full_project_package":
+        package = value.get("engineeringPackage")
+        return (
+            isinstance(package, dict)
+            and isinstance(package.get("meta"), dict)
+            and all(isinstance(package.get(field), list) for field in ("routes", "sites", "nodes", "crossings", "landmarks"))
+        )
+    if task_type == "project_profile":
+        return isinstance(value.get("meta"), dict)
+    if task_type == "asset_schedule":
+        return all(isinstance(value.get(field), list) for field in ("routes", "sites", "nodes", "crossings", "landmarks", "tracedRoads"))
+    if task_type == "route_geometry":
+        return isinstance(value.get("polyline"), list) and isinstance(value.get("routeGeometries"), list)
+    if task_type == "cad_sheet_layout":
+        scene_graph = value.get("sheetSceneGraphDocument")
+        return (
+            isinstance(value.get("sheetDescriptors"), list)
+            and isinstance(scene_graph, dict)
+            and isinstance(scene_graph.get("sheets"), list)
+        )
+    if task_type == "cable_drum_plan":
+        plan = value.get("cableDrumPlan")
+        return (
+            isinstance(plan, dict)
+            and isinstance(plan.get("drums"), list)
+            and isinstance(plan.get("nodeAllocations"), list)
+            and isinstance(plan.get("totalCableMeters"), (int, float))
+        )
+    if task_type == "network_topology_analysis":
+        report = value.get("networkTopologyReport")
+        return (
+            isinstance(report, dict)
+            and all(isinstance(report.get(field), list) for field in ("junctions", "spliceSchedule", "linkBudgets"))
+        )
+    if task_type == "boq_generation":
+        report = value.get("boqReport")
+        return isinstance(report, dict) and isinstance(report.get("items"), list)
+    if task_type == "engineering_qa":
+        report = value.get("validationReport")
+        return (
+            isinstance(report, dict)
+            and isinstance(report.get("checks"), list)
+            and isinstance(value.get("qaIssues"), list)
         )
     if task_type == "qa_audit":
         return isinstance(value.get("issues"), list)
@@ -185,7 +238,11 @@ def main() -> int:
 
         json_ok = prediction is not None
         contract_ok = bool(prediction is not None and _contract_valid(task_type, prediction))
-        geometry_bad = bool(prediction is not None and _contains_geometry(prediction))
+        geometry_bad = bool(
+            prediction is not None
+            and _contains_geometry(prediction)
+            and task_type not in GEOMETRY_SUPERVISION_TASKS
+        )
         exact = bool(prediction is not None and gold is not None and prediction == gold)
 
         if json_ok:
