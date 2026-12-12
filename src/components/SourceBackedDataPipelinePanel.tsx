@@ -184,6 +184,11 @@ export const SourceBackedDataPipelinePanel: React.FC<SourceBackedDataPipelinePan
   useEffect(() => { void refreshSavedProjects(); }, []);
 
   useEffect(() => {
+    setConfirmActivePackage(false);
+    setFullWorkflowTaskCount(0);
+  }, [activePackage.id, activePackage.updatedAt]);
+
+  useEffect(() => {
     if (!project.project_id || !project.project_name) return;
     const timeout = window.setTimeout(() => {
       setSaveState("saving");
@@ -222,6 +227,8 @@ export const SourceBackedDataPipelinePanel: React.FC<SourceBackedDataPipelinePan
       const restored = await restoreProject(record);
       setProject(restored);
       setSelectedSavedProject(id);
+      setConfirmActivePackage(false);
+      setFullWorkflowTaskCount(0);
       setPrepared(null); setEvaluation(null);
       setNotice("Loaded " + restored.project_name + " with " + restored.source_documents.length + " source document(s) and " + restored.approved_examples.length + " approved example(s).");
     } catch (err) { setError(err instanceof Error ? err.message : String(err)); }
@@ -232,6 +239,8 @@ export const SourceBackedDataPipelinePanel: React.FC<SourceBackedDataPipelinePan
     setProject(blankProject());
     setSelectedSavedProject("");
     setManualText(""); setManualSource(""); setManualPage("1");
+    setConfirmActivePackage(false);
+    setFullWorkflowTaskCount(0);
     setPrepared(null); setEvaluation(null); setError(""); setNotice("New project workspace.");
   };
 
