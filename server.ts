@@ -9,7 +9,6 @@ import {
   runDesignGenerate,
   runDesignRefine,
 } from './server/aiHandlers.ts';
-import { registerTrainingLedgerRoutes } from './server/trainingLedger.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -29,9 +28,6 @@ function handleApiError(res: express.Response, err: unknown) {
 async function createServer() {
   const app = express();
   app.use(express.json({ limit: '10mb' }));
-
-  // Keep the immutable source/revision ledger available in local and Vercel Express runtimes.
-  registerTrainingLedgerRoutes(app);
 
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true, model: DEFAULT_MODEL, referenceCorpusCount: 9 });
