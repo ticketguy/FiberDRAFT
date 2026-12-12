@@ -1,13 +1,16 @@
 import React, { useState } from "react";
 import { BrainCircuit, Check, Database, Info, Sliders } from "lucide-react";
 import { SourceBackedDataPipelinePanel } from "./SourceBackedDataPipelinePanel";
+import type { EngineeringPackage } from "../types/engineering";
 
 interface TrainingStudioPanelProps {
+  activePackage: EngineeringPackage;
   customModelId: string;
   onUpdateCustomModelId: (modelId: string) => void;
 }
 
 export const TrainingStudioPanel: React.FC<TrainingStudioPanelProps> = ({
+  activePackage,
   customModelId,
   onUpdateCustomModelId,
 }) => {
@@ -53,7 +56,7 @@ export const TrainingStudioPanel: React.FC<TrainingStudioPanelProps> = ({
             <p className="mt-0.5 text-xs text-slate-600">This is the only data-preparation workflow in this screen. Create one source project, verify its evidence, approve the examples, then prepare and export the dataset.</p>
           </div>
         </div>
-        <SourceBackedDataPipelinePanel />
+        <SourceBackedDataPipelinePanel activePackage={activePackage} />
       </section>
 
       <section className="rounded-lg border border-slate-200 bg-white p-5 space-y-4">
@@ -84,8 +87,8 @@ export const TrainingStudioPanel: React.FC<TrainingStudioPanelProps> = ({
             <p className="mt-1 text-[11px] leading-relaxed text-slate-600"><strong>train.jsonl</strong> is the file to train on. Keep <strong>validation.jsonl</strong> and <strong>test.jsonl</strong> out of the training file; they are held back for model selection and independent checks. Little Fig's current basic training flow loads one dataset file, so do not combine these splits.</p>
           </div>
           <div className="rounded-md border border-slate-200 p-3">
-            <h4 className="text-xs font-bold text-slate-900">What this dataset teaches today</h4>
-            <p className="mt-1 text-[11px] leading-relaxed text-slate-600">The current task is route-topology interpretation: ordered site chains, node roles, intermediate sites, route endpoints, route names and source-backed alignment/schedule details. It does not yet train sheet layout, BoQ generation or CAD geometry. FiberDraft's deterministic geometry and CAD engine still owns coordinates and drawing calculations.</p>
+            <h4 className="text-xs font-bold text-slate-900">Full engineering task coverage</h4>
+            <p className="mt-1 text-[11px] leading-relaxed text-slate-600">The training bundle includes full project packages, project profiles, asset schedules, route and GIS geometry, CAD sheet layouts and scene graphs, cable/drum plans, network topology, optical loss budgets, BoQ and engineering QA. These are separate task-labelled examples in the same chat dataset.</p>
           </div>
         </div>
 
