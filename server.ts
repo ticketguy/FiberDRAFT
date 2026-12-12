@@ -60,7 +60,47 @@ async function createServer() {
     }
   });
 
-  if (process.env.NODE_ENV !== 'production') {
+  if (process.env.VERCEL) {
+    // Vercel's Express adapter runs this app as a serverless function.
+    // Include dist/** in the function bundle and serve built files directly;
+    // do not rely on express.static() or build-time public/ staging here.
+    const distDir = path.resolve(__dirname, 'dist');
+    const sendBuiltFile = (
+      relativePath: string,
+      res: express.Response,
+      next: express.NextFunction
+    ) => {
+      const filePath = path.resolve(distDir, relativePath);
+      if (!filePath.startsWith(distDir + path.sep)) {
+        res.status(400).json({ error: 'Invalid asset path.' });
+        return;
+      }
+      res.sendFile(filePath, (err) => {
+        if (err && !res.headersSent) next(err);
+      });
+    };
+
+    app.get('*', (req, res, next) => {
+      const relativePath = req.path.replace(/^\\/+/, '');
+      if (relativePath === 'api' || relativePath.startsWith('api/')) {
+        res.status(404).json({ error: 'API route not found.' });
+        return;
+      }
+
+      const candidate = relativePath || 'index.html';
+      const filePath = path.resolve(distDir, candidate);
+      if (!filePath.startsWith(distDir + path.sep)) {
+        res.status(400).json({ error: 'Invalid asset path.' });
+        return;
+      }
+
+      res.sendFile(filePath, { dotfiles: 'deny' }, (err) => {
+        if (err && !res.headersSent) {
+          sendBuiltFile('index.html', res, next);
+        }
+      });
+    });
+  } else if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },
