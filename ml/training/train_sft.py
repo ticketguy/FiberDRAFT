@@ -1,13 +1,10 @@
 #!/usr/bin/env python3
-"""LoRA supervised fine-tuning for FiberDraft decision/patch outputs.
+"""Locally fine-tune the FiberDraft model on source-validated JSONL splits.
 
-Consumes the project-safe JSONL emitted by ml/prepare_dataset.py. The assistant
-target is a constrained FiberDraft engineering response, never a full geometry
-package. Coordinates, chainage, UTM projection and CAD compilation remain owned
-by FiberDraft's deterministic engine.
-
-This script is designed for Vertex AI CustomContainerTrainingJob but can also run
-locally. It does not deploy a model.
+Consumes the messages-format train/validation/test files exported by FiberDraft's
+Source-to-Training Pipeline. All paths and model artifacts stay on the local
+runtime (including a Colab GPU runtime). This script does not upload data, create
+cloud jobs, or deploy a model.
 """
 
 from __future__ import annotations
@@ -16,14 +13,12 @@ import argparse
 import hashlib
 import inspect
 import json
-import os
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 import torch
-from google.cloud import storage
 from peft import LoraConfig, get_peft_model
 from transformers import (
     AutoModelForMultimodalLM,
@@ -59,10 +54,19 @@ class JsonlTorchDataset(torch.utils.data.Dataset):
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base-model", default="Qwen/Qwen3.5-0.8B-Base")
-    parser.add_argument("--train-uri", default=os.getenv("AIP_TRAINING_DATA_URI", ""))
-    parser.add_argument("--validation-uri", default=os.getenv("AIP_VALIDATION_DATA_URI", ""))
-    parser.add_argument("--test-uri", default=os.getenv("AIP_TEST_DATA_URI", ""))
-    parser.add_argument("--output-dir", default="/tmp/fibredraft-adapter")
+    parser.add_argument(
+        "--train-jsonl", "--train-uri", dest="train_uri", required=True,
+        help="Local train.jsonl exported from FiberDraft's Source-to-Training Pipeline.",
+    )
+    parser.add_argument(
+        "--validation-jsonl", "--validation-uri", dest="validation_uri", required=True,
+        help="Local validation.jsonl exported from the same prepared dataset.",
+    )
+    parser.add_argument(
+        "--test-jsonl", "--test-uri", dest="test_uri", default="",
+        help="Optional local held-out test.jsonl from the same prepared dataset.",
+    )
+    parser.add_argument("--output-dir", default="./fibredraft-adapter")
     parser.add_argument("--max-seq-length", type=int, default=8192)
     parser.add_argument("--epochs", type=float, default=3.0)
     parser.add_argument("--learning-rate", type=float, default=2e-4)
@@ -89,23 +93,14 @@ def sha256_file(path: Path) -> str:
     return digest.hexdigest()
 
 
-def download_uri(uri_or_path: str, destination: Path) -> Path:
-    value = uri_or_path.strip()
+def resolve_local_file(path_value: str, argument_name: str) -> Path:
+    value = path_value.strip()
     if not value:
-        raise ValueError("Missing dataset URI. Provide --train-uri/--validation-uri or Vertex AI dataset URI env vars.")
-    if not value.startswith("gs://"):
-        path = Path(value).expanduser().resolve()
-        if not path.is_file():
-            raise FileNotFoundError(f"Dataset file not found: {path}")
-        return path
-
-    bucket_name, _, blob_name = value[5:].partition("/")
-    if not bucket_name or not blob_name:
-        raise ValueError(f"Expected a gs://bucket/object URI, got {value}")
-    client = storage.Client(project=os.getenv("GCP_PROJECT_ID") or os.getenv("GOOGLE_CLOUD_PROJECT") or None)
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    client.bucket(bucket_name).blob(blob_name).download_to_filename(str(destination))
-    return destination
+        raise ValueError(f"Missing {argument_name}; provide a local JSONL file path.")
+    path = Path(value).expanduser().resolve()
+    if not path.is_file():
+        raise FileNotFoundError(f"{argument_name} does not exist: {path}")
+    return path
 
 
 def read_jsonl(path: Path) -> list[dict[str, Any]]:
@@ -281,24 +276,6 @@ def encode_rows(
     return JsonlTorchDataset(encoded), skipped
 
 
-def upload_directory(local_dir: Path, gcs_uri: str) -> None:
-    if not gcs_uri.startswith("gs://"):
-        raise ValueError(f"AIP_MODEL_DIR must be a gs:// URI, got {gcs_uri}")
-    bucket_name, _, prefix = gcs_uri[5:].partition("/")
-    if not bucket_name:
-        raise ValueError(f"Invalid GCS model output URI: {gcs_uri}")
-    prefix = prefix.strip("/")
-    client = storage.Client(project=os.getenv("GCP_PROJECT_ID") or os.getenv("GOOGLE_CLOUD_PROJECT") or None)
-    bucket = client.bucket(bucket_name)
-
-    for path in local_dir.rglob("*"):
-        if not path.is_file():
-            continue
-        relative = path.relative_to(local_dir).as_posix()
-        blob_name = f"{prefix}/{relative}" if prefix else relative
-        bucket.blob(blob_name).upload_from_filename(str(path))
-
-
 def main() -> int:
     args = parse_args()
     if args.max_seq_length < 512:
@@ -306,10 +283,9 @@ def main() -> int:
     if args.batch_size < 1 or args.gradient_accumulation_steps < 1:
         raise ValueError("Batch size and gradient accumulation must both be positive.")
 
-    local_data_dir = Path("/tmp/fibredraft-data")
-    train_path = download_uri(args.train_uri, local_data_dir / "train.jsonl")
-    validation_path = download_uri(args.validation_uri, local_data_dir / "validation.jsonl")
-    test_path = download_uri(args.test_uri, local_data_dir / "test.jsonl") if args.test_uri.strip() else None
+    train_path = resolve_local_file(args.train_uri, "--train-jsonl")
+    validation_path = resolve_local_file(args.validation_uri, "--validation-jsonl")
+    test_path = resolve_local_file(args.test_uri, "--test-jsonl") if args.test_uri.strip() else None
 
     train_records = read_jsonl(train_path)
     validation_records = read_jsonl(validation_path)
@@ -451,12 +427,7 @@ def main() -> int:
         encoding="utf-8",
     )
 
-    model_output_uri = os.getenv("AIP_MODEL_DIR", "").strip()
-    if model_output_uri:
-        upload_directory(final_model_dir, model_output_uri)
-        print(f"Uploaded adapter and manifest to {model_output_uri}")
-    else:
-        print(f"Saved adapter locally at {final_model_dir}")
+    print(f"Saved adapter and manifest locally at {final_model_dir}")
 
     print(json.dumps({"validation_metrics": validation_metrics, "test_metrics": test_metrics}, indent=2, default=str))
     return 0
