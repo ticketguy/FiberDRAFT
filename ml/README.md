@@ -26,18 +26,32 @@ The split files are already in the chat `messages` JSONL format:
 
 Each row has a `messages` array (user prompt plus assistant engineering target) and provenance metadata. The source pipeline has already prepared and validated these rows; do not run the app exports through `ml/prepare_dataset.py`, which converts a different revision-pair contract.
 
-The bundle also contains `manifest.json`, `source_evidence_audit.json`, `source_manifest.json`, per-project extracted evidence, and the original uploaded source documents under `source_files/`. The current supervised target is route-topology interpretation; it does not train sheet composition, BoQ generation or CAD geometry.
+The bundle also contains `manifest.json`, `source_evidence_audit.json`, `source_manifest.json`, per-project extracted evidence, and the original uploaded source documents under `source_files/`.
+
+The full engineering workflow export includes task-labelled examples for:
+
+- Complete FiberDraft engineering packages and project profiles.
+- Route and asset schedules, sites, nodes, crossings and landmarks.
+- GIS route geometry and independent route legs.
+- CAD sheet descriptors, strip-map scene graphs, layout objects and matchlines.
+- Cable/drum planning, slack, splice allocation and drum sections.
+- Network topology, splice schedules and optical link-loss budgets.
+- BoQ / material take-off generation.
+- Deterministic engineering QA reports and recorded QA issues.
+- Source-backed HLD-to-LLD route-topology examples.
+
+These task types are mixed in each project-level split. Every example retains its task type, source manifest and engineer approval record.
 
 ## Train with Little Fig
 
 The current FiberDraft export format is directly compatible with Little Fig's `FigTrainer`: it accepts local JSONL files in `messages` chat format and applies assistant-only loss masking. The provenance metadata remains in each row for auditability; the trainer tokenizes the chat messages.
 
 1. Export the complete ZIP from FiberDraft and extract it on the machine/Colab runtime running Little Fig.
-2. In Little Fig Fine-tuning Studio, upload/select `train.jsonl` as the training dataset.
-3. Keep `validation.jsonl` and `test.jsonl` separate. The current basic Little Fig training flow loads one training file; do not merge held-out examples into it.
-4. After training, generate predictions for the held-out test prompts and use FiberDraft's held-out engineering evaluator to check route topology against the approved source targets.
+2. In Little Fig Fine-tuning Studio, upload/select `train.jsonl` as the training dataset. It contains multiple task types distinguished by the `metadata.task_type` field and explicit instructions in each user message.
+3. Keep `validation.jsonl` and `test.jsonl` separate. Do not merge held-out projects into the training file.
+4. After training, evaluate each task family against held-out projects. Use the source-backed route evaluator for HLD-to-LLD predictions and the deterministic FiberDraft validation/engineering reports for geometry, CAD layout, cable/drum, topology and BoQ outputs.
 
-This is a file handoff, not an automatic app-to-engine connection. FiberDraft prepares the engineering dataset; Little Fig runs the training.
+This is a file handoff: FiberDraft prepares and validates the full engineering dataset; Little Fig runs the training.
 
 
 ## Alternative: train with this repository's Transformers/PEFT runner
@@ -57,7 +71,7 @@ python ml/training/train_sft.py \
   --output-dir ./fibredraft-adapter
 ```
 
-The trainer reads local files and saves the PEFT adapter, processor files and training manifest beneath `./fibredraft-adapter/adapter`. It does not upload the dataset or adapter anywhere. The initial experiment accepts text-only training messages; raw PDF/drawing image training is a separate future workstream.
+The trainer reads local files and saves the PEFT adapter, processor files and training manifest beneath `./fibredraft-adapter/adapter`. It does not upload the dataset or adapter anywhere. Structured geometry, scene graphs, schedules and reports are serialized as JSON inside the chat messages.
 
 The base checkpoint is an experimental starting point, not a production-model decision. Do not connect an adapter to live inference until the held-out and independent GIS/OSP engineering checks pass.
 
@@ -82,13 +96,15 @@ The evaluator writes `evaluation-report.json` and `predictions.jsonl` locally. I
 - Source order and geographic proximity are never silently promoted into a confirmed route direction or alignment association.
 - Suggested third-party landmark records are excluded unless verified.
 - Train, validation and test are separated by whole projects to prevent project-level leakage.
-- Model targets contain engineering decisions, not GPS coordinates, UTM coordinates, chainage, polylines or geometry. FiberDraft's deterministic geospatial/CAD engine remains responsible for those.
+- Full-workflow supervision includes approved GPS/UTM coordinates, route polylines, geometry and CAD scene-graph outputs where these are part of the reviewed target.
+- Model-generated geometry, chainage and sheet layouts must pass FiberDraft's deterministic geospatial/CAD validation before they can be used in an engineering deliverable.
+- Cable/drum quantities, topology reports and BoQ targets are derived from approved project packages and preserved as supervised examples.
 - An unapproved or incomplete example must be corrected at source in the application before it can be exported as approved training data.
 
 ## Optional revision-pair converter
 
 `ml/prepare_dataset.py` supports a separate provenance-rich JSONL format described by `schemas/training_pair.schema.json`. It is not part of the current application export path. For that optional format, source references use logical `local://references/<sha256>/<filename>` identifiers which resolve through the corresponding exported source bundle; they are not network URLs.
 
-## Current boundary
+## End-to-end model lifecycle
 
-FiberDraft prepares, validates and exports the data. The local/Colab training runtime consumes the exports, produces an adapter and evaluates it. Model deployment/inference binding remains a separate decision after the model passes the engineering acceptance gates.
+FiberDraft prepares and validates the full engineering task dataset. Little Fig consumes the exported chat JSONL and trains the model/adapter. The trained model can then be evaluated task-by-task against held-out real projects and connected to live inference only after its geometry, CAD, topology, quantity and QA outputs pass the engineering acceptance process.
