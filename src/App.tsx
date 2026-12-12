@@ -54,6 +54,14 @@ import {
   listSavedProjects,
   saveProjectSnapshot,
 } from './lib/projectWorkspace';
+import {
+  registerManualReference,
+  saveTrainingRevision,
+  submitTrainingApproval,
+  TrainingApprovalRecord,
+  TrainingRevisionKind,
+  TrainingRootReference,
+} from './lib/trainingLedgerClient';
 import { SheetRenderer } from './components/sheets/SheetRenderer';
 import { CadToolMode, StripCanvasEditCallbacks } from './components/sheets/StripMapSheetSvg';
 import { GoogleEarthGlobeView } from './components/GoogleEarthGlobeView';
@@ -70,6 +78,53 @@ import { EngineeringSuitePanel } from './components/EngineeringSuitePanel';
 const STORAGE_KEY = 'fibredraft_active_package_v3';
 const CORPUS_STORAGE_KEY = 'fibredraft_custom_training_corpus_v1';
 const MODEL_STORAGE_KEY = 'fibredraft_custom_model_id_v1';
+const TRAINING_LINEAGE_STORAGE_KEY = 'fibredraft_training_lineage_v1';
+
+interface TrainingProjectLineage {
+  rootReferenceId?: string;
+  headRevisionId?: string;
+  lastSnapshotFingerprint?: string;
+}
+
+function loadTrainingLineage(): Record<string, TrainingProjectLineage> {
+  try {
+    const raw = localStorage.getItem(TRAINING_LINEAGE_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function getTrainingProjectId(packageId: string): string {
+  const safeId = packageId.replace(/[^a-zA-Z0-9._-]/g, '-').replace(/^[^a-zA-Z0-9]+/, '');
+  return `fd-${(safeId || 'workspace').slice(0, 117)}`;
+}
+
+function getTrainingPackageSnapshot(pkg: EngineeringPackage): EngineeringPackage {
+  const snapshot = JSON.parse(JSON.stringify(pkg)) as EngineeringPackage;
+  // Suggested Google Places results are navigation cues, not verified training labels.
+  snapshot.landmarks = snapshot.landmarks.filter((landmark) => landmark.source !== 'suggested');
+  return snapshot;
+}
+
+function fingerprintTrainingPackage(pkg: EngineeringPackage): string {
+  const serialized = JSON.stringify(getTrainingPackageSnapshot(pkg));
+  let hash = 2166136261;
+  for (let index = 0; index < serialized.length; index += 1) {
+    hash = Math.imul(hash ^ serialized.charCodeAt(index), 16777619);
+  }
+  return `${serialized.length}-${(hash >>> 0).toString(16)}`;
+}
+
+function createTrainingRevisionId(): string {
+  const randomPart =
+    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID().replace(/-/g, '')
+      : `${Date.now()}-${Math.random().toString(36).slice(2, 12)}`;
+  return `rev-${randomPart}`;
+}
 
 type WorkspaceTab = 'sheets' | 'engineering' | 'map' | 'qa' | 'training';
 
@@ -151,6 +206,14 @@ export default function App() {
   const [undoStack, setUndoStack] = useState<EngineeringPackage[]>([]);
   const [customCorpus, setCustomCorpus] = useState<EngineeringPackage[]>(loadCustomCorpus);
   const [customModelId, setCustomModelId] = useState<string>(loadCustomModelId);
+  const [trainingWriteToken, setTrainingWriteToken] = useState('');
+  const [trainingLineageByProject, setTrainingLineageByProject] =
+    useState<Record<string, TrainingProjectLineage>>(loadTrainingLineage);
+  const trainingLineageByProjectRef = useRef(trainingLineageByProject);
+  const trainingRevisionQueueRef = useRef<Promise<unknown>>(Promise.resolve());
+
+  const trainingProjectId = useMemo(() => getTrainingProjectId(pkg.id), [pkg.id]);
+  const activeTrainingLineage = trainingLineageByProject[pkg.id] || {};
 
   const [activeTab, setActiveTab] = useState<WorkspaceTab>('sheets');
   const [activeSheetNumber, setActiveSheetNumber] = useState<number>(5);
@@ -219,6 +282,15 @@ export default function App() {
   }, [customModelId]);
 
   useEffect(() => {
+    trainingLineageByProjectRef.current = trainingLineageByProject;
+    try {
+      localStorage.setItem(TRAINING_LINEAGE_STORAGE_KEY, JSON.stringify(trainingLineageByProject));
+    } catch {
+      // Lineage can be recovered from the cloud ledger when the token is supplied again.
+    }
+  }, [trainingLineageByProject]);
+
+  useEffect(() => {
     if (activeSheetNumber > sheets.length) {
       setActiveSheetNumber(sheets.length);
     }
@@ -252,14 +324,154 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [activeTab, sheets.length]);
 
+  const updateTrainingLineage = useCallback(
+    (packageId: string, patch: Partial<TrainingProjectLineage>) => {
+      const next = {
+        ...trainingLineageByProjectRef.current,
+        [packageId]: {
+          ...(trainingLineageByProjectRef.current[packageId] || {}),
+          ...patch,
+        },
+      };
+      trainingLineageByProjectRef.current = next;
+      setTrainingLineageByProject(next);
+    },
+    []
+  );
+
+  const queueTrainingRevision = useCallback(
+    (
+      targetPackage: EngineeringPackage,
+      revisionKind: TrainingRevisionKind,
+      instruction?: string
+    ) => {
+      const queued = trainingRevisionQueueRef.current
+        .catch(() => undefined)
+        .then(async () => {
+          const lineage = trainingLineageByProjectRef.current[targetPackage.id];
+          if (!trainingWriteToken.trim() || !lineage?.rootReferenceId || !lineage.headRevisionId) {
+            return null;
+          }
+
+          const snapshotFingerprint = fingerprintTrainingPackage(targetPackage);
+          if (lineage.lastSnapshotFingerprint === snapshotFingerprint) return null;
+
+          const revisionId = createTrainingRevisionId();
+          const saved = await saveTrainingRevision(
+            getTrainingProjectId(targetPackage.id),
+            {
+              revisionId,
+              parentRevisionId: lineage.headRevisionId,
+              rootReferenceId: lineage.rootReferenceId,
+              revisionKind,
+              instruction: instruction || 'Record the latest FiberDraft engineering package revision.',
+              modelContext: { provider: 'FiberDraft', modelId: customModelId || undefined },
+              engineeringPackage: getTrainingPackageSnapshot(targetPackage),
+            },
+            trainingWriteToken
+          );
+
+          updateTrainingLineage(targetPackage.id, {
+            headRevisionId: saved.revisionId,
+            lastSnapshotFingerprint: snapshotFingerprint,
+          });
+          return saved;
+        });
+
+      trainingRevisionQueueRef.current = queued.catch(() => undefined);
+      return queued;
+    },
+    [customModelId, trainingWriteToken, updateTrainingLineage]
+  );
+
+  const handleRegisterManualReference = useCallback(
+    async (file: File): Promise<TrainingRootReference> => {
+      const reference = await registerManualReference(trainingProjectId, file, trainingWriteToken);
+      updateTrainingLineage(pkg.id, {
+        rootReferenceId: reference.rootReferenceId,
+        headRevisionId: undefined,
+        lastSnapshotFingerprint: undefined,
+      });
+      return reference;
+    },
+    [pkg.id, trainingProjectId, trainingWriteToken, updateTrainingLineage]
+  );
+
+  const handleLinkActivePackageAsReference = useCallback(
+    async (rootReferenceId: string, sourceFileName?: string): Promise<string> => {
+      if (!trainingWriteToken.trim()) {
+        throw new Error('Enter the training write token before linking the original package.');
+      }
+      const lineage = trainingLineageByProjectRef.current[pkg.id];
+      if (lineage?.rootReferenceId !== rootReferenceId) {
+        throw new Error('The registered source reference does not match the active project.');
+      }
+      if (lineage.headRevisionId) return lineage.headRevisionId;
+
+      const revisionId = createTrainingRevisionId();
+      const isHldSource = /\.(kmz|kml)$/i.test(sourceFileName || '');
+      const saved = await saveTrainingRevision(
+        trainingProjectId,
+        {
+          revisionId,
+          rootReferenceId,
+          revisionKind: isHldSource ? 'hld_kmz' : 'manual_reference',
+          instruction: sourceFileName
+            ? `Immutable starting package snapshot linked to original source ${sourceFileName}.`
+            : 'Immutable starting package snapshot linked to the registered original source.',
+          modelContext: { provider: 'FiberDraft', modelId: 'baseline-snapshot' },
+          engineeringPackage: getTrainingPackageSnapshot(pkg),
+        },
+        trainingWriteToken
+      );
+
+      updateTrainingLineage(pkg.id, {
+        rootReferenceId,
+        headRevisionId: saved.revisionId,
+        lastSnapshotFingerprint: fingerprintTrainingPackage(pkg),
+      });
+      return saved.revisionId;
+    },
+    [pkg, trainingProjectId, trainingWriteToken, updateTrainingLineage]
+  );
+
+  const handleApproveTrainingRevision = useCallback(
+    (
+      revisionId: string,
+      approvedBy: string,
+      status: 'approved' | 'rejected',
+      qaSummary?: string
+    ): Promise<TrainingApprovalRecord> =>
+      submitTrainingApproval(
+        trainingProjectId,
+        revisionId,
+        approvedBy,
+        status,
+        trainingWriteToken,
+        qaSummary
+      ),
+    [trainingProjectId, trainingWriteToken]
+  );
+
   const commitPackageChange = useCallback(
-    (nextPkg: EngineeringPackage, note?: string) => {
+    (
+      nextPkg: EngineeringPackage,
+      note?: string,
+      revisionKind: TrainingRevisionKind = 'human_edit'
+    ) => {
       setUndoStack((prev) => [...prev.slice(-14), pkg]);
       setPkg(nextPkg);
       setErrorMessage(null);
       if (note) setStatusMessage(note);
+
+      void queueTrainingRevision(nextPkg, revisionKind, note).catch((err) => {
+        console.warn('[FiberDraft Training Ledger] Revision save failed:', err);
+        setStatusMessage(
+          `Package updated locally; cloud revision save failed: ${err instanceof Error ? err.message : 'training storage unavailable'}`
+        );
+      });
     },
-    [pkg]
+    [pkg, queueTrainingRevision]
   );
 
   const handleUndo = () => {
@@ -267,6 +479,9 @@ export default function App() {
     const previous = undoStack[undoStack.length - 1];
     setUndoStack((prev) => prev.slice(0, -1));
     setPkg(previous);
+    void queueTrainingRevision(previous, 'human_edit', 'Reverted to the previous engineering package revision.').catch((err) => {
+      console.warn('[FiberDraft Training Ledger] Undo revision save failed:', err);
+    });
     setStatusMessage('Reverted last design revision.');
     setErrorMessage(null);
   };
@@ -851,7 +1066,8 @@ export default function App() {
 
       commitPackageChange(
         completePkg,
-        `Generated ${buildSheetIndex(completePkg).length}-sheet ${completePkg.meta.stage} package from ${kmz.fileName}.`
+        `Generated ${buildSheetIndex(completePkg).length}-sheet ${completePkg.meta.stage} package from ${kmz.fileName}.`,
+        'model_inference'
       );
       setActiveSheetNumber(5);
       setActiveTab('sheets');
@@ -1058,7 +1274,7 @@ export default function App() {
       next.aiSummary = patch.changeSummary || 'Updated engineering package.';
       next.updatedAt = new Date().toISOString();
 
-      commitPackageChange(next, next.aiSummary);
+      commitPackageChange(next, next.aiSummary, 'gemini_edit');
     } catch (err) {
       setErrorMessage(
         err instanceof Error ? err.message : 'Unable to apply design instruction.'
@@ -1126,7 +1342,8 @@ export default function App() {
           aiSummary: data.auditSummary || pkg.aiSummary,
           updatedAt: new Date().toISOString(),
         },
-        data.auditSummary || `Completed AI audit: ${auditedIssues.length} findings.`
+        data.auditSummary || `Completed AI audit: ${auditedIssues.length} findings.`,
+        'qa_audit'
       );
     } catch (err) {
       setErrorMessage(err instanceof Error ? err.message : 'Unable to run QA audit.');
@@ -1503,6 +1720,14 @@ export default function App() {
               onAddCurrentToCorpus={handleAddCurrentToCorpus}
               onRemoveCustomPackage={handleRemoveCustomPackage}
               onLoadPackage={handleLoadReferencePackage}
+              trainingWriteToken={trainingWriteToken}
+              onTrainingWriteTokenChange={setTrainingWriteToken}
+              projectId={trainingProjectId}
+              rootReferenceId={activeTrainingLineage.rootReferenceId}
+              headRevisionId={activeTrainingLineage.headRevisionId}
+              onRegisterManualReference={handleRegisterManualReference}
+              onLinkActivePackageAsReference={handleLinkActivePackageAsReference}
+              onApproveTrainingRevision={handleApproveTrainingRevision}
             />
           )}
         </main>
