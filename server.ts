@@ -1163,9 +1163,31 @@ Return only concrete, verified findings based strictly on the provided data.`,
   });
 
   if (process.env.VERCEL) {
-    // Vercel serves files from public/ through its CDN. The build script stages
-    // Vite's dist/ output there; Express remains responsible for the /api routes.
-    // The current FiberDraft client is a single-page workspace rooted at /.
+    // Vercel's Express adapter forwards app requests to this function. Bundle
+    // dist/** into the function and serve the Vite SPA shell and hashed assets.
+    const distDir = path.resolve(__dirname, 'dist');
+    const sendBuiltFile = (
+      relativePath: string,
+      res: express.Response,
+      next: express.NextFunction
+    ) => {
+      const filePath = path.resolve(distDir, relativePath);
+      if (!filePath.startsWith(distDir + path.sep)) {
+        return res.status(400).json({ error: 'Invalid asset path.' });
+      }
+      res.sendFile(filePath, (err) => {
+        if (err && !res.headersSent) next();
+      });
+    };
+
+    app.get('/', (_req, res, next) => sendBuiltFile('index.html', res, next));
+    app.get('/index.html', (_req, res, next) => sendBuiltFile('index.html', res, next));
+    app.get('/assets/*', (req, res, next) => {
+      sendBuiltFile(path.join('assets', req.params[0]), res, next);
+    });
+    app.get('/src/assets/*', (req, res, next) => {
+      sendBuiltFile(path.join('src', 'assets', req.params[0]), res, next);
+    });
     app.get('*', (_req, res) => {
       res.status(404).json({ error: 'Route not found.' });
     });
