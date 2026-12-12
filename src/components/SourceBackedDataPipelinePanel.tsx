@@ -652,21 +652,22 @@ export const SourceBackedDataPipelinePanel: React.FC<SourceBackedDataPipelinePan
       }
       zip.file("source_manifest.json", JSON.stringify(sourceManifest, null, 2) + "\n");
       zip.file("README.txt",
-        "FiberDraft source-backed route topology dataset\n\n" +
+        "FiberDraft full engineering workflow dataset\n\n" +
         "LITTLE FIG: Extract this ZIP, then select train.jsonl as the local JSONL training file in Little Fig Fine-tuning Studio. Little Fig FigTrainer supports chat messages JSONL and supervises assistant replies. Do not combine validation.jsonl or test.jsonl with train.jsonl.\n\n" +
-        "This bundle contains approved train/validation/test JSONL splits, a preparation manifest, source-evidence audit, extracted source metadata and original uploaded source documents. Each example was explicitly approved by a named reviewer.\n\n" +
-        "Projects are separated as whole groups to prevent project leakage. Keep validation and held-out test projects outside training. This bundle prepares data only; it does not start a training run.\n"
+        "The mixed-task dataset covers complete FiberDraft project packages, project profiles, asset schedules, route geometry, CAD sheet descriptors and strip-map scene graphs, cable/drum planning, network topology and optical loss budgets, BoQ/material take-off generation, engineering QA, and source-backed HLD-to-LLD route topology.\n\n" +
+        "Geometry is included in engineer-reviewed targets. Model-generated coordinates, chainage, route geometry and CAD layouts must still pass FiberDraft's deterministic engineering validation before use in deliverables.\n\n" +
+        "The bundle contains approved train/validation/test JSONL splits, a task-coverage manifest, source-evidence audit, extracted source metadata and original uploaded source documents. Every example has a named reviewer and approval record. Keep all projects in their assigned split to prevent leakage. This bundle prepares data only; it does not start a training run.\n"
       );
       const blob = await zip.generateAsync({ type: "blob", compression: "DEFLATE" });
-      download(blob, "fibredraft_source_backed_route_topology_dataset.zip");
-      setNotice("Exported complete source-backed bundle: three splits, manifest, evidence audit, extracted source records and original uploaded source files.");
+      download(blob, "fibredraft_full_engineering_training_dataset.zip");
+      setNotice("Exported full engineering training bundle: task-labelled splits, task coverage manifest, evidence audit, extracted source records and original uploaded source files.");
     } catch (err) { setError(err instanceof Error ? err.message : String(err)); }
     finally { setBusy(false); }
   };
 
   const exportSplit = (split: RouteTopologySplit) => {
     if (!prepared) return;
-    download(new Blob([fileJsonl(prepared.splits[split])], { type: "application/jsonl;charset=utf-8" }), "fibredraft_route_topology_" + split + ".jsonl");
+    download(new Blob([fileJsonl(prepared.splits[split])], { type: "application/jsonl;charset=utf-8" }), "fibredraft_" + split + ".jsonl");
   };
 
   const runEvaluation = async () => {
