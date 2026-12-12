@@ -965,32 +965,18 @@ export const SourceBackedDataPipelinePanel: React.FC<SourceBackedDataPipelinePan
           <h4 className="text-xs font-bold text-slate-900">2. Create learning examples from this project</h4>
           <p className="mt-1 text-[11px] leading-relaxed text-slate-500">FiberDraft automatically turns the active project into examples for design, asset schedules, route geometry, drawing sheets, cable/drum planning, network topology, BoQ and engineering QA. You do not need to build each example yourself.</p>
         </div>
-        <div className="rounded-md border border-blue-200 bg-blue-50/50 p-3 space-y-2">
-          <div className="text-xs font-bold text-slate-900">Project that will be captured</div>
-          <div className="grid grid-cols-1 gap-2 text-[11px] text-slate-700 md:grid-cols-3">
-            <div><span className="text-slate-500">Project</span><div className="font-semibold">{activePackage.meta.projectTitle || "Untitled project"}</div></div>
-            <div><span className="text-slate-500">Fibre code</span><div className="font-semibold">{activePackage.meta.fibreCode || "Not set"}</div></div>
-            <div><span className="text-slate-500">Design stage</span><div className="font-semibold">{activePackage.meta.stage}</div></div>
-          </div>
-          <div className="grid grid-cols-2 gap-2 text-[10px] text-slate-600 md:grid-cols-4">
-            <span>{activePackage.routes.length} route legs</span>
-            <span>{activePackage.routeGeometries?.length ?? 0} route geometries</span>
-            <span>{activePackage.sites.length} sites</span>
-            <span>{activePackage.nodes.length} chambers/nodes</span>
-            <span>{activePackage.crossings.length} crossings</span>
-            <span>{activePackage.landmarks.length} landmarks</span>
-            <span>{activePackage.nodes.length ? Math.max(...activePackage.nodes.map((node) => node.sheetGroup)) : 0} strip groups</span>
-          </div>
+        <div className="rounded-md border border-blue-200 bg-blue-50/50 p-3 space-y-3">
+          <p className="text-[11px] leading-relaxed text-slate-700">This uses the open FiberDraft project shown above and creates the learning examples automatically. You do not need to enter each route, asset, BoQ item or drawing sheet again.</p>
           <label className="flex items-start gap-2 border-t border-blue-100 pt-2 text-[11px] text-slate-700">
             <input type="checkbox" checked={confirmActivePackage} onChange={(event) => setConfirmActivePackage(event.target.checked)} />
             <span>I checked that this is the right project and that its engineering data has been reviewed against the files I uploaded.</span>
           </label>
           <button type="button" onClick={() => void approveFullEngineeringWorkflow()} disabled={busy || !project.project_id || !project.source_documents.length || !project.reviewer.trim() || !confirmActivePackage} className="inline-flex items-center gap-2 rounded-md bg-blue-700 px-3 py-2 text-xs font-semibold text-white disabled:opacity-40">
-            <ShieldCheck className="h-3.5 w-3.5" />Capture &amp; approve full engineering workflow
+            <ShieldCheck className="h-3.5 w-3.5" />Capture this project
           </button>
-          <p className="text-[10px] leading-relaxed text-slate-500">FiberDraft creates the learning examples automatically. Its engineering checks remain in control of coordinates, chainage and CAD outputs; the model does not bypass those checks.</p>
+          <p className="text-[10px] leading-relaxed text-slate-500">Creates examples for the full engineering workflow. It does not train the model.</p>
         </div>
-        {fullWorkflowTaskCount > 0 && <p className="text-[11px] font-semibold text-emerald-800">{fullWorkflowTaskCount} full-workflow task examples were added for the active package revision.</p>}
+        {fullWorkflowTaskCount > 0 && <p className="text-[11px] font-semibold text-emerald-800">{fullWorkflowTaskCount} learning examples created from this project revision.</p>}
       </div>
 
       {error && <div className="flex items-start gap-2 rounded-md border border-red-200 bg-red-50 p-3 text-xs text-red-800"><XCircle className="h-4 w-4 shrink-0" /><span className="whitespace-pre-wrap">{error}</span></div>}
