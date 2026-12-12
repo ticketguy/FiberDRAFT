@@ -1,8 +1,8 @@
 export type DesignStage = 'HLD' | 'LLD' | 'AS-BUILT';
 
-export type TitleBlockStyle = 'MTN_BAYOBAB' | 'BAYOBAB_ICHIEM';
+export type TitleBlockStyle = 'CUSTOM' | 'MTN_BAYOBAB' | 'BAYOBAB_ICHIEM';
 export type DraftingStyle = 'VECTOR_URBAN' | 'HIGHWAY_LONGHAUL';
-export type NodePrefix = 'HH' | 'MH' | 'EO-' | 'JE-';
+export type NodePrefix = string;
 export type DistributionStyle = 'INLINE' | 'STACKED_WITH_LENGTHS';
 export type CrossingKind = 'THRUSTBORING' | 'CULVERT' | 'DRAINAGE' | 'ROAD_CROSSING';
 export type LandmarkSource = 'pinned' | 'suggested' | 'user-edit';
@@ -147,6 +147,21 @@ export interface HandholeNode {
   description?: string;
   originalCoordinates?: CoordinatePoint3D;
   extendedData?: Record<string, string>;
+  // Deterministic cable & slack engineering metadata
+  slackMeters?: number;
+  slackReason?: 'ODF_SITE' | 'JOINT_SPLICE' | 'MAINTENANCE_COIL' | 'NONE';
+  cableIntervalMeters?: number;
+  cableCumulativeMeters?: number;
+  drumNumber?: number;
+  // Audited field-verification lifecycle trail
+  verificationHistory?: VerificationHistoryEntry[];
+}
+
+export interface VerificationHistoryEntry {
+  timestamp: string;
+  fromStatus: AssetLifecycleStatus;
+  toStatus: AssetLifecycleStatus;
+  note?: string;
 }
 
 export interface ThrustBoringCrossing {
@@ -349,6 +364,8 @@ export interface EngineeringPackage {
   coordinateSystem?: CoordinateSystemReport;
   sceneEdits?: Record<number, SheetEditState>;
   qaIssues: QaIssue[];
+  cableConfig?: CableCalculatorConfig;
+  revisionLabel?: string;
   aiSummary?: string;
   sourceFileName?: string;
   updatedAt: string;
@@ -448,3 +465,197 @@ export interface ReferenceBlueprintRecord {
   qaSignature: string;
   loadablePackage?: EngineeringPackage;
 }
+
+// --- Milestone 2: Deterministic Cable, Drum, Slack, Topology, Optical Loss & BoQ Types ---
+
+export type SpacingPresetId = '480_FOR_500' | '450_FOR_500' | '950_FOR_1000' | 'CUSTOM';
+
+export interface CableCalculatorConfig {
+  presetId: SpacingPresetId;
+  nominalSpanMeters: number; // e.g., 500 or 1000
+  effectiveTrenchSpacingMeters: number; // e.g., 480, 450, or 950
+  drumLengthMeters: number; // e.g., 2000, 3000, 4000
+  chamberSlackMeters: number; // slack coil left inside standard handhole/manhole
+  slackEveryNChambers: number; // e.g., 1 (every chamber) or 2 (every 2nd chamber)
+  jointSpliceSlackMeters: number; // total splice loop at a Joint Box (e.g., 30m = 15m each side)
+  odfSiteSlackMeters: number; // riser + rack coil at ODF/tower sites (e.g., 30m)
+  trenchSagPercent: number; // routing undulations/depth drops (e.g., 1.5%)
+  drumSafetyReserveMeters: number; // buffer kept before cutting drum (e.g., 50m)
+}
+
+export interface NodeCableAllocation {
+  nodeId: string;
+  routeGeometryId?: string;
+  trenchIntervalMeters: number;
+  trenchCumulativeMeters: number;
+  trenchWithSagMeters: number;
+  slackMeters: number;
+  slackReason: 'ODF_SITE' | 'JOINT_SPLICE' | 'MAINTENANCE_COIL' | 'NONE';
+  cableIntervalMeters: number;
+  cableCumulativeMeters: number;
+  drumNumber: number;
+  drumCumulativeMeters: number;
+  drumRemainingMeters: number;
+  isJointBox: boolean;
+  predictedJointBox: boolean;
+  jointCode?: string;
+  jointSerial?: string;
+  isNearOdfSite: boolean;
+}
+
+export interface DrumSection {
+  drumNumber: number;
+  routeGeometryId?: string;
+  startLabel: string;
+  endLabel: string;
+  startNodeId?: string;
+  endNodeId?: string;
+  jointCodeAtEnd?: string;
+  trenchLengthMeters: number;
+  slackMeters: number;
+  cableUsedMeters: number;
+  drumCapacityMeters: number;
+  spareTailMeters: number;
+  utilizationPercent: number;
+  exceedsDrumCapacity: boolean;
+}
+
+export interface CableDrumPlan {
+  config: CableCalculatorConfig;
+  totalTrenchMeters: number;
+  totalSagAllowanceMeters: number;
+  totalChamberSlackMeters: number;
+  totalJointSlackMeters: number;
+  totalOdfSlackMeters: number;
+  totalCableMeters: number;
+  slackOverheadPercent: number;
+  drumsRequired: number;
+  predictedJointCount: number;
+  drums: DrumSection[];
+  nodeAllocations: NodeCableAllocation[];
+  routeCableLengths: Record<string, number>;
+  warnings: string[];
+}
+
+export interface TopologyJunction {
+  id: string;
+  kind: 'RING_CLOSURE' | 'T_BRANCH' | 'END_TO_END' | 'DISCONNECTED';
+  fromRouteId: string;
+  fromRouteName: string;
+  toRouteId: string;
+  toRouteName: string;
+  lat: number;
+  lon: number;
+  gapMeters: number;
+  nearestNodeId?: string;
+}
+
+export interface SpliceScheduleEntry {
+  locationId: string;
+  locationType: 'ODF_SITE' | 'JOINT_BOX';
+  label: string;
+  tubeNumber: number;
+  tubeColor: string;
+  fiberStart: number;
+  fiberEnd: number;
+  fiberColorRange: string;
+  action: 'TERMINATE_ODF' | 'STRAIGHT_SPLICE' | 'BRANCH_DROP';
+  spliceCount: number;
+}
+
+export interface OpticalLinkBudget {
+  routeId: string;
+  routeName: string;
+  aEndSiteId: string;
+  bEndSiteId: string;
+  fiberCount: number;
+  trenchMeters: number;
+  cableMeters: number;
+  jointCount: number;
+  connectorPairs: number;
+  loss1310Db: number;
+  loss1550Db: number;
+  fiberLoss1310Db: number;
+  fiberLoss1550Db: number;
+  spliceLossDb: number;
+  connectorLossDb: number;
+  safetyMarginDb: number;
+  status: 'PASS' | 'REVIEW';
+}
+
+export interface NetworkTopologyReport {
+  topologyType: 'LINEAR' | 'BRANCHED_TREE' | 'RING' | 'MULTI_SEGMENT';
+  fiberCount: number;
+  tubeCount: number;
+  junctions: TopologyJunction[];
+  spliceSchedule: SpliceScheduleEntry[];
+  linkBudgets: OpticalLinkBudget[];
+}
+
+export interface BoqLineItem {
+  itemCode: string;
+  category: 'CABLE' | 'CIVIL' | 'CHAMBERS' | 'CROSSINGS' | 'TERMINATION';
+  description: string;
+  specification: string;
+  unit: string;
+  quantity: number;
+  notes: string;
+}
+
+export interface BoqReport {
+  projectTitle: string;
+  stage: DesignStage;
+  generatedAt: string;
+  totalTrenchMeters: number;
+  totalCableMeters: number;
+  drumsRequired: number;
+  items: BoqLineItem[];
+}
+
+// --- Milestone 3: Field Survey -> As-Built Diff Types ---
+
+export type SurveyDiffStatus = 'MATCHED' | 'SHIFTED' | 'ADDED_IN_SURVEY' | 'MISSING_IN_SURVEY';
+
+export interface SurveyDiffItem {
+  id: string;
+  status: SurveyDiffStatus;
+  designNodeId?: string;
+  surveyName?: string;
+  designLat?: number;
+  designLon?: number;
+  surveyLat?: number;
+  surveyLon?: number;
+  shiftMeters?: number;
+  chainageDeltaMeters?: number;
+  note: string;
+}
+
+export interface SurveyDiffReport {
+  surveyFileName: string;
+  comparedAt: string;
+  designLengthMeters: number;
+  surveyLengthMeters: number;
+  lengthDeltaMeters: number;
+  matchedCount: number;
+  shiftedCount: number;
+  addedCount: number;
+  missingCount: number;
+  maxShiftMeters: number;
+  items: SurveyDiffItem[];
+}
+
+// --- Milestone 5: Local Project Workspace Record ---
+
+export interface SavedProjectRecord {
+  id: string;
+  projectTitle: string;
+  clientName: string;
+  region: string;
+  stage: DesignStage;
+  revisionLabel: string;
+  nodeCount: number;
+  routeMeters: number;
+  updatedAt: string;
+  pkg: EngineeringPackage;
+}
+

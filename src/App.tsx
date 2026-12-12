@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Braces,
+  Calculator,
   ChevronLeft,
   ChevronRight,
   Download,
@@ -12,19 +13,20 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import {
+  AssetLifecycleStatus,
   AssetSymbolKind,
+  CableCalculatorConfig,
   CrossingKind,
   DesignStage,
-  DistributionStyle,
-  DraftingStyle,
   EngineeringPackage,
   LandmarkCategory,
   NodePrefix,
   ParsedKmzData,
   QaIssue,
   RouteLandmark,
+  SavedProjectRecord,
   SceneObject,
-  TitleBlockStyle,
+  SurveyDiffReport,
 } from './types/engineering';
 import { applyAutoFixToPackage, OGBAKU_REFERENCE_PACKAGE } from './data/ogbakuProject';
 import {
@@ -38,27 +40,38 @@ import {
   Pt2D,
   validateEngineeringPackage,
 } from './lib/utmGeometry';
+import {
+  applyCableDrumPlanToPackage,
+  calculateCableAndDrumPlan,
+} from './lib/ospEngineering';
+import { exportPackageToDxf } from './lib/dxfExporter';
+import {
+  applySurveyDiffToPackage,
+  promoteNodeVerificationStatus,
+} from './lib/asBuiltDiff';
+import {
+  deleteSavedProject,
+  listSavedProjects,
+  saveProjectSnapshot,
+} from './lib/projectWorkspace';
 import { SheetRenderer } from './components/sheets/SheetRenderer';
 import { CadToolMode, StripCanvasEditCallbacks } from './components/sheets/StripMapSheetSvg';
 import { GoogleEarthGlobeView } from './components/GoogleEarthGlobeView';
 import { CadToolsSidebar } from './components/CadToolsSidebar';
 import { QaAndDataPanel } from './components/QaAndDataPanel';
-import { AiDirectorPanel, TemplateStylePatch } from './components/AiDirectorPanel';
-import { TrainingStudioPanel } from './components/TrainingStudioPanel';
 import {
-  registerManualReference as uploadTrainingManualReference,
-  saveTrainingRevision,
-  submitTrainingApproval,
-  TrainingRevisionKind,
-  TrainingRootReference,
-} from './lib/trainingLedgerClient';
+  AiDirectorPanel,
+  KmzGenerationOptions,
+  TemplateStylePatch,
+} from './components/AiDirectorPanel';
+import { TrainingStudioPanel } from './components/TrainingStudioPanel';
+import { EngineeringSuitePanel } from './components/EngineeringSuitePanel';
 
 const STORAGE_KEY = 'fibredraft_active_package_v3';
 const CORPUS_STORAGE_KEY = 'fibredraft_custom_training_corpus_v1';
 const MODEL_STORAGE_KEY = 'fibredraft_custom_model_id_v1';
-const TRAINING_LINEAGE_STORAGE_KEY = 'fibredraft_training_lineage_v1';
 
-type WorkspaceTab = 'sheets' | 'map' | 'qa' | 'training';
+type WorkspaceTab = 'sheets' | 'engineering' | 'map' | 'qa' | 'training';
 
 function loadSavedPackage(): EngineeringPackage {
   try {
@@ -134,32 +147,10 @@ function applyNodePrefixToPackage(
 
 export default function App() {
   const [pkg, setPkg] = useState<EngineeringPackage>(loadSavedPackage);
+  const [savedProjects, setSavedProjects] = useState<SavedProjectRecord[]>(listSavedProjects);
   const [undoStack, setUndoStack] = useState<EngineeringPackage[]>([]);
   const [customCorpus, setCustomCorpus] = useState<EngineeringPackage[]>(loadCustomCorpus);
   const [customModelId, setCustomModelId] = useState<string>(loadCustomModelId);
-  const [trainingWriteToken, setTrainingWriteToken] = useState<string>('');
-  const [trainingLineageByProject, setTrainingLineageByProject] = useState<
-    Record<string, { rootReferenceId?: string; headRevisionId?: string }>
-  >(() => {
-    try {
-      const raw = localStorage.getItem(TRAINING_LINEAGE_STORAGE_KEY);
-      return raw ? JSON.parse(raw) : {};
-    } catch {
-      return {};
-    }
-  });
-  const trainingLineageRef = useRef(trainingLineageByProject);
-  const revisionQueueRef = useRef<Map<string, Promise<void>>>(new Map());
-  const previousPackageRef = useRef(pkg);
-  const revisionDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const pendingHumanRevisionRef = useRef<EngineeringPackage | null>(null);
-  const pendingRevisionMetaRef = useRef<{
-    kind: TrainingRevisionKind;
-    instruction?: string;
-    modelContext?: { provider?: string; modelId?: string; generationId?: string };
-    supervisedOutput?: unknown;
-  } | null>(null);
-
 
   const [activeTab, setActiveTab] = useState<WorkspaceTab>('sheets');
   const [activeSheetNumber, setActiveSheetNumber] = useState<number>(5);
@@ -261,193 +252,8 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [activeTab, sheets.length]);
 
-  useEffect(() => {
-    trainingLineageRef.current = trainingLineageByProject;
-    try {
-      localStorage.setItem(TRAINING_LINEAGE_STORAGE_KEY, JSON.stringify(trainingLineageByProject));
-    } catch {
-      // Lineage IDs can be reloaded from the Cloud Storage ledger when needed.
-    }
-  }, [trainingLineageByProject]);
-
-  const updateProjectTrainingLineage = useCallback(
-    (
-      projectId: string,
-      patch: { rootReferenceId?: string; headRevisionId?: string },
-      clearHead = false
-    ) => {
-      const current = trainingLineageRef.current;
-      const existing = current[projectId] || {};
-      const nextEntry = {
-        ...existing,
-        ...patch,
-        ...(clearHead ? { headRevisionId: undefined } : {}),
-      };
-      const next = { ...current, [projectId]: nextEntry };
-      trainingLineageRef.current = next;
-      setTrainingLineageByProject(next);
-    },
-    []
-  );
-
-  const recordTrainingRevision = useCallback(
-    (
-      targetPackage: EngineeringPackage,
-      meta: {
-        kind: TrainingRevisionKind;
-        instruction?: string;
-        modelContext?: { provider?: string; modelId?: string; generationId?: string };
-        supervisedOutput?: unknown;
-        rootReferenceId?: string;
-        rootRevision?: boolean;
-      }
-    ): Promise<string | null> => {
-      if (!trainingWriteToken.trim()) return Promise.resolve(null);
-      const projectId = targetPackage.id;
-      const revisionId = `rev-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
-      const queued = revisionQueueRef.current.get(projectId) || Promise.resolve();
-      const job = queued.then(async () => {
-        const lineage = trainingLineageRef.current[projectId] || {};
-        try {
-          const saved = await saveTrainingRevision(
-            projectId,
-            {
-              revisionId,
-              parentRevisionId: meta.rootRevision ? null : lineage.headRevisionId || null,
-              rootReferenceId: meta.rootReferenceId || lineage.rootReferenceId || null,
-              revisionKind: meta.kind,
-              instruction: meta.instruction,
-              modelContext: meta.modelContext,
-              supervisedOutput: meta.supervisedOutput,
-              engineeringPackage: targetPackage,
-              createdAt: new Date().toISOString(),
-            },
-            trainingWriteToken
-          );
-          updateProjectTrainingLineage(
-            projectId,
-            {
-              ...(meta.rootReferenceId ? { rootReferenceId: meta.rootReferenceId } : {}),
-              headRevisionId: saved.revisionId,
-            },
-            false
-          );
-          return saved.revisionId;
-        } catch (err) {
-          const message = err instanceof Error ? err.message : 'Unknown training-ledger error.';
-          setStatusMessage(`Training revision was not cloud-saved: ${message}`);
-          return null;
-        }
-      });
-      revisionQueueRef.current.set(projectId, job.then(() => undefined));
-      return job;
-    },
-    [trainingWriteToken, updateProjectTrainingLineage]
-  );
-
-  const handleRegisterManualReference = useCallback(
-    async (file: File): Promise<TrainingRootReference> => {
-      if (!trainingWriteToken.trim()) {
-        throw new Error('Enter the training write token configured on the server first.');
-      }
-      const reference = await uploadTrainingManualReference(pkg.id, file, trainingWriteToken);
-      updateProjectTrainingLineage(pkg.id, { rootReferenceId: reference.rootReferenceId }, true);
-      setStatusMessage(`Registered immutable project source: ${reference.sourceFileName}.`);
-      return reference;
-    },
-    [pkg.id, trainingWriteToken, updateProjectTrainingLineage]
-  );
-
-  const handleLinkActivePackageAsReference = useCallback(
-    async (rootReferenceId: string, sourceFileName = ''): Promise<string> => {
-      const rootKind: TrainingRevisionKind = /\.(kmz|kml)$/i.test(sourceFileName) ? 'hld_kmz' : 'manual_reference';
-      const revisionId = await recordTrainingRevision(pkg, {
-        kind: rootKind,
-        rootReferenceId,
-        rootRevision: true,
-        instruction: 'Engineer confirmed this package snapshot represents the project root source before subsequent edits.',
-      });
-      if (!revisionId) throw new Error('The original package snapshot was not saved to the training ledger.');
-      setStatusMessage('Project root source and its structured package snapshot are now linked.');
-      return revisionId;
-    },
-    [pkg, recordTrainingRevision]
-  );
-
-  const handleApproveTrainingRevision = useCallback(
-    async (
-      revisionId: string,
-      approvedBy: string,
-      status: 'approved' | 'rejected',
-      qaSummary?: string
-    ) => {
-      if (!trainingWriteToken.trim()) throw new Error('Training write token is not set.');
-      return submitTrainingApproval(
-        pkg.id,
-        revisionId,
-        approvedBy,
-        status,
-        trainingWriteToken,
-        qaSummary
-      );
-    },
-    [pkg.id, trainingWriteToken]
-  );
-
-  useEffect(() => {
-    if (previousPackageRef.current === pkg) return;
-    previousPackageRef.current = pkg;
-    const meta = pendingRevisionMetaRef.current || { kind: 'human_edit' as const };
-    pendingRevisionMetaRef.current = null;
-
-    if (meta.kind === 'human_edit') {
-      // Coalesce pointer-move events into a settled CAD edit instead of uploading
-      // an immutable revision for every mouse-move frame.
-      pendingHumanRevisionRef.current = pkg;
-      if (revisionDebounceRef.current) clearTimeout(revisionDebounceRef.current);
-      revisionDebounceRef.current = setTimeout(() => {
-        const settledPackage = pendingHumanRevisionRef.current;
-        pendingHumanRevisionRef.current = null;
-        revisionDebounceRef.current = null;
-        if (settledPackage) {
-          void recordTrainingRevision(settledPackage, { kind: 'human_edit' });
-        }
-      }, 1500);
-      return;
-    }
-
-    // Preserve ordering if a human edit is followed by generation or an AI edit.
-    if (revisionDebounceRef.current) {
-      clearTimeout(revisionDebounceRef.current);
-      revisionDebounceRef.current = null;
-    }
-    const pendingHumanPackage = pendingHumanRevisionRef.current;
-    pendingHumanRevisionRef.current = null;
-    if (pendingHumanPackage) {
-      void recordTrainingRevision(pendingHumanPackage, { kind: 'human_edit' });
-    }
-    void recordTrainingRevision(pkg, meta);
-  }, [pkg, recordTrainingRevision]);
-
-  useEffect(
-    () => () => {
-      if (revisionDebounceRef.current) clearTimeout(revisionDebounceRef.current);
-    },
-    []
-  );
-
   const commitPackageChange = useCallback(
-    (
-      nextPkg: EngineeringPackage,
-      note?: string,
-      revisionMeta?: {
-        kind: TrainingRevisionKind;
-        instruction?: string;
-        modelContext?: { provider?: string; modelId?: string; generationId?: string };
-        supervisedOutput?: unknown;
-      }
-    ) => {
-      pendingRevisionMetaRef.current = revisionMeta || { kind: 'human_edit' };
+    (nextPkg: EngineeringPackage, note?: string) => {
       setUndoStack((prev) => [...prev.slice(-14), pkg]);
       setPkg(nextPkg);
       setErrorMessage(null);
@@ -709,17 +515,31 @@ export default function App() {
     let next: EngineeringPackage = JSON.parse(JSON.stringify(pkg));
     if (patch.titleBlockStyle) {
       next.meta.titleBlockStyle = patch.titleBlockStyle;
-      if (patch.titleBlockStyle === 'BAYOBAB_ICHIEM') {
+      if (patch.titleBlockStyle === 'BAYOBAB_ICHIEM' && !patch.clientName) {
         next.meta.clientName = 'BAYOBAB NIGERIA';
         next.meta.partnerName = 'ICHIEM NIGERIA LIMITED';
         next.meta.contractorName = 'ICHIEM Nigeria Limited';
         next.meta.drawnBy = 'ICHIEM';
-      } else {
+      } else if (patch.titleBlockStyle === 'MTN_BAYOBAB' && !patch.clientName) {
         next.meta.clientName = 'MTN NIGERIA';
         next.meta.partnerName = 'BAYOBAB NIGERIA';
         next.meta.contractorName = 'Epath Project Nigeria';
         next.meta.drawnBy = 'EPATH';
       }
+    }
+    if (patch.projectTitle !== undefined) next.meta.projectTitle = patch.projectTitle;
+    if (patch.clientName !== undefined) next.meta.clientName = patch.clientName;
+    if (patch.partnerName !== undefined) next.meta.partnerName = patch.partnerName;
+    if (patch.contractorName !== undefined) {
+      next.meta.contractorName = patch.contractorName;
+      next.meta.drawnBy =
+        patch.drawnBy || patch.contractorName.trim().split(/\s+/)[0]?.toUpperCase() || 'ENG';
+    }
+    if (patch.drawnBy !== undefined) next.meta.drawnBy = patch.drawnBy;
+    if (patch.region !== undefined) next.meta.region = patch.region;
+    if (patch.cableSpec !== undefined) {
+      next.meta.cableSpec = patch.cableSpec;
+      next.routes = next.routes.map((r) => ({ ...r, cableType: patch.cableSpec! }));
     }
     if (patch.draftingStyle) next.meta.draftingStyle = patch.draftingStyle;
     if (patch.distributionStyle) next.meta.distributionStyle = patch.distributionStyle;
@@ -727,7 +547,55 @@ export default function App() {
       next = applyNodePrefixToPackage(next, patch.nodePrefix);
     }
     next.updatedAt = new Date().toISOString();
-    commitPackageChange(next, 'Updated CAD drawing template standard across all sheets.');
+    commitPackageChange(next, 'Updated project profile and CAD settings across all sheets.');
+  };
+
+  // --- Disposable Local Multi-Project Workspace Actions ---
+  const handleSaveProjectSnapshot = () => {
+    const updated = saveProjectSnapshot(pkg);
+    setSavedProjects(updated);
+    setStatusMessage(`Saved "${pkg.meta.projectTitle}" to local workspace.`);
+  };
+
+  const handleLoadSavedProject = (record: SavedProjectRecord) => {
+    commitPackageChange(
+      JSON.parse(JSON.stringify(record.pkg)),
+      `Loaded saved project "${record.projectTitle}".`
+    );
+    setActiveSheetNumber(5);
+    setActiveTab('sheets');
+  };
+
+  const handleDeleteSavedProject = (projectId: string) => {
+    const updated = deleteSavedProject(projectId);
+    setSavedProjects(updated);
+    setStatusMessage('Deleted finished project from workspace.');
+  };
+
+  // --- Milestone 2 & 3 Deterministic Engineering Handlers ---
+  const handleApplyCableDrumPlan = (config: CableCalculatorConfig) => {
+    const { pkg: nextPkg, plan } = applyCableDrumPlanToPackage(pkg, config);
+    commitPackageChange(
+      nextPkg,
+      `Applied cable & drum plan: ${plan.totalCableMeters.toLocaleString()}m cable across ${plan.drumsRequired} drum(s) with ${plan.predictedJointCount} Joint Box(es).`
+    );
+  };
+
+  const handleApplySurveyDiff = (report: SurveyDiffReport) => {
+    const nextPkg = applySurveyDiffToPackage(pkg, report);
+    commitPackageChange(
+      nextPkg,
+      `Applied field survey GPS from ${report.surveyFileName} (${report.matchedCount + report.shiftedCount} chambers marked Surveyed; ready for individual verification).`
+    );
+  };
+
+  const handlePromoteNodeStatus = (
+    nodeId: string,
+    nextStatus: AssetLifecycleStatus,
+    note?: string
+  ) => {
+    const nextPkg = promoteNodeVerificationStatus(pkg, nodeId, nextStatus, note);
+    commitPackageChange(nextPkg, `Chamber ${nodeId} lifecycle updated to ${nextStatus}.`);
   };
 
   const handleLoadReferencePackage = (refPkg: EngineeringPackage, label: string) => {
@@ -751,72 +619,29 @@ export default function App() {
 
   const handleApplyAutoFix = (autoFixKey: string) => {
     const fixed = applyAutoFixToPackage(pkg, autoFixKey);
-    commitPackageChange(fixed, 'Applied QA fix and updated affected CAD sheets.', {
-      kind: 'qa_corrected',
-      instruction: `Apply the explicit QA correction: ${autoFixKey}.`,
-    });
+    commitPackageChange(fixed, 'Applied QA fix and updated affected CAD sheets.');
   };
 
   const handleFixAll = () => {
     const fixed = applyAutoFixToPackage(pkg, 'fix-all');
     commitPackageChange(
       fixed,
-      'Applied the available QA auto-fixes across Cover, Strip Maps, and SLD.',
-      {
-        kind: 'qa_corrected',
-        instruction: 'Apply all available FiberDraft QA auto-fixes, then require independent engineer verification.',
-      }
+      'Resolved all flagged QA discrepancies across Cover, Strip Maps, and SLD.'
     );
   };
 
-  // --- KMZ Generation (Strict Data-First Rule 1 + Never Overwrite User Edits) ---
+  // --- KMZ Generation (Strict Data-First Rule 1 + Custom Project Profile + Deterministic Cable/Drum Plan) ---
   const handleGenerateFromKmz = async (
     kmz: ParsedKmzData,
-    options: {
-      stage: DesignStage;
-      spacingMeters: number;
-      cableSpec: string;
-      region: string;
-      contractor: string;
-      brief: string;
-      titleBlockStyle: TitleBlockStyle;
-      draftingStyle: DraftingStyle;
-      nodePrefix: NodePrefix;
-      distributionStyle: DistributionStyle;
-    },
-    sourceFile?: File
+    options: KmzGenerationOptions
   ) => {
     setIsGenerating(true);
     setErrorMessage(null);
-    setStatusMessage('Parsing KMZ folders & computing UTM strip geometry…');
+    setStatusMessage('Parsing KMZ folders, computing UTM strip geometry & drum joints…');
 
+    let baseline: EngineeringPackage | null = null;
     try {
-      const baseline = buildBaselineFromKmz(kmz, options);
-      let sourceRootReferenceId: string | undefined;
-      if (sourceFile && trainingWriteToken.trim()) {
-        try {
-          const sourceReference = await uploadTrainingManualReference(
-            baseline.id,
-            sourceFile,
-            trainingWriteToken
-          );
-          sourceRootReferenceId = sourceReference.rootReferenceId;
-          updateProjectTrainingLineage(
-            baseline.id,
-            { rootReferenceId: sourceReference.rootReferenceId },
-            true
-          );
-          await recordTrainingRevision(baseline, {
-            kind: 'hld_kmz',
-            rootReferenceId: sourceReference.rootReferenceId,
-            rootRevision: true,
-            instruction: 'Original HLD/KMZ source and deterministic route baseline for this project.',
-          });
-        } catch (sourceError) {
-          const message = sourceError instanceof Error ? sourceError.message : 'Unknown source-file upload error.';
-          setStatusMessage(`HLD/KMZ source was not cloud-registered: ${message}`);
-        }
-      }
+      baseline = buildBaselineFromKmz(kmz, options);
       const response = await fetch('/api/design/generate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -1026,21 +851,24 @@ export default function App() {
 
       commitPackageChange(
         completePkg,
-        `Generated ${buildSheetIndex(completePkg).length}-sheet ${completePkg.meta.stage} package from ${kmz.fileName}.`,
-        {
-          kind: 'model_inference',
-          instruction: options.brief || 'Generate a fibre engineering package from the supplied HLD/KMZ.',
-          modelContext: { provider: 'Google', modelId: customModelId || 'gemini-4-hydrogen' },
-          supervisedOutput: d,
-        }
+        `Generated ${buildSheetIndex(completePkg).length}-sheet ${completePkg.meta.stage} package from ${kmz.fileName}.`
       );
       setActiveSheetNumber(5);
       setActiveTab('sheets');
     } catch (err) {
-      setErrorMessage(
-        err instanceof Error ? err.message : 'Unable to complete KMZ design generation.'
-      );
-      setStatusMessage(null);
+      if (baseline) {
+        commitPackageChange(
+          baseline,
+          `Loaded deterministic UTM & cable-drum baseline from ${kmz.fileName} (AI refinement skipped: ${err instanceof Error ? err.message : 'API unavailable'}).`
+        );
+        setActiveSheetNumber(5);
+        setActiveTab('sheets');
+      } else {
+        setErrorMessage(
+          err instanceof Error ? err.message : 'Unable to complete KMZ design generation.'
+        );
+        setStatusMessage(null);
+      }
     } finally {
       setIsGenerating(false);
     }
@@ -1158,27 +986,6 @@ export default function App() {
         });
       }
 
-      if (Array.isArray(patch.routePatches) && patch.routePatches.length > 0) {
-        const routePatchMap = new Map<string, Record<string, unknown>>();
-        patch.routePatches.forEach((routePatch: Record<string, unknown>) => {
-          if (typeof routePatch.id === 'string') routePatchMap.set(routePatch.id, routePatch);
-        });
-        next.routes = next.routes.map((route) => {
-          const upd = routePatchMap.get(route.id);
-          if (!upd) return route;
-          return {
-            ...route,
-            routeId: typeof upd.routeId === 'string' ? upd.routeId : route.routeId,
-            routeName: typeof upd.routeName === 'string' ? upd.routeName : route.routeName,
-            cableLengthMeters:
-              typeof upd.cableLengthMeters === 'number' && upd.cableLengthMeters > 0
-                ? upd.cableLengthMeters
-                : route.cableLengthMeters,
-            cableType: typeof upd.cableType === 'string' ? upd.cableType : route.cableType,
-          };
-        });
-      }
-
       if (typeof patch.nodesPerSheet === 'number' && patch.nodesPerSheet >= 1 && patch.nodesPerSheet <= 6) {
         const perSheet = Math.round(patch.nodesPerSheet);
         next.nodes = next.nodes.map((n, idx) => ({
@@ -1251,12 +1058,7 @@ export default function App() {
       next.aiSummary = patch.changeSummary || 'Updated engineering package.';
       next.updatedAt = new Date().toISOString();
 
-      commitPackageChange(next, next.aiSummary, {
-        kind: 'gemini_edit',
-        instruction,
-        modelContext: { provider: 'Google', modelId: customModelId || 'gemini-4-hydrogen' },
-        supervisedOutput: patch,
-      });
+      commitPackageChange(next, next.aiSummary);
     } catch (err) {
       setErrorMessage(
         err instanceof Error ? err.message : 'Unable to apply design instruction.'
@@ -1324,19 +1126,7 @@ export default function App() {
           aiSummary: data.auditSummary || pkg.aiSummary,
           updatedAt: new Date().toISOString(),
         },
-        data.auditSummary || `Completed AI audit: ${auditedIssues.length} findings.`,
-        {
-          kind: 'qa_audit',
-          instruction: 'Audit the engineering package for verifiable OSP design defects and return QA findings with evidence.',
-          modelContext: {
-            provider: 'Google',
-            modelId: data.modelUsed || customModelId || 'gemini-4-hydrogen',
-          },
-          supervisedOutput: {
-            auditSummary: data.auditSummary || '',
-            issues: data.issues || [],
-          },
-        }
+        data.auditSummary || `Completed AI audit: ${auditedIssues.length} findings.`
       );
     } catch (err) {
       setErrorMessage(err instanceof Error ? err.message : 'Unable to run QA audit.');
@@ -1397,6 +1187,19 @@ export default function App() {
     URL.revokeObjectURL(url);
   };
 
+  const handleExportDxf = () => {
+    const plan = calculateCableAndDrumPlan(pkg);
+    const dxf = exportPackageToDxf(pkg, plan);
+    const blob = new Blob([dxf], { type: 'application/dxf;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${(pkg.meta.fibreCode || pkg.meta.projectTitle).replace(/\s+/g, '_')}_${pkg.meta.stage}.dxf`;
+    a.click();
+    URL.revokeObjectURL(url);
+    setStatusMessage('Exported layered metric AutoCAD (.dxf) file in UTM coordinates.');
+  };
+
   const editCallbacks: StripCanvasEditCallbacks = useMemo(
     () => ({
       editMode,
@@ -1449,7 +1252,7 @@ export default function App() {
           FibreDraft AI
         </div>
 
-        <nav className="flex items-center gap-7 h-full">
+        <nav className="flex items-center gap-6 h-full">
           <button
             type="button"
             onClick={() => setActiveTab('sheets')}
@@ -1460,6 +1263,18 @@ export default function App() {
             }`}
           >
             Drawing Sheets
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('engineering')}
+            className={`h-full inline-flex items-center gap-1.5 text-sm font-medium border-b-2 transition-colors whitespace-nowrap shrink-0 ${
+              activeTab === 'engineering'
+                ? 'border-blue-700 text-slate-900'
+                : 'border-transparent text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <Calculator className="w-4 h-4 text-blue-700" />
+            Engineering &amp; BoQ
           </button>
           <button
             type="button"
@@ -1493,7 +1308,7 @@ export default function App() {
                 : 'border-transparent text-slate-600 hover:text-slate-900'
             }`}
           >
-            Model Training (9 Refs)
+            Training Studio
           </button>
         </nav>
 
@@ -1639,6 +1454,20 @@ export default function App() {
             </>
           )}
 
+          {activeTab === 'engineering' && (
+            <EngineeringSuitePanel
+              pkg={pkg}
+              onApplyCableDrumPlan={handleApplyCableDrumPlan}
+              onApplySurveyDiff={handleApplySurveyDiff}
+              onPromoteNodeStatus={handlePromoteNodeStatus}
+              onExportDxf={handleExportDxf}
+              onJumpToSheet={(sheetNo) => {
+                setActiveSheetNumber(Math.min(sheets.length, Math.max(1, sheetNo)));
+                setActiveTab('sheets');
+              }}
+            />
+          )}
+
           {activeTab === 'map' && (
             <GoogleEarthGlobeView
               pkg={pkg}
@@ -1657,6 +1486,7 @@ export default function App() {
               onRunAiAudit={handleRunAiAudit}
               onApplyAutoFix={handleApplyAutoFix}
               onFixAll={handleFixAll}
+              onPromoteNodeStatus={handlePromoteNodeStatus}
               onJumpToSheet={(sheetNo) => {
                 setActiveSheetNumber(Math.min(sheets.length, Math.max(1, sheetNo)));
                 setActiveTab('sheets');
@@ -1673,21 +1503,14 @@ export default function App() {
               onAddCurrentToCorpus={handleAddCurrentToCorpus}
               onRemoveCustomPackage={handleRemoveCustomPackage}
               onLoadPackage={handleLoadReferencePackage}
-              trainingWriteToken={trainingWriteToken}
-              onTrainingWriteTokenChange={setTrainingWriteToken}
-              projectId={pkg.id}
-              rootReferenceId={trainingLineageByProject[pkg.id]?.rootReferenceId}
-              headRevisionId={trainingLineageByProject[pkg.id]?.headRevisionId}
-              onRegisterManualReference={handleRegisterManualReference}
-              onLinkActivePackageAsReference={handleLinkActivePackageAsReference}
-              onApproveTrainingRevision={handleApproveTrainingRevision}
             />
           )}
         </main>
 
-        {/* RIGHT RAIL: AI Design Director & KMZ Intake Generator */}
+        {/* RIGHT RAIL: Project Profile, Disposable Workspace & AI Design Director */}
         <AiDirectorPanel
           pkg={pkg}
+          savedProjects={savedProjects}
           isGenerating={isGenerating}
           isRefining={isRefining}
           statusMessage={statusMessage}
@@ -1697,6 +1520,9 @@ export default function App() {
           onGenerateFromKmz={handleGenerateFromKmz}
           onRefineWithPrompt={handleRefineWithPrompt}
           onLoadReferencePackage={handleLoadReferencePackage}
+          onSaveProjectSnapshot={handleSaveProjectSnapshot}
+          onLoadSavedProject={handleLoadSavedProject}
+          onDeleteSavedProject={handleDeleteSavedProject}
           onChangeStage={handleChangeStage}
           onUpdateTemplateStyle={handleUpdateTemplateStyle}
         />
@@ -1791,6 +1617,15 @@ export default function App() {
           >
             <Braces className="w-3.5 h-3.5" />
             JSON
+          </button>
+          <button
+            type="button"
+            onClick={handleExportDxf}
+            className="inline-flex items-center gap-1 px-2 py-1.5 text-[11px] font-semibold text-blue-800 bg-blue-50 border border-blue-200 rounded hover:bg-blue-100 whitespace-nowrap"
+            title="Export layered metric AutoCAD DXF"
+          >
+            <FileCode2 className="w-3.5 h-3.5" />
+            DXF
           </button>
           <button
             type="button"

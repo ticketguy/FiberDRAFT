@@ -2,69 +2,94 @@ import React, { useRef, useState } from 'react';
 import {
   ArrowRight,
   FileUp,
+  FolderKanban,
   RotateCcw,
+  Save,
   Send,
   Sparkles,
+  Trash2,
   Upload,
 } from 'lucide-react';
 import {
+  CableCalculatorConfig,
   DesignStage,
   DistributionStyle,
   DraftingStyle,
   EngineeringPackage,
   NodePrefix,
   ParsedKmzData,
+  SavedProjectRecord,
+  SpacingPresetId,
   TitleBlockStyle,
 } from '../types/engineering';
 import { parseKmzOrKmlFile, parseKmlString, SAMPLE_ENUGU_HLD_KML } from '../lib/kmzParser';
 import { REFERENCE_BLUEPRINTS } from '../data/referenceCorpus';
+import {
+  createConfigFromPreset,
+  FIELD_SPACING_PRESETS,
+} from '../lib/ospEngineering';
 
 export interface TemplateStylePatch {
   titleBlockStyle?: TitleBlockStyle;
   draftingStyle?: DraftingStyle;
   nodePrefix?: NodePrefix;
   distributionStyle?: DistributionStyle;
+  projectTitle?: string;
+  clientName?: string;
+  partnerName?: string;
+  contractorName?: string;
+  region?: string;
+  cableSpec?: string;
+  drawnBy?: string;
+}
+
+export interface KmzGenerationOptions {
+  stage: DesignStage;
+  spacingMeters: number;
+  cableSpec: string;
+  region: string;
+  contractor: string;
+  projectTitle: string;
+  clientName: string;
+  partnerName: string;
+  drawnBy: string;
+  brief: string;
+  titleBlockStyle: TitleBlockStyle;
+  draftingStyle: DraftingStyle;
+  nodePrefix: NodePrefix;
+  distributionStyle: DistributionStyle;
+  cableConfig: Partial<CableCalculatorConfig>;
 }
 
 interface AiDirectorPanelProps {
   pkg: EngineeringPackage;
+  savedProjects: SavedProjectRecord[];
   isGenerating: boolean;
   isRefining: boolean;
   statusMessage: string | null;
   errorMessage: string | null;
   canUndo: boolean;
   onUndo: () => void;
-  onGenerateFromKmz: (
-    kmz: ParsedKmzData,
-    options: {
-      stage: DesignStage;
-      spacingMeters: number;
-      cableSpec: string;
-      region: string;
-      contractor: string;
-      brief: string;
-      titleBlockStyle: TitleBlockStyle;
-      draftingStyle: DraftingStyle;
-      nodePrefix: NodePrefix;
-      distributionStyle: DistributionStyle;
-    },
-    sourceFile?: File
-  ) => void;
+  onGenerateFromKmz: (kmz: ParsedKmzData, options: KmzGenerationOptions) => void;
   onRefineWithPrompt: (instruction: string) => void;
   onLoadReferencePackage: (pkg: EngineeringPackage, label: string) => void;
+  onSaveProjectSnapshot: () => void;
+  onLoadSavedProject: (record: SavedProjectRecord) => void;
+  onDeleteSavedProject: (projectId: string) => void;
   onChangeStage: (stage: DesignStage) => void;
   onUpdateTemplateStyle: (patch: TemplateStylePatch) => void;
 }
 
 const QUICK_PROMPTS = [
   'Fix all QA discrepancies and standardize cover sheet region',
-  'Switch to Bayobab + ICHIEM Highway Long-Haul template with stacked Sheet 4',
+  'Switch to Highway Long-Haul strip style with stacked Sheet 4',
   'Add a 12m Culvert Crossing (Ø110mm GI Pipe) after the 2nd handhole',
   'Re-paginate strip maps to 3 handholes per sheet',
 ];
 
 export const AiDirectorPanel: React.FC<AiDirectorPanelProps> = ({
   pkg,
+  savedProjects,
   isGenerating,
   isRefining,
   statusMessage,
@@ -74,25 +99,32 @@ export const AiDirectorPanel: React.FC<AiDirectorPanelProps> = ({
   onGenerateFromKmz,
   onRefineWithPrompt,
   onLoadReferencePackage,
+  onSaveProjectSnapshot,
+  onLoadSavedProject,
+  onDeleteSavedProject,
   onChangeStage,
   onUpdateTemplateStyle,
 }) => {
   const [activeMode, setActiveMode] = useState<'director' | 'kmz'>('director');
   const [promptInput, setPromptInput] = useState('');
+  const [prefixDraft, setPrefixDraft] = useState<string>(pkg.meta.nodePrefix || 'HH');
 
-  // KMZ Generator intake state
+  // KMZ Generator intake state — ZERO hardcoded MTN / ICHIEM defaults!
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [parsedKmz, setParsedKmz] = useState<ParsedKmzData | null>(null);
-  const [sourceKmzFile, setSourceKmzFile] = useState<File | null>(null);
   const [parseError, setParseError] = useState<string | null>(null);
-  const [targetStage, setTargetStage] = useState<DesignStage>('AS-BUILT');
-  const [spacingMeters, setSpacingMeters] = useState<number>(500);
+  const [targetStage, setTargetStage] = useState<DesignStage>('LLD');
+  const [projectTitle, setProjectTitle] = useState<string>('');
+  const [clientName, setClientName] = useState<string>('');
+  const [contractor, setContractor] = useState<string>('');
+  const [region, setRegion] = useState<string>('');
+  const [spacingPreset, setSpacingPreset] = useState<SpacingPresetId>('480_FOR_500');
+  const [customSpacingMeters, setCustomSpacingMeters] = useState<number>(480);
+  const [drumLengthMeters, setDrumLengthMeters] = useState<number>(3000);
   const [cableSpec, setCableSpec] = useState<string>('GYFTY 96F G.652D');
-  const [region, setRegion] = useState<string>('ASABA / DELTA REGION');
-  const [contractor, setContractor] = useState<string>('ICHIEM Nigeria Limited');
-  const [kmzTitleBlock, setKmzTitleBlock] = useState<TitleBlockStyle>('BAYOBAB_ICHIEM');
+  const [kmzTitleBlock, setKmzTitleBlock] = useState<TitleBlockStyle>('CUSTOM');
   const [kmzDraftingStyle, setKmzDraftingStyle] = useState<DraftingStyle>('VECTOR_URBAN');
-  const [kmzNodePrefix, setKmzNodePrefix] = useState<NodePrefix>('MH');
+  const [kmzNodePrefix, setKmzNodePrefix] = useState<string>('HH');
   const [designBrief, setDesignBrief] = useState<string>('');
   const [isDragOver, setIsDragOver] = useState(false);
 
@@ -103,41 +135,60 @@ export const AiDirectorPanel: React.FC<AiDirectorPanelProps> = ({
     try {
       const data = await parseKmzOrKmlFile(file);
       setParsedKmz(data);
-      setSourceKmzFile(file);
+      if (!projectTitle.trim()) {
+        setProjectTitle(`${data.documentName.toUpperCase()} FIBER PROJECT`);
+      }
     } catch (err) {
       setParseError(err instanceof Error ? err.message : 'Unable to parse file.');
       setParsedKmz(null);
-      setSourceKmzFile(null);
     }
   };
 
   const handleLoadSampleKmz = () => {
     setParseError(null);
-    setSourceKmzFile(null);
     const data = parseKmlString(SAMPLE_ENUGU_HLD_KML, 'Enugu_Cluster_4_HLD.kml');
     setParsedKmz(data);
+    setProjectTitle('ENUGU CLUSTER 4 FIBER ROUTE');
+    setClientName('METRO FIBER CLIENT');
+    setContractor('OSP ENGINEERING TEAM');
     setRegion('ENUGU REGION');
     setDesignBrief(
-      'Design full FTTS As-Built package matching Bayobab + ICHIEM standard with 500m spacing, joint closures every ~2.5km, and expressway thrustboring / culvert crossings.'
+      'Design full LLD package with 480m trench spacing (representing 500m cable span), 3,000m cable drums, deterministic joint boxes, and road crossings.'
     );
   };
 
   const handleTriggerGenerate = (e: React.FormEvent) => {
     e.preventDefault();
     if (!parsedKmz) return;
+
+    const cableCfg =
+      spacingPreset === 'CUSTOM'
+        ? createConfigFromPreset('CUSTOM', {
+            effectiveTrenchSpacingMeters: customSpacingMeters,
+            nominalSpanMeters: customSpacingMeters,
+            drumLengthMeters,
+          })
+        : createConfigFromPreset(spacingPreset, { drumLengthMeters });
+
     onGenerateFromKmz(parsedKmz, {
       stage: targetStage,
-      spacingMeters,
+      spacingMeters: cableCfg.effectiveTrenchSpacingMeters,
       cableSpec,
-      region,
-      contractor,
+      region: region.trim() || 'PROJECT CORRIDOR',
+      contractor: contractor.trim() || 'OSP CONTRACTOR',
+      projectTitle:
+        projectTitle.trim() || `${parsedKmz.documentName.toUpperCase()} FIBER PROJECT`,
+      clientName: clientName.trim() || 'CLIENT',
+      partnerName: contractor.trim() || 'OSP CONTRACTOR',
+      drawnBy: (contractor.trim().split(/\s+/)[0] || 'ENG').toUpperCase(),
       brief: designBrief,
       titleBlockStyle: kmzTitleBlock,
       draftingStyle: kmzDraftingStyle,
-      nodePrefix: kmzNodePrefix,
+      nodePrefix: kmzNodePrefix.trim() || 'HH',
       distributionStyle:
         kmzDraftingStyle === 'HIGHWAY_LONGHAUL' ? 'STACKED_WITH_LENGTHS' : 'INLINE',
-    }, sourceKmzFile || undefined);
+      cableConfig: cableCfg,
+    });
   };
 
   const handleSendPrompt = (e: React.FormEvent) => {
@@ -148,12 +199,11 @@ export const AiDirectorPanel: React.FC<AiDirectorPanelProps> = ({
     setPromptInput('');
   };
 
-  const currentTitleBlock: TitleBlockStyle = pkg.meta.titleBlockStyle || 'MTN_BAYOBAB';
+  const currentTitleBlock: TitleBlockStyle = pkg.meta.titleBlockStyle || 'CUSTOM';
   const currentDraftingStyle: DraftingStyle = pkg.meta.draftingStyle || 'VECTOR_URBAN';
-  const currentPrefix: NodePrefix = pkg.meta.nodePrefix || 'HH';
 
   return (
-    <aside className="w-[348px] shrink-0 bg-white border-l border-slate-200 flex flex-col h-full overflow-hidden no-print">
+    <aside className="w-[356px] shrink-0 bg-white border-l border-slate-200 flex flex-col h-full overflow-hidden no-print">
       {/* Mode Switch Header */}
       <div className="p-3.5 border-b border-slate-200 shrink-0">
         <div className="grid grid-cols-2 p-0.5 bg-slate-100 rounded-md border border-slate-200">
@@ -166,7 +216,7 @@ export const AiDirectorPanel: React.FC<AiDirectorPanelProps> = ({
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            AI Design Director
+            Project &amp; AI Director
           </button>
           <button
             type="button"
@@ -177,7 +227,7 @@ export const AiDirectorPanel: React.FC<AiDirectorPanelProps> = ({
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            New From KMZ
+            New Project (KMZ)
           </button>
         </div>
       </div>
@@ -195,7 +245,7 @@ export const AiDirectorPanel: React.FC<AiDirectorPanelProps> = ({
         </div>
       )}
 
-      {/* MODE 1: AI Design Director */}
+      {/* MODE 1: Project Profile, Disposable Workspace & AI Design Director */}
       {activeMode === 'director' ? (
         <div className="flex-1 flex flex-col min-h-0 overflow-hidden">
           <div className="flex-1 overflow-y-auto p-4 space-y-4">
@@ -234,15 +284,62 @@ export const AiDirectorPanel: React.FC<AiDirectorPanelProps> = ({
               </div>
             </div>
 
-            {/* Live CAD Template Controls (Learned from the 9 Real Reference PDFs) */}
+            {/* Per-Project Custom Profile (No fixed MTN/ICHIEM lock!) */}
             <div className="border-t border-slate-200 pt-3.5 space-y-2.5">
-              <span className="block text-xs font-semibold text-slate-800">
-                CAD Template Standard
-              </span>
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold text-slate-800">
+                  Active Project Profile
+                </span>
+                <button
+                  type="button"
+                  onClick={onSaveProjectSnapshot}
+                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-700 hover:underline"
+                >
+                  <Save className="w-3 h-3" />
+                  Save Snapshot
+                </button>
+              </div>
+
               <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <label className="block text-[10.5px] font-medium text-slate-500 mb-1">
-                    Title Block
+                  <label className="block text-[10.5px] font-medium text-slate-500 mb-0.5">
+                    Client / Owner
+                  </label>
+                  <input
+                    type="text"
+                    value={pkg.meta.clientName}
+                    onChange={(e) =>
+                      onUpdateTemplateStyle({
+                        clientName: e.target.value,
+                        titleBlockStyle: 'CUSTOM',
+                      })
+                    }
+                    className="w-full px-2 py-1 text-[11px] bg-white border border-slate-300 rounded"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10.5px] font-medium text-slate-500 mb-0.5">
+                    Contractor / Partner
+                  </label>
+                  <input
+                    type="text"
+                    value={pkg.meta.contractorName}
+                    onChange={(e) =>
+                      onUpdateTemplateStyle({
+                        contractorName: e.target.value,
+                        partnerName: e.target.value,
+                        titleBlockStyle: 'CUSTOM',
+                      })
+                    }
+                    className="w-full px-2 py-1 text-[11px] bg-white border border-slate-300 rounded"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block text-[10.5px] font-medium text-slate-500 mb-0.5">
+                    Title Block Layout
                   </label>
                   <select
                     value={currentTitleBlock}
@@ -253,12 +350,13 @@ export const AiDirectorPanel: React.FC<AiDirectorPanelProps> = ({
                     }
                     className="w-full px-2 py-1.5 text-[11px] bg-white border border-slate-300 rounded-md font-medium"
                   >
-                    <option value="MTN_BAYOBAB">MTN + Bayobab</option>
-                    <option value="BAYOBAB_ICHIEM">Bayobab + ICHIEM</option>
+                    <option value="CUSTOM">Custom Project (Dynamic)</option>
+                    <option value="MTN_BAYOBAB">Ref Layout A (MTN/BYB)</option>
+                    <option value="BAYOBAB_ICHIEM">Ref Layout B (BYB/ICHIEM)</option>
                   </select>
                 </div>
                 <div>
-                  <label className="block text-[10.5px] font-medium text-slate-500 mb-1">
+                  <label className="block text-[10.5px] font-medium text-slate-500 mb-0.5">
                     Strip Map Style
                   </label>
                   <select
@@ -283,28 +381,37 @@ export const AiDirectorPanel: React.FC<AiDirectorPanelProps> = ({
 
               <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <label className="block text-[10.5px] font-medium text-slate-500 mb-1">
-                    Chamber Prefix
+                  <label className="block text-[10.5px] font-medium text-slate-500 mb-0.5">
+                    Chamber Prefix (Any)
                   </label>
-                  <select
-                    value={currentPrefix}
-                    onChange={(e) =>
-                      onUpdateTemplateStyle({ nodePrefix: e.target.value as NodePrefix })
-                    }
-                    className="w-full px-2 py-1.5 text-[11px] font-mono bg-white border border-slate-300 rounded-md"
-                  >
-                    <option value="HH">HH (Ogbaku/Umuahia)</option>
-                    <option value="MH">MH (Kwale/Nkpor)</option>
-                    <option value="EO-">EO- (Obiaruku)</option>
-                    <option value="JE-">JE- (Warri Jeddo)</option>
-                  </select>
+                  <div className="flex gap-1">
+                    <input
+                      type="text"
+                      value={prefixDraft}
+                      onChange={(e) => setPrefixDraft(e.target.value)}
+                      placeholder="HH, MH, CH-…"
+                      className="w-full px-2 py-1 text-[11px] font-mono bg-white border border-slate-300 rounded"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const clean = prefixDraft.trim();
+                        if (clean) onUpdateTemplateStyle({ nodePrefix: clean });
+                      }}
+                      className="px-2 py-1 text-[10.5px] font-semibold bg-slate-100 border border-slate-300 rounded hover:bg-slate-200"
+                    >
+                      Set
+                    </button>
+                  </div>
                 </div>
                 <div>
-                  <label className="block text-[10.5px] font-medium text-slate-500 mb-1">
-                    Reference Blueprint
+                  <label className="block text-[10.5px] font-medium text-slate-500 mb-0.5">
+                    Reference Samples (Learn)
                   </label>
                   <select
-                    value={pkg.id}
+                    value={
+                      loadableRefs.some((r) => r.loadablePackage?.id === pkg.id) ? pkg.id : ''
+                    }
                     onChange={(e) => {
                       const found = loadableRefs.find(
                         (r) => r.loadablePackage?.id === e.target.value
@@ -312,24 +419,68 @@ export const AiDirectorPanel: React.FC<AiDirectorPanelProps> = ({
                       if (found?.loadablePackage) {
                         onLoadReferencePackage(
                           found.loadablePackage,
-                          `Switched canvas to ${found.name} reference template.`
+                          `Loaded ${found.name} reference sample (read-only inspiration).`
                         );
                       }
                     }}
                     className="w-full px-2 py-1.5 text-[11px] bg-white border border-slate-300 rounded-md"
                   >
-                    {!loadableRefs.some((r) => r.loadablePackage?.id === pkg.id) && (
-                      <option value={pkg.id}>Custom KMZ Project</option>
-                    )}
+                    <option value="">Active Custom Project</option>
                     {loadableRefs.map((bp) => (
                       <option key={bp.id} value={bp.loadablePackage!.id}>
-                        {bp.name.split('—')[1]?.trim() || bp.name}
+                        Ref: {bp.name.split('—')[1]?.trim() || bp.name}
                       </option>
                     ))}
                   </select>
                 </div>
               </div>
             </div>
+
+            {/* Disposable Multi-Project Workspace ("if I'm done with it, it is gone") */}
+            {savedProjects.length > 0 && (
+              <div className="border-t border-slate-200 pt-3.5 space-y-2">
+                <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-800">
+                  <FolderKanban className="w-3.5 h-3.5 text-slate-500" />
+                  Saved Projects ({savedProjects.length})
+                </div>
+                <div className="space-y-1.5 max-h-32 overflow-y-auto pr-0.5">
+                  {savedProjects.map((rec) => {
+                    const isCurrent = rec.id === pkg.id;
+                    return (
+                      <div
+                        key={rec.id}
+                        className={`flex items-center justify-between gap-2 px-2.5 py-1.5 rounded border text-[11px] ${
+                          isCurrent
+                            ? 'bg-blue-50 border-blue-200'
+                            : 'bg-slate-50 border-slate-200 hover:bg-slate-100'
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => onLoadSavedProject(rec)}
+                          className="text-left min-w-0 flex-1"
+                        >
+                          <div className="font-semibold text-slate-900 truncate">
+                            {rec.projectTitle}
+                          </div>
+                          <div className="text-[10px] font-mono text-slate-500 truncate">
+                            {rec.clientName} · {rec.stage} · {(rec.routeMeters / 1000).toFixed(2)}km
+                          </div>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onDeleteSavedProject(rec.id)}
+                          title="Done with project — delete permanently"
+                          className="p-1 text-slate-400 hover:text-red-700 rounded"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
 
             {/* Model Design Summary */}
             <div className="border-t border-slate-200 pt-3.5">
@@ -338,12 +489,13 @@ export const AiDirectorPanel: React.FC<AiDirectorPanelProps> = ({
                   Latest Model Output
                 </span>
                 <span className="text-[11px] font-mono text-slate-500">
-                  {pkg.nodes.length} nodes · {pkg.routes.length} leg{pkg.routes.length === 1 ? '' : 's'}
+                  {pkg.nodes.length} nodes · {pkg.routes.length} leg
+                  {pkg.routes.length === 1 ? '' : 's'}
                 </span>
               </div>
               <p className="text-xs text-slate-600 leading-relaxed">
                 {pkg.aiSummary ||
-                  'Package compiled and ready. Use the prompt box below to instruct the model to redesign crossings, templates, cable specs, or QA fixes.'}
+                  'Package ready. Use the prompt box below or the Engineering & BoQ tab to calculate drums, slacks, joint boxes, and QA fixes.'}
               </p>
             </div>
 
@@ -378,7 +530,7 @@ export const AiDirectorPanel: React.FC<AiDirectorPanelProps> = ({
               htmlFor="ai-prompt"
               className="block text-xs font-semibold text-slate-800 mb-1.5"
             >
-              Instruct Calibrated OSP Model
+              Instruct OSP Design Model
             </label>
             <textarea
               id="ai-prompt"
@@ -391,7 +543,7 @@ export const AiDirectorPanel: React.FC<AiDirectorPanelProps> = ({
                   handleSendPrompt(e);
                 }
               }}
-              placeholder="e.g. Switch to Bayobab-ICHIEM, add 43m highway road crossing after MH02, change cable to 144F…"
+              placeholder="e.g. Add 32m thrustboring after HH03, change cable to 144F, set 3 chambers per sheet…"
               className="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600 resize-none"
             />
             <button
@@ -414,7 +566,7 @@ export const AiDirectorPanel: React.FC<AiDirectorPanelProps> = ({
           </form>
         </div>
       ) : (
-        /* MODE 2: Upload KMZ / KML (HLD) -> Auto-Generate LLD or As-Built */
+        /* MODE 2: Start Fresh Disposable Custom Project From KMZ / KML */
         <form
           onSubmit={handleTriggerGenerate}
           className="flex-1 overflow-y-auto p-4 space-y-4"
@@ -422,7 +574,7 @@ export const AiDirectorPanel: React.FC<AiDirectorPanelProps> = ({
           <div>
             <div className="flex items-center justify-between mb-1.5">
               <span className="text-xs font-semibold text-slate-900">
-                1. Upload HLD File (.kmz or .kml)
+                1. Upload Route File (.kmz or .kml)
               </span>
               <button
                 type="button"
@@ -470,17 +622,15 @@ export const AiDirectorPanel: React.FC<AiDirectorPanelProps> = ({
                   </div>
                   <div className="text-[11px] font-mono text-slate-600 tabular-nums">
                     {(parsedKmz.totalLengthMeters / 1000).toFixed(2)} km ·{' '}
-                    {parsedKmz.polylines.length} route{parsedKmz.polylines.length === 1 ? '' : 's'} ·{' '}
-                    {parsedKmz.placemarks.length} pins
+                    {parsedKmz.polylines.length} route
+                    {parsedKmz.polylines.length === 1 ? '' : 's'} · {parsedKmz.placemarks.length}{' '}
+                    pins
                   </div>
                   <div className="text-[10.5px] font-mono text-slate-500">
                     UTM {parsedKmz.coordinateSystem.utmZones.join('/')}
                     {parsedKmz.coordinateSystem.hemispheres.join('/')}
                     {parsedKmz.disconnectedRouteCount > 0
-                      ? ` · ${parsedKmz.disconnectedRouteCount} disconnected leg${parsedKmz.disconnectedRouteCount === 1 ? '' : 's'}`
-                      : ''}
-                    {parsedKmz.parseDiagnostics.length > 0
-                      ? ` · ${parsedKmz.parseDiagnostics.length} diagnostic${parsedKmz.parseDiagnostics.length === 1 ? '' : 's'}`
+                      ? ` · ${parsedKmz.disconnectedRouteCount} disconnected`
                       : ''}
                   </div>
                 </div>
@@ -491,19 +641,17 @@ export const AiDirectorPanel: React.FC<AiDirectorPanelProps> = ({
                     Drop Google Earth KMZ / KML here
                   </div>
                   <div className="text-[11px] text-slate-500">
-                    Extracts true GPS polylines, sites, and manholes automatically
+                    Clean per-project setup — zero fixed MTN/ICHIEM presets
                   </div>
                 </div>
               )}
             </div>
-            {parseError && (
-              <p className="text-[11px] text-red-700 mt-1.5">{parseError}</p>
-            )}
+            {parseError && <p className="text-[11px] text-red-700 mt-1.5">{parseError}</p>}
           </div>
 
           <div className="space-y-3 border-t border-slate-200 pt-3.5">
             <span className="block text-xs font-semibold text-slate-900">
-              2. Target CAD Template &amp; Standards
+              2. Custom Project Details &amp; Cable Spacing
             </span>
 
             <div className="grid grid-cols-2 gap-1.5">
@@ -523,6 +671,135 @@ export const AiDirectorPanel: React.FC<AiDirectorPanelProps> = ({
               ))}
             </div>
 
+            <div>
+              <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                Project Title
+              </label>
+              <input
+                type="text"
+                value={projectTitle}
+                onChange={(e) => setProjectTitle(e.target.value)}
+                placeholder="e.g. Victoria Island Metro Backbone"
+                className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-md"
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <div>
+                <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                  Client / Operator
+                </label>
+                <input
+                  type="text"
+                  value={clientName}
+                  onChange={(e) => setClientName(e.target.value)}
+                  placeholder="Enter client name"
+                  className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-md"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                  Contractor / Firm
+                </label>
+                <input
+                  type="text"
+                  value={contractor}
+                  onChange={(e) => setContractor(e.target.value)}
+                  placeholder="Enter contractor"
+                  className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-md"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                Chamber Trench Spacing (Field Cable Allowance)
+              </label>
+              <select
+                value={spacingPreset}
+                onChange={(e) => setSpacingPreset(e.target.value as SpacingPresetId)}
+                className="w-full px-2 py-1.5 text-xs bg-white border border-slate-300 rounded-md font-mono"
+              >
+                {FIELD_SPACING_PRESETS.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.shortLabel}
+                  </option>
+                ))}
+                <option value="CUSTOM">Custom spacing (m)</option>
+              </select>
+            </div>
+
+            {spacingPreset === 'CUSTOM' && (
+              <div>
+                <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                  Custom Trench Spacing (m)
+                </label>
+                <input
+                  type="number"
+                  min={50}
+                  max={3000}
+                  value={customSpacingMeters}
+                  onChange={(e) => setCustomSpacingMeters(Math.max(50, Number(e.target.value) || 480))}
+                  className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-md font-mono"
+                />
+              </div>
+            )}
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <div>
+                <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                  Cable Drum Length
+                </label>
+                <select
+                  value={drumLengthMeters}
+                  onChange={(e) => setDrumLengthMeters(Number(e.target.value))}
+                  className="w-full px-2 py-1.5 text-xs bg-white border border-slate-300 rounded-md font-mono"
+                >
+                  <option value={2000}>2,000 m Drum</option>
+                  <option value={3000}>3,000 m Drum</option>
+                  <option value={4000}>4,000 m Drum</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                  Chamber Prefix
+                </label>
+                <input
+                  type="text"
+                  value={kmzNodePrefix}
+                  onChange={(e) => setKmzNodePrefix(e.target.value)}
+                  placeholder="HH, MH, CH-"
+                  className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-md font-mono"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <div>
+                <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                  Region / City
+                </label>
+                <input
+                  type="text"
+                  value={region}
+                  onChange={(e) => setRegion(e.target.value)}
+                  placeholder="e.g. Lagos Island"
+                  className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-md"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                  Cable Spec
+                </label>
+                <input
+                  type="text"
+                  value={cableSpec}
+                  onChange={(e) => setCableSpec(e.target.value)}
+                  className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-md font-mono"
+                />
+              </div>
+            </div>
+
             <div className="grid grid-cols-2 gap-2.5">
               <div>
                 <label className="block text-[11px] font-medium text-slate-600 mb-1">
@@ -530,19 +807,12 @@ export const AiDirectorPanel: React.FC<AiDirectorPanelProps> = ({
                 </label>
                 <select
                   value={kmzTitleBlock}
-                  onChange={(e) => {
-                    const tb = e.target.value as TitleBlockStyle;
-                    setKmzTitleBlock(tb);
-                    setContractor(
-                      tb === 'BAYOBAB_ICHIEM'
-                        ? 'ICHIEM Nigeria Limited'
-                        : 'Epath Project Nigeria'
-                    );
-                  }}
+                  onChange={(e) => setKmzTitleBlock(e.target.value as TitleBlockStyle)}
                   className="w-full px-2 py-1.5 text-xs bg-white border border-slate-300 rounded-md"
                 >
-                  <option value="BAYOBAB_ICHIEM">Bayobab + ICHIEM</option>
-                  <option value="MTN_BAYOBAB">MTN + Bayobab</option>
+                  <option value="CUSTOM">Custom (Dynamic)</option>
+                  <option value="MTN_BAYOBAB">Ref Layout A</option>
+                  <option value="BAYOBAB_ICHIEM">Ref Layout B</option>
                 </select>
               </div>
               <div>
@@ -560,72 +830,15 @@ export const AiDirectorPanel: React.FC<AiDirectorPanelProps> = ({
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-2.5">
-              <div>
-                <label className="block text-[11px] font-medium text-slate-600 mb-1">
-                  Spacing (m)
-                </label>
-                <select
-                  value={spacingMeters}
-                  onChange={(e) => setSpacingMeters(Number(e.target.value))}
-                  className="w-full px-2 py-1.5 text-xs bg-white border border-slate-300 rounded-md font-mono"
-                >
-                  <option value={250}>250m (Dense Urban)</option>
-                  <option value={500}>500m (Urban Standard)</option>
-                  <option value={1000}>1000m (Suburban/Hwy)</option>
-                </select>
-              </div>
-              <div>
-                <label className="block text-[11px] font-medium text-slate-600 mb-1">
-                  Chamber Prefix
-                </label>
-                <select
-                  value={kmzNodePrefix}
-                  onChange={(e) => setKmzNodePrefix(e.target.value as NodePrefix)}
-                  className="w-full px-2 py-1.5 text-xs bg-white border border-slate-300 rounded-md font-mono"
-                >
-                  <option value="MH">MH (MH01..)</option>
-                  <option value="HH">HH (HH01..)</option>
-                  <option value="EO-">EO- (EO-01..)</option>
-                  <option value="JE-">JE- (JE-01..)</option>
-                </select>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-2.5">
-              <div>
-                <label className="block text-[11px] font-medium text-slate-600 mb-1">
-                  Region
-                </label>
-                <input
-                  type="text"
-                  value={region}
-                  onChange={(e) => setRegion(e.target.value)}
-                  className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-md"
-                />
-              </div>
-              <div>
-                <label className="block text-[11px] font-medium text-slate-600 mb-1">
-                  Cable Spec
-                </label>
-                <input
-                  type="text"
-                  value={cableSpec}
-                  onChange={(e) => setCableSpec(e.target.value)}
-                  className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-md font-mono"
-                />
-              </div>
-            </div>
-
             <div>
               <label className="block text-[11px] font-medium text-slate-600 mb-1">
-                Field Survey / Crossing Instructions (Optional)
+                Field Survey / Crossing Notes (Optional)
               </label>
               <textarea
-                rows={3}
+                rows={2}
                 value={designBrief}
                 onChange={(e) => setDesignBrief(e.target.value)}
-                placeholder="e.g. Include culvert crossings with 110mm GI pipe at river bridges, joint boxes every 2.5km…"
+                placeholder="e.g. Culvert GI crossings at river bridges, extra slack at highway junctions…"
                 className="w-full px-2.5 py-2 text-xs bg-white border border-slate-300 rounded-md resize-none focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
               />
             </div>

@@ -262,6 +262,90 @@ export function getUtmZone(lon: number): number {
   return Math.min(60, Math.max(1, Math.floor((clamped + 180) / 6) + 1));
 }
 
+export interface UtmZoneSubSegment {
+  utmZone: number;
+  hemisphere: 'N' | 'S';
+  points: Array<[number, number]>;
+}
+
+/**
+ * Splits a continuous [lat, lon] polyline wherever consecutive vertices cross a 6° UTM zone meridian
+ * (e.g. 6.0°E in Nigeria between Zone 31N and Zone 32N), inserting an interpolated vertex cleanly
+ * on each side of the meridian so each sub-segment projects inside its true native UTM zone.
+ */
+export function splitPolylineAcrossUtmZones(
+  points: Array<[number, number]>
+): UtmZoneSubSegment[] {
+  if (points.length === 0) return [];
+  if (points.length === 1) {
+    return [
+      {
+        utmZone: getUtmZone(points[0][1]),
+        hemisphere: points[0][0] >= 0 ? 'N' : 'S',
+        points: [[points[0][0], points[0][1]]],
+      },
+    ];
+  }
+
+  const segments: UtmZoneSubSegment[] = [];
+  let curZone = getUtmZone(points[0][1]);
+  let curHem: 'N' | 'S' = points[0][0] >= 0 ? 'N' : 'S';
+  let curPts: Array<[number, number]> = [[points[0][0], points[0][1]]];
+
+  const EPS = 1e-6;
+
+  for (let i = 1; i < points.length; i++) {
+    let [lat1, lon1] = points[i - 1];
+    const [lat2, lon2] = points[i];
+    let z1 = getUtmZone(lon1);
+    const z2 = getUtmZone(lon2);
+
+    if (z1 === z2) {
+      curPts.push([lat2, lon2]);
+      continue;
+    }
+
+    // Walk across each intermediate 6° meridian boundary in order
+    const step = z2 > z1 ? 1 : -1;
+    while (z1 !== z2) {
+      const boundaryLon = step > 0 ? (z1 - 30) * 6 : (z1 - 31) * 6;
+      const denom = lon2 - lon1;
+      const t = Math.abs(denom) > 1e-12 ? Math.max(0, Math.min(1, (boundaryLon - lon1) / denom)) : 0.5;
+      const crossLat = lat1 + (lat2 - lat1) * t;
+
+      // Close current zone segment just inside its meridian edge
+      const exitLon = step > 0 ? boundaryLon - EPS : boundaryLon + EPS;
+      curPts.push([crossLat, exitLon]);
+      segments.push({
+        utmZone: curZone,
+        hemisphere: curHem,
+        points: curPts,
+      });
+
+      // Begin next zone segment just past the meridian edge
+      z1 += step;
+      curZone = z1;
+      curHem = crossLat >= 0 ? 'N' : 'S';
+      const entryLon = step > 0 ? boundaryLon + EPS : boundaryLon - EPS;
+      curPts = [[crossLat, entryLon]];
+      lat1 = crossLat;
+      lon1 = entryLon;
+    }
+
+    curPts.push([lat2, lon2]);
+  }
+
+  if (curPts.length > 0) {
+    segments.push({
+      utmZone: curZone,
+      hemisphere: curHem,
+      points: curPts,
+    });
+  }
+
+  return segments;
+}
+
 /**
  * Validates a single WGS84 coordinate before any projection or metric calculation.
  * Checks finiteness, WGS84 latitude/longitude bounds, UTM latitude domain [-80, 84],

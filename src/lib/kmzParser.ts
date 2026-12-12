@@ -1,6 +1,7 @@
 import JSZip from 'jszip';
 import {
   AssetLifecycleStatus,
+  CableCalculatorConfig,
   CoordinatePoint3D,
   CoordinateValidationIssue,
   CrossingKind,
@@ -14,6 +15,7 @@ import {
   RouteSegment,
   SheetDescriptor,
   ThrustBoringCrossing,
+  TitleBlockStyle,
   TowerSite,
   TracedRoad,
 } from '../types/engineering';
@@ -25,6 +27,7 @@ import {
   getUtmZone,
   parseKmlCoordinatesWithDiagnostics,
   parseXmlDocument,
+  splitPolylineAcrossUtmZones,
   validateCoordinateSystem,
   validateWgs84Coordinate,
   XmlElementNode,
@@ -36,6 +39,10 @@ import {
   projectPointOntoRoutes,
   scoreAndSelectLandmarks,
 } from './utmGeometry';
+import {
+  applyCableDrumPlanToPackage,
+  DEFAULT_CABLE_CALCULATOR_CONFIG,
+} from './ospEngineering';
 
 /** Haversine distance in meters between two WGS84 lat/lon coordinates. */
 export function haversineMeters(
@@ -362,6 +369,17 @@ export function parseKmlString(kmlText: string, fileName: string): ParsedKmzData
           const connectedToPrevious =
             polylines.length === 0 || gapFromPreviousMeters <= DISCONNECTED_GAP_THRESHOLD_METERS;
 
+          const utmSplits = splitPolylineAcrossUtmZones(parsed.points);
+          if (utmSplits.length > 1) {
+            parseDiagnostics.push({
+              severity: 'warning',
+              code: 'UTM_MERIDIAN_SPLIT',
+              message: `Route "${featureName}" crosses a 6° UTM meridian (${utmSplits.map((s) => `${s.utmZone}${s.hemisphere}`).join(' -> ')}); zone-split geometry prepared for metric projection.`,
+              featureName,
+              folderPath,
+            });
+          }
+
           polylines.push({
             id: `route-geo-${polylines.length + 1}`,
             name: featureName,
@@ -565,7 +583,7 @@ export function sampleNodesAlongPolyline(
   spacingMeters: number,
   jointEveryMeters: number,
   defaultRoadName: string,
-  nodePrefix: 'HH' | 'MH' | 'EO-' | 'JE-' = 'HH',
+  nodePrefix: string = 'HH',
   tracedRoads: TracedRoad[] = [],
   samplingOptions?: {
     routeGeometryId?: string;
@@ -678,10 +696,15 @@ export function buildBaselineFromKmz(
     cableSpec: string;
     region: string;
     contractor: string;
-    titleBlockStyle?: 'MTN_BAYOBAB' | 'BAYOBAB_ICHIEM';
+    projectTitle?: string;
+    clientName?: string;
+    partnerName?: string;
+    drawnBy?: string;
+    titleBlockStyle?: TitleBlockStyle;
     draftingStyle?: 'VECTOR_URBAN' | 'HIGHWAY_LONGHAUL';
-    nodePrefix?: 'HH' | 'MH' | 'EO-' | 'JE-';
+    nodePrefix?: string;
     distributionStyle?: 'INLINE' | 'STACKED_WITH_LENGTHS';
+    cableConfig?: Partial<CableCalculatorConfig>;
   }
 ): EngineeringPackage {
   if (kmz.polylines.length === 0) {
@@ -703,12 +726,16 @@ export function buildBaselineFromKmz(
     );
   }
 
-  const prefix = options.nodePrefix || 'HH';
-  const titleBlockStyle = options.titleBlockStyle || 'BAYOBAB_ICHIEM';
+  const prefix = (options.nodePrefix || 'HH').trim() || 'HH';
+  const titleBlockStyle: TitleBlockStyle = options.titleBlockStyle || 'CUSTOM';
   const draftingStyle = options.draftingStyle || 'VECTOR_URBAN';
   const distributionStyle =
     options.distributionStyle ||
     (draftingStyle === 'HIGHWAY_LONGHAUL' ? 'STACKED_WITH_LENGTHS' : 'INLINE');
+  const effectiveSpacing =
+    options.cableConfig?.effectiveTrenchSpacingMeters ||
+    options.spacingMeters ||
+    DEFAULT_CABLE_CALCULATOR_CONFIG.effectiveTrenchSpacingMeters;
 
   // Build authoritative independent RouteGeometries (NEVER flatMap / concatenate!)
   const routeGeometries: RouteGeometry[] = kmz.polylines.map((pl, idx) => {
@@ -927,8 +954,8 @@ export function buildBaselineFromKmz(
       // CRITICAL RULE: Auto-generated handholes are NEVER marked verified: true (even in AS-BUILT stage)!
       const sampled = sampleNodesAlongPolyline(
         rg.points,
-        options.spacingMeters,
-        2500,
+        effectiveSpacing,
+        options.cableConfig?.drumLengthMeters || DEFAULT_CABLE_CALCULATOR_CONFIG.drumLengthMeters,
         legFallbackRoad,
         prefix,
         kmz.roads,
@@ -1131,7 +1158,25 @@ export function buildBaselineFromKmz(
     }
   });
 
-  return {
+  const resolvedClient =
+    options.clientName?.trim() ||
+    (titleBlockStyle === 'BAYOBAB_ICHIEM'
+      ? 'BAYOBAB NIGERIA'
+      : titleBlockStyle === 'MTN_BAYOBAB'
+        ? 'MTN NIGERIA'
+        : 'CLIENT');
+  const resolvedPartner =
+    options.partnerName?.trim() ||
+    (titleBlockStyle === 'BAYOBAB_ICHIEM'
+      ? 'ICHIEM NIGERIA LIMITED'
+      : titleBlockStyle === 'MTN_BAYOBAB'
+        ? 'BAYOBAB NIGERIA'
+        : options.contractor?.trim() || 'ENGINEERING CONTRACTOR');
+  const resolvedContractor = options.contractor?.trim() || resolvedPartner;
+  const resolvedDrawnBy =
+    options.drawnBy?.trim() || resolvedContractor.split(/\s+/)[0].toUpperCase() || 'ENG';
+
+  const rawPackage: EngineeringPackage = {
     id: `kmz-${Date.now()}`,
     sourceFileName: kmz.fileName,
     updatedAt: new Date().toISOString(),
@@ -1142,15 +1187,15 @@ export function buildBaselineFromKmz(
     tracedRoads: kmz.roads,
     sceneEdits: {},
     meta: {
-      projectTitle: `${kmz.documentName.toUpperCase()} FTTS PROJECT`,
+      projectTitle:
+        options.projectTitle?.trim() || `${kmz.documentName.toUpperCase()} FIBER PROJECT`,
       stage: options.stage,
-      region: options.region.toUpperCase(),
+      region: (options.region || 'PROJECT CORRIDOR').toUpperCase(),
       fibreCode: sites.map((s) => s.siteId).join(' – '),
-      clientName: titleBlockStyle === 'BAYOBAB_ICHIEM' ? 'BAYOBAB NIGERIA' : 'MTN NIGERIA',
-      partnerName:
-        titleBlockStyle === 'BAYOBAB_ICHIEM' ? 'ICHIEM NIGERIA LIMITED' : 'BAYOBAB NIGERIA',
-      contractorName: options.contractor,
-      drawnBy: options.contractor.split(' ')[0].toUpperCase(),
+      clientName: resolvedClient,
+      partnerName: resolvedPartner,
+      contractorName: resolvedContractor,
+      drawnBy: resolvedDrawnBy,
       checkedBy: '',
       approvedByClient: '',
       approvedByPartner: '',
@@ -1175,6 +1220,15 @@ export function buildBaselineFromKmz(
     polyline: routeGeometries[0]?.points || [],
     qaIssues: [],
   };
+
+  // Run deterministic cable length, chamber slack & drum joint placement calculation immediately
+  const { pkg: engineeredPkg } = applyCableDrumPlanToPackage(rawPackage, {
+    ...DEFAULT_CABLE_CALCULATOR_CONFIG,
+    effectiveTrenchSpacingMeters: effectiveSpacing,
+    ...(options.cableConfig || {}),
+  });
+
+  return engineeredPkg;
 }
 
 /** Computes the dynamic ordered sheet index for any EngineeringPackage (1..N). */

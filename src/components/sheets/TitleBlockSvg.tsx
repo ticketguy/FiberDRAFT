@@ -7,17 +7,34 @@ interface TitleBlockProps {
   totalSheets: number;
 }
 
+function makeMonogram(name: string, fallback: string): string {
+  const words = (name || '')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (words.length === 0) return fallback;
+  if (words.length === 1) return words[0].slice(0, 4).toUpperCase();
+  return words
+    .slice(0, 3)
+    .map((w) => w[0])
+    .join('')
+    .toUpperCase();
+}
+
 /**
- * Standard Engineering Title Block supporting both observed Nigerian FTTS templates:
- * 1) MTN_BAYOBAB: MTN Nigeria (Yellow) + Bayobab Nigeria (Teal), APPROVED BY, X/N
- * 2) BAYOBAB_ICHIEM: Bayobab Nigeria (Teal) + ICHIEM Nigeria Limited, REVIEWED BY, PAGE X OF N
+ * Standard Engineering Title Block supporting:
+ * 1) CUSTOM: Dynamic per-project Client + Partner/Contractor title block (zero hardcoded presets)
+ * 2) MTN_BAYOBAB: Historical reference blueprint layout (MTN + Bayobab, X/N)
+ * 3) BAYOBAB_ICHIEM: Historical reference blueprint layout (Bayobab + ICHIEM, PAGE X OF N)
  */
 export const TitleBlockSvg: React.FC<TitleBlockProps> = ({
   meta,
   sheetNumber,
   totalSheets,
 }) => {
-  const isIciem = meta.titleBlockStyle === 'BAYOBAB_ICHIEM';
+  const style = meta.titleBlockStyle || 'CUSTOM';
+  const isCustom = style === 'CUSTOM';
+  const isIciem = style === 'BAYOBAB_ICHIEM';
   const stageText =
     meta.stage === 'AS-BUILT'
       ? 'AS-BUILT DESIGN'
@@ -26,19 +43,31 @@ export const TitleBlockSvg: React.FC<TitleBlockProps> = ({
         : 'HLD DESIGN';
 
   const yearMatch = meta.dateLabel.match(/20\d{2}/);
-  const yr = yearMatch ? yearMatch[0] : '2025';
-  const shortTitle = isIciem
-    ? `${yr} BAYOBAB FTTS ${stageText}`
-    : `${yr} MTN-BYB FTTS ${stageText}`;
+  const yr = yearMatch ? yearMatch[0] : String(new Date().getFullYear());
+  const shortTitle = isCustom
+    ? `${(meta.projectTitle || 'OSP FIBER PROJECT').slice(0, 28)} · ${meta.stage}`
+    : isIciem
+      ? `${yr} BAYOBAB FTTS ${stageText}`
+      : `${yr} MTN-BYB FTTS ${stageText}`;
 
-  const leftHeader = isIciem ? 'BAYOBAB NIGERIA' : meta.clientName || 'MTN NIGERIA';
-  const midHeader = isIciem
-    ? 'ICHIEM NIGERIA LIMITED'
-    : meta.partnerName || 'BAYOBAB NIGERIA';
+  const leftHeader = isCustom
+    ? (meta.clientName || 'CLIENT').toUpperCase().slice(0, 22)
+    : isIciem
+      ? 'BAYOBAB NIGERIA'
+      : meta.clientName || 'MTN NIGERIA';
+  const midHeader = isCustom
+    ? (meta.partnerName || meta.contractorName || 'CONTRACTOR').toUpperCase().slice(0, 22)
+    : isIciem
+      ? 'ICHIEM NIGERIA LIMITED'
+      : meta.partnerName || 'BAYOBAB NIGERIA';
 
-  const pageLabel = isIciem
-    ? `PAGE ${sheetNumber} OF ${totalSheets}`
-    : `${sheetNumber}/${totalSheets}`;
+  const pageLabel =
+    isIciem || isCustom
+      ? `PAGE ${sheetNumber} OF ${totalSheets}`
+      : `${sheetNumber}/${totalSheets}`;
+
+  const clientMonogram = makeMonogram(meta.clientName, 'CL');
+  const partnerMonogram = makeMonogram(meta.partnerName || meta.contractorName, 'ENG');
 
   return (
     <g transform="translate(650, 804)">
@@ -63,7 +92,7 @@ export const TitleBlockSvg: React.FC<TitleBlockProps> = ({
         x={101}
         y={21}
         textAnchor="middle"
-        fontSize={11.5}
+        fontSize={11}
         fontWeight={700}
         fill="#0f172a"
         fontFamily="Plus Jakarta Sans, sans-serif"
@@ -74,7 +103,7 @@ export const TitleBlockSvg: React.FC<TitleBlockProps> = ({
         x={303}
         y={21}
         textAnchor="middle"
-        fontSize={11}
+        fontSize={10.5}
         fontWeight={700}
         fill="#0f172a"
         fontFamily="Plus Jakarta Sans, sans-serif"
@@ -85,7 +114,7 @@ export const TitleBlockSvg: React.FC<TitleBlockProps> = ({
         x={562}
         y={21}
         textAnchor="middle"
-        fontSize={12}
+        fontSize={11.5}
         fontWeight={800}
         fill="#0f172a"
         fontFamily="Plus Jakarta Sans, sans-serif"
@@ -94,7 +123,43 @@ export const TitleBlockSvg: React.FC<TitleBlockProps> = ({
       </text>
 
       {/* LEFT LOGO CELL */}
-      {isIciem ? (
+      {isCustom ? (
+        <g>
+          <rect x={1} y={33} width={108} height={122} fill="#0f172a" />
+          <rect
+            x={21}
+            y={56}
+            width={68}
+            height={44}
+            rx={6}
+            fill="none"
+            stroke="#38bdf8"
+            strokeWidth={2}
+          />
+          <text
+            x={55}
+            y={84}
+            textAnchor="middle"
+            fontSize={16}
+            fontWeight={800}
+            fill="#f8fafc"
+            fontFamily="Plus Jakarta Sans, sans-serif"
+          >
+            {clientMonogram}
+          </text>
+          <text
+            x={55}
+            y={124}
+            textAnchor="middle"
+            fontSize={8.5}
+            fontWeight={700}
+            fill="#94a3b8"
+            fontFamily="Public Sans, sans-serif"
+          >
+            PROJECT OWNER
+          </text>
+        </g>
+      ) : isIciem ? (
         <g>
           <rect x={1} y={33} width={108} height={122} fill="#335C67" />
           <g transform="translate(55, 78)" stroke="#7AD3C8" fill="none" strokeWidth={2}>
@@ -160,7 +225,52 @@ export const TitleBlockSvg: React.FC<TitleBlockProps> = ({
       </text>
 
       {/* MIDDLE LOGO CELL */}
-      {isIciem ? (
+      {isCustom ? (
+        <g>
+          <rect x={203} y={33} width={108} height={122} fill="#f8fafc" />
+          <g transform="translate(257, 78)">
+            <polygon
+              points="0,-24 22,0 0,24 -22,0"
+              fill="#1e293b"
+              stroke="#2563eb"
+              strokeWidth={2}
+            />
+            <text
+              x={0}
+              y={5}
+              textAnchor="middle"
+              fontSize={11}
+              fontWeight={800}
+              fill="#ffffff"
+              fontFamily="Plus Jakarta Sans, sans-serif"
+            >
+              {partnerMonogram}
+            </text>
+          </g>
+          <text
+            x={257}
+            y={122}
+            textAnchor="middle"
+            fontSize={9}
+            fontWeight={800}
+            fill="#0f172a"
+            fontFamily="Plus Jakarta Sans, sans-serif"
+          >
+            {(meta.contractorName || meta.partnerName || 'OSP CONTRACTOR').toUpperCase().slice(0, 15)}
+          </text>
+          <text
+            x={257}
+            y={136}
+            textAnchor="middle"
+            fontSize={8}
+            fontWeight={600}
+            fill="#64748b"
+            fontFamily="Public Sans, sans-serif"
+          >
+            OSP ENGINEERING
+          </text>
+        </g>
+      ) : isIciem ? (
         <g>
           <rect x={203} y={33} width={108} height={122} fill="#f8fafc" />
           {/* ICHIEM Geometric Telecom Emblem */}
@@ -227,7 +337,7 @@ export const TitleBlockSvg: React.FC<TitleBlockProps> = ({
       <line x1={311} y1={94} x2={404} y2={94} stroke="#0f172a" strokeWidth={1} />
       <line x1={311} y1={124} x2={404} y2={124} stroke="#0f172a" strokeWidth={1} />
       <text x={357} y={46} textAnchor="middle" fontSize={10} fontWeight={700} fill="#0f172a">
-        {isIciem ? 'REVIEWED' : 'APPROVED'}
+        {isIciem || isCustom ? 'REVIEWED' : 'APPROVED'}
       </text>
       <text x={357} y={58} textAnchor="middle" fontSize={10} fontWeight={700} fill="#0f172a">
         BY:
@@ -258,7 +368,7 @@ export const TitleBlockSvg: React.FC<TitleBlockProps> = ({
         fill="#0f172a"
         fontFamily="JetBrains Mono, monospace"
       >
-        {meta.drawnBy || (isIciem ? 'ICHIEM' : 'EPATH')}
+        {meta.drawnBy || (isIciem ? 'ICHIEM' : isCustom ? 'ENG' : 'EPATH')}
       </text>
       <text x={611} y={56} textAnchor="middle" fontSize={9.5} fontWeight={700} fill="#0f172a">
         DATE
