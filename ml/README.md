@@ -18,15 +18,27 @@ The browser archive uses IndexedDB in the browser profile. Export the complete s
 
 ## What the pipeline exports
 
-The split files are already in the chat `messages` JSONL format consumed by the SFT trainer:
+The split files are already in the chat `messages` JSONL format:
 
 - `train.jsonl`
 - `validation.jsonl`
 - `test.jsonl`
 
+Each row has a `messages` array (user prompt plus assistant engineering target) and provenance metadata. The source pipeline has already prepared and validated these rows; do not run the app exports through `ml/prepare_dataset.py`, which converts a different revision-pair contract.
+
 The bundle also contains `manifest.json`, `source_evidence_audit.json`, `source_manifest.json`, per-project extracted evidence, and the original uploaded source documents under `source_files/`.
 
-**Do not run these app exports through `ml/prepare_dataset.py`.** That script is an optional converter for a different, full revision-pair JSONL contract. The Source-to-Training Pipeline has already prepared and validated its `messages` splits.
+## Train with Little Fig
+
+The current FiberDraft export format is directly compatible with Little Fig's `FigTrainer`: it accepts local JSONL files in `messages` chat format and applies assistant-only loss masking. The provenance metadata remains in each row for auditability; the trainer tokenizes the chat messages.
+
+1. Export the complete ZIP from FiberDraft and extract it on the machine/Colab runtime running Little Fig.
+2. In Little Fig Fine-tuning Studio, upload/select `train.jsonl` as the training dataset.
+3. Keep `validation.jsonl` and `test.jsonl` separate. The current basic Little Fig training flow loads one training file; do not merge held-out examples into it.
+4. After training, generate predictions for the held-out test prompts and use FiberDraft's held-out engineering evaluator to check route topology against the approved source targets.
+
+This is a file handoff, not an automatic app-to-engine connection. FiberDraft prepares the engineering dataset; Little Fig runs the training.
+
 
 ## Train locally or in Colab
 
