@@ -985,11 +985,10 @@ export const SourceBackedDataPipelinePanel: React.FC<SourceBackedDataPipelinePan
       <div className="border-t border-slate-200 pt-4 space-y-3">
         <div>
           <h4 className="text-xs font-bold text-slate-900">3. Check and export the dataset</h4>
-          <p className="mt-1 max-w-3xl text-[11px] leading-relaxed text-slate-500">FiberDraft checks the approved examples from your saved projects and prepares the files for Little Fig. This does not train a model.</p>
+          <p className="mt-1 max-w-3xl text-[11px] leading-relaxed text-slate-500">FiberDraft checks the approved examples from all projects saved in this browser, keeps each project in its assigned group and prepares the files for Little Fig. This does not train a model.</p>
         </div>
         <div className="flex flex-wrap gap-2">
           <button type="button" onClick={() => void prepareAll()} disabled={busy} className="inline-flex items-center gap-2 rounded-md bg-slate-900 px-3 py-2 text-xs font-semibold text-white disabled:opacity-40"><Database className="h-3.5 w-3.5" />Check & prepare dataset</button>
-          <button type="button" onClick={() => void refreshSavedProjects()} disabled={busy} className="rounded-md border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-700">Refresh project list</button>
           <details className="basis-full rounded-md border border-slate-200 px-3 py-2">
             <summary className="cursor-pointer text-[11px] font-semibold text-slate-600">Advanced project storage</summary>
             <p className="mt-2 text-[10px] leading-relaxed text-slate-500">This permanently removes the selected project and its source files from this browser's local archive. Export the complete source bundle first if you need to keep a portable copy.</p>
