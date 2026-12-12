@@ -506,25 +506,22 @@ export default function App() {
 
   const handleMoveObject = useCallback(
     (stripGroup: number, objectId: string, x: number, y: number) => {
-      setPkg((prev) => {
-        const nextEdits = ensureSheetEdits(prev, stripGroup);
-        nextEdits[stripGroup].overrides[objectId] = {
-          ...(nextEdits[stripGroup].overrides[objectId] || {}),
-          x,
-          y,
-          source: 'user-edit',
-        };
-        return {
-          ...prev,
-          sceneEdits: nextEdits,
-          updatedAt: new Date().toISOString(),
-        };
-      });
+      const nextEdits = ensureSheetEdits(pkg, stripGroup);
+      nextEdits[stripGroup].overrides[objectId] = {
+        ...(nextEdits[stripGroup].overrides[objectId] || {}),
+        x,
+        y,
+        source: 'user-edit',
+      };
+      commitPackageChange(
+        { ...pkg, sceneEdits: nextEdits, updatedAt: new Date().toISOString() },
+        `Moved drawing object ${objectId} on Strip ${stripGroup}.`
+      );
       setSelectedObject((sel) =>
         sel && sel.id === objectId ? { ...sel, x, y, source: 'user-edit' } : sel
       );
     },
-    []
+    [pkg, commitPackageChange]
   );
 
   const handleCanvasPlaceObject = useCallback(
@@ -585,24 +582,21 @@ export default function App() {
 
   const handleUpdateSelectedLabel = useCallback(
     (stripGroup: number, objectId: string, label: string) => {
-      setPkg((prev) => {
-        const nextEdits = ensureSheetEdits(prev, stripGroup);
-        nextEdits[stripGroup].overrides[objectId] = {
-          ...(nextEdits[stripGroup].overrides[objectId] || {}),
-          label,
-          source: 'user-edit',
-        };
-        return {
-          ...prev,
-          sceneEdits: nextEdits,
-          updatedAt: new Date().toISOString(),
-        };
-      });
+      const nextEdits = ensureSheetEdits(pkg, stripGroup);
+      nextEdits[stripGroup].overrides[objectId] = {
+        ...(nextEdits[stripGroup].overrides[objectId] || {}),
+        label,
+        source: 'user-edit',
+      };
+      commitPackageChange(
+        { ...pkg, sceneEdits: nextEdits, updatedAt: new Date().toISOString() },
+        `Updated drawing object label for ${objectId}.`
+      );
       setSelectedObject((sel) =>
         sel && sel.id === objectId ? { ...sel, label, source: 'user-edit' } : sel
       );
     },
-    []
+    [pkg, commitPackageChange]
   );
 
   const handleDeleteSelectedObject = useCallback(
