@@ -26,7 +26,7 @@ The split files are already in the chat `messages` JSONL format:
 
 Each row has a `messages` array (user prompt plus assistant engineering target) and provenance metadata. The source pipeline has already prepared and validated these rows; do not run the app exports through `ml/prepare_dataset.py`, which converts a different revision-pair contract.
 
-The bundle also contains `manifest.json`, `source_evidence_audit.json`, `source_manifest.json`, per-project extracted evidence, and the original uploaded source documents under `source_files/`.
+The bundle also contains `manifest.json`, `source_evidence_audit.json`, `source_manifest.json`, per-project extracted evidence, and the original uploaded source documents under `source_files/`. The current supervised target is route-topology interpretation; it does not train sheet composition, BoQ generation or CAD geometry.
 
 ## Train with Little Fig
 
