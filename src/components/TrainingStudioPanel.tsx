@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { SourceBackedDataPipelinePanel } from "./SourceBackedDataPipelinePanel";
 import {
   Check,
@@ -11,15 +11,6 @@ import {
   Trash2,
 } from 'lucide-react';
 import { EngineeringPackage } from '../types/engineering';
-import {
-  getTrainingCloudStatus,
-  listTrainingRevisions,
-  downloadApprovedTrainingPairs,
-  TrainingApprovalRecord,
-  TrainingCloudStatus,
-  TrainingRevisionRecord,
-  TrainingRootReference,
-} from '../lib/trainingLedgerClient';
 import {
   buildGeminiSftJsonl,
   buildTrainingCorpusJson,
@@ -34,19 +25,6 @@ interface TrainingStudioPanelProps {
   onAddCurrentToCorpus: () => void;
   onRemoveCustomPackage: (id: string) => void;
   onLoadPackage: (pkg: EngineeringPackage, label: string) => void;
-  trainingWriteToken: string;
-  onTrainingWriteTokenChange: (token: string) => void;
-  projectId: string;
-  rootReferenceId?: string;
-  headRevisionId?: string;
-  onRegisterManualReference: (file: File) => Promise<TrainingRootReference>;
-  onLinkActivePackageAsReference: (rootReferenceId: string, sourceFileName?: string) => Promise<string>;
-  onApproveTrainingRevision: (
-    revisionId: string,
-    approvedBy: string,
-    status: 'approved' | 'rejected',
-    qaSummary?: string
-  ) => Promise<TrainingApprovalRecord>;
 }
 
 export const TrainingStudioPanel: React.FC<TrainingStudioPanelProps> = ({
@@ -57,136 +35,9 @@ export const TrainingStudioPanel: React.FC<TrainingStudioPanelProps> = ({
   onAddCurrentToCorpus,
   onRemoveCustomPackage,
   onLoadPackage,
-  trainingWriteToken,
-  onTrainingWriteTokenChange,
-  projectId,
-  rootReferenceId,
-  headRevisionId,
-  onRegisterManualReference,
-  onLinkActivePackageAsReference,
-  onApproveTrainingRevision,
 }) => {
   const [modelDraft, setModelDraft] = useState(customModelId);
   const [savedEndpointNotice, setSavedEndpointNotice] = useState(false);
-  const [trainingCloudStatus, setTrainingCloudStatus] = useState<TrainingCloudStatus | null>(null);
-  const [trainingHistory, setTrainingHistory] = useState<TrainingRevisionRecord[]>([]);
-  const [trainingApprovals, setTrainingApprovals] = useState<TrainingApprovalRecord[]>([]);
-  const [trainingPanelError, setTrainingPanelError] = useState<string | null>(null);
-  const [trainingPanelNotice, setTrainingPanelNotice] = useState<string | null>(null);
-  const [originalFile, setOriginalFile] = useState<File | null>(null);
-  const [registeredReference, setRegisteredReference] = useState<TrainingRootReference | null>(null);
-  const [isRegisteringReference, setIsRegisteringReference] = useState(false);
-  const [isLinkingReference, setIsLinkingReference] = useState(false);
-  const [confirmedOriginalSnapshot, setConfirmedOriginalSnapshot] = useState(false);
-  const [reviewerName, setReviewerName] = useState('');
-  const [qaSummary, setQaSummary] = useState('');
-  const [busyRevisionId, setBusyRevisionId] = useState<string | null>(null);
-
-  useEffect(() => {
-    getTrainingCloudStatus()
-      .then(setTrainingCloudStatus)
-      .catch((err) =>
-        setTrainingPanelError(err instanceof Error ? err.message : 'Unable to check training storage status.')
-      );
-  }, []);
-
-  useEffect(() => {
-    if (!trainingWriteToken.trim()) {
-      setTrainingHistory([]);
-      setTrainingApprovals([]);
-      return;
-    }
-    listTrainingRevisions(projectId, trainingWriteToken)
-      .then((data) => {
-        setTrainingHistory(data.revisions);
-        setTrainingApprovals(data.approvals);
-        setTrainingPanelError(null);
-      })
-      .catch((err) =>
-        setTrainingPanelError(err instanceof Error ? err.message : 'Unable to load revision history.')
-      );
-  }, [projectId, trainingWriteToken, rootReferenceId, headRevisionId]);
-
-  const handleRegisterOriginal = async () => {
-    if (!originalFile) {
-      setTrainingPanelError('Choose the exact original hand-designed drawing first.');
-      return;
-    }
-    setIsRegisteringReference(true);
-    setTrainingPanelError(null);
-    setTrainingPanelNotice(null);
-    try {
-      const reference = await onRegisterManualReference(originalFile);
-      setRegisteredReference(reference);
-      setConfirmedOriginalSnapshot(false);
-      setTrainingPanelNotice(
-        `Original stored immutably. SHA-256: ${reference.sha256}`
-      );
-    } catch (err) {
-      setTrainingPanelError(err instanceof Error ? err.message : 'Unable to register original drawing.');
-    } finally {
-      setIsRegisteringReference(false);
-    }
-  };
-
-  const handleLinkOriginalSnapshot = async () => {
-    const referenceId = registeredReference?.rootReferenceId || rootReferenceId;
-    if (!referenceId) {
-      setTrainingPanelError('Register the exact original drawing before linking its package snapshot.');
-      return;
-    }
-    if (!confirmedOriginalSnapshot) {
-      setTrainingPanelError('Confirm that the active package exactly represents the original hand-designed drawing before linking it.');
-      return;
-    }
-    setIsLinkingReference(true);
-    setTrainingPanelError(null);
-    try {
-      const revisionId = await onLinkActivePackageAsReference(referenceId, registeredReference?.sourceFileName || originalFile?.name || '');
-      setTrainingPanelNotice(`Locked original package snapshot: ${revisionId}`);
-    } catch (err) {
-      setTrainingPanelError(err instanceof Error ? err.message : 'Unable to link original package snapshot.');
-    } finally {
-      setIsLinkingReference(false);
-    }
-  };
-
-  const handleReviewRevision = async (
-    revisionId: string,
-    status: 'approved' | 'rejected'
-  ) => {
-    if (!reviewerName.trim()) {
-      setTrainingPanelError('Enter the engineer/reviewer name or ID before approving a revision.');
-      return;
-    }
-    setBusyRevisionId(revisionId);
-    setTrainingPanelError(null);
-    try {
-      const approval = await onApproveTrainingRevision(
-        revisionId,
-        reviewerName.trim(),
-        status,
-        qaSummary.trim() || undefined
-      );
-      setTrainingApprovals((previous) => [...previous, approval]);
-      setTrainingPanelNotice(
-        status === 'approved'
-          ? approval.pairCreated
-            ? `Engineer approval recorded and training pair created: ${approval.pairObjectUri || 'stored in Cloud Storage'}.`
-            : `Engineer approval recorded, but no training pair was created: ${approval.pairReason || 'the source/input lineage is incomplete'}.`
-          : 'Revision rejection recorded. It remains in history but is excluded from the approved training dataset.'
-      );
-    } catch (err) {
-      setTrainingPanelError(err instanceof Error ? err.message : 'Unable to save engineer review.');
-    } finally {
-      setBusyRevisionId(null);
-    }
-  };
-
-  const latestApprovalFor = (revisionId: string) =>
-    trainingApprovals
-      .filter((approval) => approval.revisionId === revisionId)
-      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
 
   const isCurrentInCustom = customTrainingPackages.some((p) => p.id === activePkg.id);
   const totalTrainingExamples =
@@ -237,7 +88,7 @@ export const TrainingStudioPanel: React.FC<TrainingStudioPanelProps> = ({
               </h2>
             </div>
             <p className="text-xs text-slate-600 mt-1.5 leading-relaxed">
-              FiberDraft uses Gemini for design interpretation and a deterministic geospatial CAD compiler for drawing output. The buttons in this top section export the older browser-local corpus only; they do not upload to Cloud Storage or train a model. Use the ledger below for versioned project revisions and engineer-approved training pairs.
+              FiberDraft uses Gemini for design interpretation and a deterministic geospatial CAD compiler for drawing output. These buttons export the legacy reference corpus locally. Use the Source-to-Training Pipeline below as the canonical source-backed workflow: verify inputs, approve complete examples, and export project-separated training data.
             </p>
           </div>
 
@@ -304,208 +155,6 @@ export const TrainingStudioPanel: React.FC<TrainingStudioPanelProps> = ({
 
       <SourceBackedDataPipelinePanel />
 
-      {/* Immutable original reference and append-only design revision ledger */}
-      <div className="bg-white border border-slate-200 rounded-lg p-5 space-y-4">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h3 className="text-sm font-bold text-slate-900">Training Data Ledger &amp; Project Root Source</h3>
-            <p className="text-xs text-slate-600 mt-1 max-w-3xl">
-              For the seed project, register the exact drawing you designed by hand. For future projects, register the original HLD/KMZ source. Each is kept as a locked root artifact, with AI and human edits stored as separate revisions. Only engineer-approved targets enter the supervised dataset.
-            </p>
-          </div>
-          <span className={`text-[11px] font-semibold px-2 py-1 rounded border ${trainingCloudStatus?.configured && trainingCloudStatus.writeEnabled ? 'bg-emerald-50 text-emerald-800 border-emerald-200' : 'bg-amber-50 text-amber-800 border-amber-200'}`}>
-            {trainingCloudStatus?.configured
-              ? trainingCloudStatus.writeEnabled
-                ? 'Cloud storage configured'
-                : 'Cloud writes not enabled'
-              : 'Cloud storage not configured'}
-          </span>
-        </div>
-
-        {trainingCloudStatus && (
-          <p className="text-[11px] text-slate-500">
-            {trainingCloudStatus.message} {trainingCloudStatus.bucket ? `Bucket: ${trainingCloudStatus.bucket}` : ''}
-          </p>
-        )}
-
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          <div className="space-y-2">
-            <label className="block text-xs font-semibold text-slate-800">Server training-write token</label>
-            <input
-              type="password"
-              autoComplete="off"
-              value={trainingWriteToken}
-              onChange={(event) => onTrainingWriteTokenChange(event.target.value)}
-              placeholder="Enter FIBREDRAFT_TRAINING_WRITE_TOKEN"
-              className="w-full px-3 py-2 text-xs font-mono border border-slate-300 rounded-md"
-            />
-            <p className="text-[11px] text-slate-500">
-              Set this same value as a server-side secret. It stays in this page's memory and is not saved to Local Storage.
-            </p>
-          </div>
-          <div className="space-y-2">
-            <label className="block text-xs font-semibold text-slate-800">Current FiberDraft project</label>
-            <div className="px-3 py-2 text-xs font-mono bg-slate-50 border border-slate-200 rounded-md break-all">
-              {projectId}
-            </div>
-            <div className="text-[11px] text-slate-500">
-              Root reference: {rootReferenceId || 'not registered'} · Current head: {headRevisionId || 'not saved yet'}
-            </div>
-          </div>
-        </div>
-
-        <div className="border-t border-slate-200 pt-4 space-y-3">
-          <div>
-            <label className="block text-xs font-semibold text-slate-800 mb-1.5">
-              1. Upload the project's root source (hand-designed drawing for the seed project; HLD/KMZ for future projects)
-            </label>
-            <input
-              type="file"
-              accept=".pdf,.dwg,.dxf,.vsdx,.svg,.kml,.kmz,.zip"
-              onChange={(event) => setOriginalFile(event.target.files?.[0] || null)}
-              className="block w-full text-xs text-slate-600 file:mr-3 file:px-3 file:py-2 file:border file:border-slate-300 file:rounded-md file:bg-white"
-            />
-            <p className="text-[11px] text-slate-500 mt-1">
-              The uploaded bytes are fingerprinted and stored as a create-only object. For the seed project, choose the untouched hand-designed source. For later projects, choose the original HLD/KMZ.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={handleRegisterOriginal}
-            disabled={!originalFile || !trainingWriteToken.trim() || isRegisteringReference}
-            className="px-3 py-2 text-xs font-semibold text-white bg-slate-900 rounded-md disabled:opacity-40"
-          >
-            {isRegisteringReference ? 'Registering original…' : 'Register immutable project source'}
-          </button>
-          {(registeredReference || rootReferenceId) && (
-            <div className="rounded-md border border-emerald-200 bg-emerald-50/60 p-3 space-y-1">
-              <div className="text-xs font-semibold text-emerald-900">Original file registered</div>
-              <div className="text-[11px] font-mono text-slate-700 break-all">
-                {(registeredReference?.sourceFileName || 'Registered reference')}: {registeredReference?.sha256 || registeredReference?.rootReferenceId || rootReferenceId}
-              </div>
-              <label className="flex items-start gap-2 text-xs text-slate-700 pt-2">
-                <input
-                  type="checkbox"
-                  checked={confirmedOriginalSnapshot}
-                  onChange={(event) => setConfirmedOriginalSnapshot(event.target.checked)}
-                  className="mt-0.5"
-                />
-                I confirm the active package is the correct starting snapshot for this source. For the seed project, it must represent the hand-designed original before Gemini edits.
-              </label>
-              <button
-                type="button"
-                onClick={handleLinkOriginalSnapshot}
-                disabled={!confirmedOriginalSnapshot || isLinkingReference || !trainingWriteToken.trim()}
-                className="px-3 py-2 text-xs font-semibold text-white bg-emerald-700 rounded-md disabled:opacity-40"
-              >
-                {isLinkingReference ? 'Linking snapshot…' : 'Link active package as locked original snapshot'}
-              </button>
-            </div>
-          )}
-        </div>
-
-        <div className="border-t border-slate-200 pt-4 space-y-3">
-          <div className="flex items-center justify-between gap-3">
-            <h4 className="text-xs font-bold text-slate-900">Project revision history</h4>
-            <span className="text-[11px] text-slate-500">{trainingHistory.length} revisions · {trainingApprovals.length} review events</span>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={async () => {
-                setTrainingPanelError(null);
-                setTrainingPanelNotice(null);
-                try {
-                  await downloadApprovedTrainingPairs(trainingWriteToken);
-                  setTrainingPanelNotice('Downloaded the current approved training-pair dataset.');
-                } catch (err) {
-                  setTrainingPanelError(err instanceof Error ? err.message : 'Unable to export training dataset.');
-                }
-              }}
-              disabled={!trainingWriteToken.trim()}
-              className="px-3 py-2 text-xs font-semibold text-white bg-blue-700 rounded-md disabled:opacity-40"
-            >
-              Export approved training pairs (.jsonl)
-            </button>
-            <span className="text-[11px] text-slate-500">Only revisions with a latest approval status of approved and complete source lineage are exported.</span>
-          </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-semibold text-slate-800 mb-1">Engineer / reviewer</label>
-              <input
-                value={reviewerName}
-                onChange={(event) => setReviewerName(event.target.value)}
-                placeholder="Name or engineer ID"
-                className="w-full px-3 py-2 text-xs border border-slate-300 rounded-md"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-800 mb-1">QA review note (optional)</label>
-              <input
-                value={qaSummary}
-                onChange={(event) => setQaSummary(event.target.value)}
-                placeholder="QA evidence, check reference, or correction note"
-                className="w-full px-3 py-2 text-xs border border-slate-300 rounded-md"
-              />
-            </div>
-          </div>
-          {trainingHistory.length === 0 ? (
-            <p className="text-xs text-slate-500">
-              No cloud revisions loaded for this project yet. Once the write token and bucket are configured, subsequent generation, Gemini edits and FiberDraft edits will be recorded here.
-            </p>
-          ) : (
-            <div className="divide-y divide-slate-200 border border-slate-200 rounded-md">
-              {[...trainingHistory].reverse().map((revision) => {
-                const approval = latestApprovalFor(revision.revisionId);
-                const isLockedReference = revision.revisionKind === 'manual_reference' || revision.revisionKind === 'hld_kmz';
-                return (
-                  <div key={revision.revisionId} className="p-3 flex flex-wrap items-start justify-between gap-3">
-                    <div className="min-w-0 space-y-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-xs font-semibold text-slate-900">{revision.revisionKind.replace(/_/g, ' ')}</span>
-                        <span className={`text-[10px] px-2 py-0.5 rounded border ${isLockedReference ? 'bg-slate-100 border-slate-300 text-slate-700' : approval?.status === 'approved' ? 'bg-emerald-50 border-emerald-200 text-emerald-800' : approval?.status === 'rejected' ? 'bg-red-50 border-red-200 text-red-800' : 'bg-amber-50 border-amber-200 text-amber-800'}`}>
-                          {isLockedReference ? 'locked reference' : approval?.status || 'candidate / unreviewed'}
-                        </span>
-                      </div>
-                      <div className="text-[10px] text-slate-500 font-mono break-all">{revision.revisionId}</div>
-                      <div className="text-[10px] text-slate-500">
-                        {revision.createdAt ? new Date(revision.createdAt).toLocaleString() : 'Timestamp unavailable'} · parent: {revision.parentRevisionId || 'none'}
-                      </div>
-                      {approval && <div className="text-[10px] text-slate-600">Reviewed by {approval.approvedBy}</div>}
-                    </div>
-                    {!isLockedReference && (
-                      <div className="flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => handleReviewRevision(revision.revisionId, 'approved')}
-                          disabled={!trainingWriteToken.trim() || !reviewerName.trim() || busyRevisionId === revision.revisionId || approval?.status === 'approved'}
-                          className="px-2.5 py-1.5 text-[10px] font-semibold rounded border border-emerald-300 text-emerald-800 hover:bg-emerald-50 disabled:opacity-40"
-                        >
-                          Approve
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleReviewRevision(revision.revisionId, 'rejected')}
-                          disabled={!trainingWriteToken.trim() || !reviewerName.trim() || busyRevisionId === revision.revisionId || approval?.status === 'rejected'}
-                          className="px-2.5 py-1.5 text-[10px] font-semibold rounded border border-red-200 text-red-700 hover:bg-red-50 disabled:opacity-40"
-                        >
-                          Reject
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
-        {(trainingPanelError || trainingPanelNotice) && (
-          <div className={`text-xs rounded-md border p-3 ${trainingPanelError ? 'bg-red-50 border-red-200 text-red-800' : 'bg-emerald-50 border-emerald-200 text-emerald-800'}`}>
-            {trainingPanelError || trainingPanelNotice}
-          </div>
-        )}
-      </div>
-
       {/* Custom Fine-Tuned Model Endpoint & Fine-Tuning Workflow */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
         <form
@@ -519,7 +168,7 @@ export const TrainingStudioPanel: React.FC<TrainingStudioPanelProps> = ({
             </h3>
           </div>
           <p className="text-xs text-slate-600 leading-relaxed">
-            After a compatible model has been trained and deployed from the approved ledger dataset, paste its supported inference model ID here. This field only selects the model used by the existing backend; it does not create or run a training job. Leave blank to use the configured default Gemini model.
+            After training the FiberDraft model from the locally exported, source-validated train/validation/test splits, paste its compatible inference model ID here. This field selects the model used by the existing backend; it does not launch training. Leave blank to use the configured default Gemini model.
           </p>
           <div className="flex gap-2">
             <input
@@ -553,13 +202,13 @@ export const TrainingStudioPanel: React.FC<TrainingStudioPanelProps> = ({
           </div>
           <ol className="text-xs text-slate-600 space-y-1.5 list-decimal list-inside leading-relaxed">
             <li>
-              Upload an HLD/KMZ in <span className="font-semibold text-slate-800">New From KMZ</span>, then register that source in the ledger and retain the generated baseline and design revisions.
+              Import the original VSDX, PDF, KMZ or KML source documents in the Source-to-Training Pipeline and confirm each route segment against its source evidence.
             </li>
             <li>
-              In the ledger, have an engineer review each revision. Only revisions with complete source lineage and an approved review appear in <span className="font-semibold text-slate-800">Export approved training pairs</span>.
+              Approve only complete engineering examples. The pipeline preserves raw sources and evidence in this browser and keeps each project wholly inside its assigned train, validation or test split.
             </li>
             <li>
-              The next milestone is a separately tested Vertex AI custom-training pipeline for a compatible open-weight model. No model-training job is launched by this panel yet.
+              Prepare the dataset, export the JSONL splits or complete source bundle, then pass those local files to the FiberDraft SFT trainer in Colab or your local training runtime. No Google Cloud bucket or cloud training job is involved.
             </li>
           </ol>
         </div>
