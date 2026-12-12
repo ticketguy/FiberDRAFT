@@ -20,6 +20,7 @@ from typing import Any
 
 import torch
 from peft import LoraConfig, get_peft_model
+from local_dataset import read_messages_jsonl, validate_project_split_isolation
 from transformers import (
     AutoModelForMultimodalLM,
     AutoProcessor,
@@ -104,19 +105,8 @@ def resolve_local_file(path_value: str, argument_name: str) -> Path:
 
 
 def read_jsonl(path: Path) -> list[dict[str, Any]]:
-    rows: list[dict[str, Any]] = []
-    with path.open("r", encoding="utf-8") as handle:
-        for line_number, raw in enumerate(handle, 1):
-            if not raw.strip():
-                continue
-            try:
-                item = json.loads(raw)
-            except json.JSONDecodeError as exc:
-                raise ValueError(f"{path}:{line_number}: invalid JSON: {exc.msg}") from exc
-            if not isinstance(item, dict) or not isinstance(item.get("messages"), list):
-                raise ValueError(f"{path}:{line_number}: expected a messages array")
-            rows.append(item)
-    return rows
+    """Read and validate one approved split exported by FiberDraft."""
+    return read_messages_jsonl(path)
 
 
 def get_processor_and_model(args: argparse.Namespace):
@@ -290,6 +280,15 @@ def main() -> int:
     train_records = read_jsonl(train_path)
     validation_records = read_jsonl(validation_path)
     test_records = read_jsonl(test_path) if test_path else []
+    split_counts = validate_project_split_isolation({
+        "train": train_records,
+        "validation": validation_records,
+        "test": test_records,
+    })
+    if not train_records:
+        raise ValueError("The exported train.jsonl contains no approved examples.")
+    if not validation_records:
+        raise ValueError("The exported validation.jsonl contains no approved examples.")
 
     processor, tokenizer, model, dtype = get_processor_and_model(args)
     train_dataset, train_skips = encode_rows(train_records, processor, args.max_seq_length, "train")
@@ -358,6 +357,7 @@ def main() -> int:
                 "train_examples": len(train_dataset),
                 "validation_examples": len(validation_dataset),
                 "test_examples": len(test_dataset) if test_dataset is not None else 0,
+                "exported_split_rows": split_counts,
                 "train_skipped": train_skips,
                 "validation_skipped": validation_skips,
                 "test_skipped": test_skips,
