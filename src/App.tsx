@@ -1462,6 +1462,7 @@ export default function App() {
 
           {activeTab === 'training' && (
             <TrainingStudioPanel
+              activePackage={pkg}
               customModelId={customModelId}
               onUpdateCustomModelId={setCustomModelId}
             />
