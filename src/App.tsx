@@ -68,7 +68,6 @@ import { TrainingStudioPanel } from './components/TrainingStudioPanel';
 import { EngineeringSuitePanel } from './components/EngineeringSuitePanel';
 
 const STORAGE_KEY = 'fibredraft_active_package_v3';
-const CORPUS_STORAGE_KEY = 'fibredraft_custom_training_corpus_v1';
 const MODEL_STORAGE_KEY = 'fibredraft_custom_model_id_v1';
 
 type WorkspaceTab = 'sheets' | 'engineering' | 'map' | 'qa' | 'training';
@@ -85,17 +84,6 @@ function loadSavedPackage(): EngineeringPackage {
     // Fallback to Ogbaku reference package
   }
   return OGBAKU_REFERENCE_PACKAGE;
-}
-
-function loadCustomCorpus(): EngineeringPackage[] {
-  try {
-    const raw = localStorage.getItem(CORPUS_STORAGE_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
 }
 
 function loadCustomModelId(): string {
@@ -149,7 +137,6 @@ export default function App() {
   const [pkg, setPkg] = useState<EngineeringPackage>(loadSavedPackage);
   const [savedProjects, setSavedProjects] = useState<SavedProjectRecord[]>(listSavedProjects);
   const [undoStack, setUndoStack] = useState<EngineeringPackage[]>([]);
-  const [customCorpus, setCustomCorpus] = useState<EngineeringPackage[]>(loadCustomCorpus);
   const [customModelId, setCustomModelId] = useState<string>(loadCustomModelId);
 
   const [activeTab, setActiveTab] = useState<WorkspaceTab>('sheets');
@@ -201,14 +188,6 @@ export default function App() {
       // Ignore storage quota errors
     }
   }, [pkg]);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(CORPUS_STORAGE_KEY, JSON.stringify(customCorpus));
-    } catch {
-      // Ignore storage quota errors
-    }
-  }, [customCorpus]);
 
   useEffect(() => {
     try {
@@ -602,19 +581,6 @@ export default function App() {
     commitPackageChange(refPkg, label);
     setActiveSheetNumber(5);
     setActiveTab('sheets');
-  };
-
-  const handleAddCurrentToCorpus = () => {
-    if (customCorpus.some((p) => p.id === pkg.id)) return;
-    const snapshot: EngineeringPackage = JSON.parse(JSON.stringify(pkg));
-    // Compliance: never include Google Places suggested data in ML training corpus
-    snapshot.landmarks = snapshot.landmarks.filter((l) => l.source !== 'suggested');
-    setCustomCorpus((prev) => [snapshot, ...prev]);
-    setStatusMessage(`Added ${pkg.meta.fibreCode} to your SFT training dataset.`);
-  };
-
-  const handleRemoveCustomPackage = (id: string) => {
-    setCustomCorpus((prev) => prev.filter((p) => p.id !== id));
   };
 
   const handleApplyAutoFix = (autoFixKey: string) => {
@@ -1496,13 +1462,8 @@ export default function App() {
 
           {activeTab === 'training' && (
             <TrainingStudioPanel
-              activePkg={pkg}
-              customTrainingPackages={customCorpus}
               customModelId={customModelId}
               onUpdateCustomModelId={setCustomModelId}
-              onAddCurrentToCorpus={handleAddCurrentToCorpus}
-              onRemoveCustomPackage={handleRemoveCustomPackage}
-              onLoadPackage={handleLoadReferencePackage}
             />
           )}
         </main>
