@@ -60,7 +60,37 @@ async function createServer() {
     }
   });
 
-  if (process.env.NODE_ENV !== 'production') {
+  if (process.env.VERCEL) {
+    // Vercel's Express adapter runs this app as a serverless function.
+    // Bundle dist/** into the function and serve the built files from there.
+    const distDir = path.resolve(__dirname, 'dist');
+    app.get('*', (req, res, next) => {
+      const relativePath = req.path.startsWith('/') ? req.path.slice(1) : req.path;
+      if (relativePath === 'api' || relativePath.startsWith('api/')) {
+        res.status(404).json({ error: 'API route not found.' });
+        return;
+      }
+
+      const candidate = relativePath || 'index.html';
+      const filePath = path.resolve(distDir, candidate);
+      if (!filePath.startsWith(distDir + path.sep)) {
+        res.status(400).json({ error: 'Invalid asset path.' });
+        return;
+      }
+
+      res.sendFile(filePath, { dotfiles: 'deny' }, (err) => {
+        if (err && !res.headersSent) {
+          if (path.extname(candidate)) {
+            res.status(404).end();
+            return;
+          }
+          res.sendFile(path.join(distDir, 'index.html'), (fallbackErr) => {
+            if (fallbackErr && !res.headersSent) next(fallbackErr);
+          });
+        }
+      });
+    });
+  } else if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },

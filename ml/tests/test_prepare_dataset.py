@@ -35,7 +35,7 @@ def make_pair(project_id: str, pair_id: str, status: str = "approved") -> dict:
         "root_reference": {
             "revision_id": "manual-original-001",
             "source_file_name": "hand-designed-reference.pdf",
-            "source_file_uri": "gs://example-fibredraft/raw/hand-designed-reference.pdf",
+            "source_file_uri": "local://references/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/hand-designed-reference.pdf",
             "sha256": HASH_A,
             "locked": True,
         },

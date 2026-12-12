@@ -6,11 +6,11 @@
   "root_reference": {
     "revision_id": "manual-reference-001",
     "source_file_name": "REPLACE_WITH_THE_EXACT_HAND_DESIGNED_ORIGINAL.pdf",
-    "source_file_uri": "gs://YOUR_BUCKET/raw/references/REPLACE_WITH_ORIGINAL_FILE",
+    "source_file_uri": "local://references/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/REPLACE_WITH_ORIGINAL_FILE",
     "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
     "locked": true,
     "author_label": "Original human-designed reference",
-    "notes": "Example only. Replace the file URI and SHA-256 with the exact original file. Never overwrite this object."
+    "notes": "Example only. Replace the logical bundle reference and SHA-256 with the exact original file. Keep the source bytes in the exported source bundle."
   },
   "input": {
     "revision_id": "manual-reference-001-package",

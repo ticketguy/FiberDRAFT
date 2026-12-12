@@ -1,14 +1,12 @@
 #!/usr/bin/env python3
-"""Validate FiberDraft training pairs and create leakage-safe project splits.
+"""Convert a separate revision-pair JSONL into leakage-safe chat training splits.
 
-Input is JSONL using ml/schemas/training_pair.schema.json. Only targets explicitly
-marked `approved` by an engineer or `reference_locked` as the immutable manual
-reference are eligible. Candidate model outputs are never silently promoted.
-
-This first version uses stdlib only. It expects complete EngineeringPackage JSON
-payloads in each pair so that a dataset can be prepared before cloud ingestion is
-wired into the FiberDraft app.
+This optional converter accepts the full provenance-linked pair contract described
+in ml/schemas/training_pair.schema.json. It is not required for the app's
+Source-to-Training Pipeline: that pipeline already exports messages-format
+train/validation/test JSONL, which should be passed directly to train_sft.py.
 """
+
 
 from __future__ import annotations
 
@@ -28,6 +26,7 @@ ALLOWED_TASKS = {
     "qa_correction",
     "reference_style_learning",
     "model_inference_review",
+    "qa_audit",
 }
 SHA256_RE = re.compile(r"^[a-fA-F0-9]{64}$")
 
@@ -90,8 +89,8 @@ def validate_pair(record: dict[str, Any]) -> tuple[dict[str, Any] | None, str | 
     _required_text(root.get("revision_id"), "root_reference.revision_id")
     _required_text(root.get("source_file_name"), "root_reference.source_file_name")
     source_uri = _required_text(root.get("source_file_uri"), "root_reference.source_file_uri")
-    if not source_uri.startswith("gs://"):
-        raise DatasetError("root_reference.source_file_uri must be a gs:// URI")
+    if not source_uri.startswith("local://"):
+        raise DatasetError("root_reference.source_file_uri must be a local:// reference URI from the exported source bundle")
     if root.get("locked") is not True:
         raise DatasetError("root_reference must be locked; the manual source must remain immutable")
     if not isinstance(root.get("sha256"), str) or not SHA256_RE.fullmatch(root["sha256"]):

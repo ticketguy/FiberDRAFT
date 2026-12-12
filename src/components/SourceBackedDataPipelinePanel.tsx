@@ -614,7 +614,7 @@ export const SourceBackedDataPipelinePanel: React.FC = () => {
       zip.file("README.txt",
         "FiberDraft source-backed route topology dataset\\n\\n" +
         "This bundle contains approved JSONL splits, preparation manifest, target-to-source evidence audit, extracted source metadata and original uploaded source documents. Each training example was explicitly approved by a named reviewer. Original source files are immutable inputs; reviewed alignment associations are stored as separate overlays.\\n\\n" +
-        "Train, validation and test projects are separated as whole projects. Never move a held-out test project into training. Model hyperparameters belong in Little Fig or Outerflow, not in this dataset bundle.\\n"
+        "Train, validation and test projects are separated as whole projects. Never move a held-out test project into training. Model hyperparameters belong in the separate local/Colab training run, not in this dataset bundle.\\n"
       );
       const blob = await zip.generateAsync({ type: "blob", compression: "DEFLATE" });
       download(blob, "fibredraft_source_backed_route_topology_dataset.zip");
@@ -907,8 +907,8 @@ export const SourceBackedDataPipelinePanel: React.FC = () => {
               {prepared.audit.map((item) => <div key={item.pair_id} className="flex items-center gap-2 border-b border-slate-100 px-3 py-2 text-[10px]"><CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" /><span className="flex-1 font-mono">{item.pair_id}</span><span>{item.split}</span><span>{item.complete ? "Source complete" : "Incomplete"}</span></div>)}
             </div>
             <div className="border-t border-slate-200 pt-3 space-y-2">
-              <h4 className="text-xs font-bold text-slate-900">6. Evaluate Little Fig / Outerflow predictions on held-out projects</h4>
-              <p className="text-[11px] text-slate-500">Upload predictions.jsonl with one row per pair: { "{ pair_id, prediction: { nodeDesigns, intermediateSites, routeUpdates } }" }. Test projects remain outside training.</p>
+              <h4 className="text-xs font-bold text-slate-900">6. Evaluate FiberDraft model predictions on held-out projects</h4>
+              <p className="text-[11px] text-slate-500">After inference with your trained FiberDraft model, upload predictions.jsonl with one row per pair: { "{ pair_id, prediction: { nodeDesigns, intermediateSites, routeUpdates } }" }. Test projects remain outside training.</p>
               <div className="flex flex-wrap items-end gap-2">
                 <label className="min-w-[220px] flex-1"><span className={labelClass}>Predictions JSONL</span><input type="file" accept=".jsonl" className={fileInputClass} onChange={(event) => { setPredictionFile(event.target.files?.[0] ?? null); setEvaluation(null); }} /></label>
                 <button type="button" onClick={() => void runEvaluation()} disabled={!predictionFile || busy} className="rounded-md bg-slate-900 px-3 py-2 text-xs font-semibold text-white disabled:opacity-40">Evaluate held-out set</button>

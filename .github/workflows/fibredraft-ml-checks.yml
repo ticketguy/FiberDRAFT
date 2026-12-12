@@ -17,8 +17,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - name: Compile ML utilities
-        run: python -m py_compile ml/prepare_dataset.py ml/hash_reference.py ml/training/train_sft.py ml/training/evaluate_adapter.py ml/training/evaluate_engineering.py ml/training/route_evidence.py ml/training/route_qa.py ml/training/prepare_route_topology_v3.py infra/google-cloud/training/launch_vertex_training.py
+      - name: Compile local ML utilities
+        run: python -m py_compile ml/prepare_dataset.py ml/hash_reference.py ml/training/local_dataset.py ml/training/train_sft.py ml/training/evaluate_adapter.py ml/training/evaluate_engineering.py ml/training/route_evidence.py ml/training/route_qa.py ml/training/prepare_route_topology_v3.py
       - name: Validate schema and example JSON
         run: |
           python -m json.tool ml/schemas/training_pair.schema.json >/dev/null
@@ -27,8 +27,6 @@ jobs:
         run: python -m unittest discover -s ml/tests -v
       - name: Run route-topology v3 regression tests
         run: python -m unittest discover -s ml/training -p "test_*.py" -v
-      - name: Check Cloud bootstrap script syntax
-        run: bash -n infra/google-cloud/bootstrap-fibredraft-ml.sh infra/google-cloud/training/build-training-image.sh
 
   application:
     runs-on: ubuntu-latest
@@ -45,3 +43,5 @@ jobs:
         run: npm test
       - name: Production build
         run: npm run build
+      - name: Smoke test Vercel Express routes and assets
+        run: node tests/vercel-runtime-smoke.mjs

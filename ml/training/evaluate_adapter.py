@@ -1,22 +1,21 @@
 #!/usr/bin/env python3
-"""Evaluate a FiberDraft LoRA adapter on the held-out, project-level test split.
+"""Evaluate a local FiberDraft LoRA adapter on the held-out project-level test split.
 
 Reports JSON validity, task-contract validity, geometry-output violations,
 exact response matches, and top-level key precision/recall. This is a
-pre-deployment gate, not a full OSP engineering acceptance benchmark.
+local response-format gate, not a full OSP engineering acceptance benchmark.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
-import os
 from pathlib import Path
 from typing import Any
 
 import torch
-from google.cloud import storage
 from peft import PeftModel
+from local_dataset import read_messages_jsonl, validate_project_split_isolation
 from transformers import AutoModelForMultimodalLM, AutoProcessor
 
 
@@ -26,8 +25,14 @@ DEFAULT_BASE_MODEL = "Qwen/Qwen3.5-0.8B-Base"
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base-model", default=DEFAULT_BASE_MODEL)
-    parser.add_argument("--adapter-uri", required=True, help="Local adapter directory or gs:// prefix")
-    parser.add_argument("--test-uri", required=True, help="Local test.jsonl or gs:// file URI")
+    parser.add_argument(
+        "--adapter-dir", "--adapter-uri", dest="adapter_uri", required=True,
+        help="Local PEFT adapter directory produced by train_sft.py.",
+    )
+    parser.add_argument(
+        "--test-jsonl", "--test-uri", dest="test_uri", required=True,
+        help="Local test.jsonl exported by FiberDraft's Source-to-Training Pipeline.",
+    )
     parser.add_argument("--output-dir", default="./fibredraft-evaluation")
     parser.add_argument("--max-new-tokens", type=int, default=2048)
     parser.add_argument("--max-examples", type=int, default=0, help="0 evaluates the entire test set")
@@ -35,56 +40,9 @@ def parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
-def _download_gcs_file(uri: str, destination: Path) -> Path:
-    if not uri.startswith("gs://"):
-        path = Path(uri).expanduser().resolve()
-        if not path.is_file():
-            raise FileNotFoundError(path)
-        return path
-    bucket_name, _, blob_name = uri[5:].partition("/")
-    if not bucket_name or not blob_name:
-        raise ValueError(f"Invalid GCS file URI: {uri}")
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    storage.Client().bucket(bucket_name).blob(blob_name).download_to_filename(str(destination))
-    return destination
-
-
-def _download_gcs_directory(uri: str, destination: Path) -> Path:
-    if not uri.startswith("gs://"):
-        path = Path(uri).expanduser().resolve()
-        if not path.is_dir():
-            raise NotADirectoryError(path)
-        return path
-    bucket_name, _, prefix = uri[5:].partition("/")
-    if not bucket_name:
-        raise ValueError(f"Invalid GCS directory URI: {uri}")
-    prefix = prefix.strip("/")
-    destination.mkdir(parents=True, exist_ok=True)
-    client = storage.Client()
-    blobs = list(client.bucket(bucket_name).list_blobs(prefix=prefix + "/" if prefix else ""))
-    if not blobs:
-        raise FileNotFoundError(f"No objects found under {uri}")
-    for blob in blobs:
-        relative = blob.name[len(prefix):].lstrip("/") if prefix else blob.name
-        if not relative:
-            continue
-        output = destination / relative
-        output.parent.mkdir(parents=True, exist_ok=True)
-        blob.download_to_filename(str(output))
-    return destination
-
-
 def _read_jsonl(path: Path) -> list[dict[str, Any]]:
-    rows: list[dict[str, Any]] = []
-    with path.open("r", encoding="utf-8") as handle:
-        for line_number, raw in enumerate(handle, 1):
-            if not raw.strip():
-                continue
-            row = json.loads(raw)
-            if not isinstance(row, dict) or not isinstance(row.get("messages"), list):
-                raise ValueError(f"{path}:{line_number}: invalid training message row")
-            rows.append(row)
-    return rows
+    """Read and validate the local held-out split exported by FiberDraft."""
+    return read_messages_jsonl(path)
 
 
 def _to_text_content(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -133,7 +91,11 @@ def _contract_valid(task_type: str, value: dict[str, Any]) -> bool:
     if _contains_geometry(value):
         return False
     if task_type in {"hld_to_lld", "model_inference_review"}:
-        return isinstance(value.get("nodeDesigns"), list) and isinstance(value.get("routeUpdates"), list)
+        return (
+            isinstance(value.get("nodeDesigns"), list)
+            and isinstance(value.get("intermediateSites"), list)
+            and isinstance(value.get("routeUpdates"), list)
+        )
     if task_type == "qa_audit":
         return isinstance(value.get("issues"), list)
     if task_type in {"instructional_edit", "qa_correction"}:
@@ -147,10 +109,16 @@ def _contract_valid(task_type: str, value: dict[str, Any]) -> bool:
 
 def main() -> int:
     args = parse_args()
-    temp_dir = Path("/tmp/fibredraft-eval")
-    test_path = _download_gcs_file(args.test_uri, temp_dir / "test.jsonl")
-    adapter_dir = _download_gcs_directory(args.adapter_uri, temp_dir / "adapter")
+    test_path = Path(args.test_uri).expanduser().resolve()
+    adapter_dir = Path(args.adapter_uri).expanduser().resolve()
+    if not test_path.is_file():
+        raise FileNotFoundError(f"Local test split not found: {test_path}")
+    if not adapter_dir.is_dir():
+        raise NotADirectoryError(f"Local adapter directory not found: {adapter_dir}")
     rows = _read_jsonl(test_path)
+    if not rows:
+        raise ValueError("The held-out test split is empty.")
+    validate_project_split_isolation({"test": rows})
     if args.max_examples > 0:
         rows = rows[: args.max_examples]
     if not rows:
@@ -252,8 +220,8 @@ def main() -> int:
     count = len(results)
     report = {
         "base_model": args.base_model,
-        "adapter_uri": args.adapter_uri,
-        "test_uri": args.test_uri,
+        "adapter_dir": str(adapter_dir),
+        "test_jsonl": str(test_path),
         "test_examples": count,
         "json_valid_rate": json_valid / count if count else 0.0,
         "task_contract_rate": contract_valid / count if count else 0.0,

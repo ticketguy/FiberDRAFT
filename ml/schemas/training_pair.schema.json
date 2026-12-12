@@ -63,7 +63,7 @@
         },
         "source_file_uri": {
           "type": "string",
-          "pattern": "^gs://"
+          "pattern": "^local://references/"
         },
         "sha256": {
           "type": "string",
