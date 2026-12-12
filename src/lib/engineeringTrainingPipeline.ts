@@ -82,7 +82,11 @@ function createTaskRow(
   sourceFiles: Array<Record<string, unknown>>,
   geometryIncluded: boolean,
 ): RouteTopologyRow {
-  const pairId = input.projectId + "-" + taskType;
+  const parsedRevision = Date.parse(input.package.updatedAt || "");
+  const revisionId = Number.isFinite(parsedRevision)
+    ? parsedRevision.toString(36)
+    : String(input.package.revisionLabel || "initial").toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 24);
+  const pairId = input.projectId + "-" + taskType + "-" + revisionId;
   return {
     messages: [
       {
@@ -113,6 +117,7 @@ function createTaskRow(
       task_type: taskType,
       dataset_version: "full_engineering_workflow_v1",
       task_schema: "fibredraft.full_engineering_task.v1",
+      project_revision_id: revisionId,
       approval_status: "approved",
       approved_by: input.reviewer,
       approved_at: input.approvedAt,
