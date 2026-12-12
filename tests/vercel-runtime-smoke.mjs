@@ -4,7 +4,7 @@ import { setTimeout as delay } from "node:timers/promises";
 
 const port = 4179;
 const baseUrl = `http://127.0.0.1:${port}`;
-const child = spawn("npx", ["tsx", "server.ts"], {
+const child = spawn("./node_modules/.bin/tsx", ["server.ts"], {
   env: {
     ...process.env,
     NODE_ENV: "production",
