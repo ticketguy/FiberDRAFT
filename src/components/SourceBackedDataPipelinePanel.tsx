@@ -11,7 +11,7 @@ import {
   computeScheduledGeographicQa,
 } from "../lib/routeSourceIngestion";
 import {
-  auditTargetEvidence, evaluateRouteTopologyPredictions,
+  auditTargetEvidence, buildRouteTopologyDataset, evaluateRouteTopologyPredictions,
   PreparedRouteTopologyDataset, RouteTopologyRow, RouteTopologySplit,
 } from "../lib/routeTopologyPipeline";
 import { buildEngineeringTrainingDataset, buildFullEngineeringTaskRows } from "../lib/engineeringTrainingPipeline";
