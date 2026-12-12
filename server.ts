@@ -81,7 +81,7 @@ async function createServer() {
     };
 
     app.get('*', (req, res, next) => {
-      const relativePath = req.path.replace(/^\\/+/, '');
+      const relativePath = req.path.startsWith('/') ? req.path.slice(1) : req.path;
       if (relativePath === 'api' || relativePath.startsWith('api/')) {
         res.status(404).json({ error: 'API route not found.' });
         return;
@@ -96,6 +96,10 @@ async function createServer() {
 
       res.sendFile(filePath, { dotfiles: 'deny' }, (err) => {
         if (err && !res.headersSent) {
+          if (path.extname(candidate)) {
+            res.status(404).end();
+            return;
+          }
           sendBuiltFile('index.html', res, next);
         }
       });
