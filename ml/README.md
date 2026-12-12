@@ -12,25 +12,37 @@ Use **Training Studio → FiberDraft Source-to-Training Pipeline** in the applic
 4. Enter the reviewer identity and approve each example only after the source-evidence checks pass.
 5. Assign each project to exactly one split: `train`, `validation`, or `test`. Keep the entire project in that split; do not move related examples between splits.
 6. Select **Prepare all approved projects**. The application revalidates source evidence, target structure and project-level split integrity.
-7. Export the three JSONL files individually, or export the complete source bundle ZIP.
+7. Export the complete source bundle ZIP. Individual JSONL downloads are available under the pipeline's Advanced export section.
 
-The browser archive uses IndexedDB in the browser profile. Export the complete source bundle to preserve and move the original source documents, extracted evidence, source manifest, approval records, audit report and prepared JSONL splits. The ZIP is the portable handoff between the app and the training runtime. Nothing is uploaded to a FiberDraft cloud ledger.
+The browser archive uses IndexedDB in the browser profile. Export the complete source bundle to preserve and move the original source documents, extracted evidence, source manifest, approval records, audit report and prepared JSONL splits. The ZIP is the portable handoff to Little Fig or another local training runtime. Nothing is uploaded to a FiberDraft cloud ledger.
 
 ## What the pipeline exports
 
-The split files are already in the chat `messages` JSONL format consumed by the SFT trainer:
+The split files are already in the chat `messages` JSONL format:
 
 - `train.jsonl`
 - `validation.jsonl`
 - `test.jsonl`
 
-The bundle also contains `manifest.json`, `source_evidence_audit.json`, `source_manifest.json`, per-project extracted evidence, and the original uploaded source documents under `source_files/`.
+Each row has a `messages` array (user prompt plus assistant engineering target) and provenance metadata. The source pipeline has already prepared and validated these rows; do not run the app exports through `ml/prepare_dataset.py`, which converts a different revision-pair contract.
 
-**Do not run these app exports through `ml/prepare_dataset.py`.** That script is an optional converter for a different, full revision-pair JSONL contract. The Source-to-Training Pipeline has already prepared and validated its `messages` splits.
+The bundle also contains `manifest.json`, `source_evidence_audit.json`, `source_manifest.json`, per-project extracted evidence, and the original uploaded source documents under `source_files/`. The current supervised target is route-topology interpretation; it does not train sheet composition, BoQ generation or CAD geometry.
 
-## Train locally or in Colab
+## Train with Little Fig
 
-Transfer the exported ZIP to the Colab session or other machine that will run training, then extract it. Install the training dependencies in the runtime. PyTorch should be installed to match the selected CPU/GPU runtime; the requirements file pins the Transformers/PEFT stack used by this experiment.
+The current FiberDraft export format is directly compatible with Little Fig's `FigTrainer`: it accepts local JSONL files in `messages` chat format and applies assistant-only loss masking. The provenance metadata remains in each row for auditability; the trainer tokenizes the chat messages.
+
+1. Export the complete ZIP from FiberDraft and extract it on the machine/Colab runtime running Little Fig.
+2. In Little Fig Fine-tuning Studio, upload/select `train.jsonl` as the training dataset.
+3. Keep `validation.jsonl` and `test.jsonl` separate. The current basic Little Fig training flow loads one training file; do not merge held-out examples into it.
+4. After training, generate predictions for the held-out test prompts and use FiberDraft's held-out engineering evaluator to check route topology against the approved source targets.
+
+This is a file handoff, not an automatic app-to-engine connection. FiberDraft prepares the engineering dataset; Little Fig runs the training.
+
+
+## Alternative: train with this repository's Transformers/PEFT runner
+
+Little Fig is the intended Fig Engine training path described above. This repository also includes a separate experimental Transformers/PEFT SFT runner. Use it only when you intentionally choose that alternate trainer. Transfer the exported ZIP to the Colab session or other machine that will run training, then extract it. Install the training dependencies in the runtime. PyTorch should be installed to match the selected CPU/GPU runtime; the requirements file pins the Transformers/PEFT stack used by this experiment.
 
 From the repository root, point the trainer directly at the three exported splits:
 

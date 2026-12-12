@@ -612,9 +612,10 @@ export const SourceBackedDataPipelinePanel: React.FC = () => {
       }
       zip.file("source_manifest.json", JSON.stringify(sourceManifest, null, 2) + "\n");
       zip.file("README.txt",
-        "FiberDraft source-backed route topology dataset\\n\\n" +
-        "This bundle contains approved JSONL splits, preparation manifest, target-to-source evidence audit, extracted source metadata and original uploaded source documents. Each training example was explicitly approved by a named reviewer. Original source files are immutable inputs; reviewed alignment associations are stored as separate overlays.\\n\\n" +
-        "Train, validation and test projects are separated as whole projects. Never move a held-out test project into training. Model hyperparameters belong in the separate local/Colab training run, not in this dataset bundle.\\n"
+        "FiberDraft source-backed route topology dataset\n\n" +
+        "LITTLE FIG: Extract this ZIP, then select train.jsonl as the local JSONL training file in Little Fig Fine-tuning Studio. Little Fig FigTrainer supports chat messages JSONL and supervises assistant replies. Do not combine validation.jsonl or test.jsonl with train.jsonl.\n\n" +
+        "This bundle contains approved train/validation/test JSONL splits, a preparation manifest, source-evidence audit, extracted source metadata and original uploaded source documents. Each example was explicitly approved by a named reviewer.\n\n" +
+        "Projects are separated as whole groups to prevent project leakage. Keep validation and held-out test projects outside training. This bundle prepares data only; it does not start a training run.\n"
       );
       const blob = await zip.generateAsync({ type: "blob", compression: "DEFLATE" });
       download(blob, "fibredraft_source_backed_route_topology_dataset.zip");
@@ -675,9 +676,10 @@ export const SourceBackedDataPipelinePanel: React.FC = () => {
       <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
         <label><span className={labelClass}>Project name</span><input className={inputClass} value={project.project_name} onChange={(event) => updateProject({ project_name: event.target.value })} placeholder="e.g. Agulu–Nanka fibre route" /></label>
         <label><span className={labelClass}>Project ID (stable)</span><input className={inputClass} value={project.project_id} disabled={project.approved_examples.length > 0} onChange={(event) => updateProject({ project_id: safeSlug(event.target.value) })} placeholder="agulu_nanka" /></label>
-        <label><span className={labelClass}>Dataset split</span><select className={inputClass} value={project.split} disabled={project.approved_examples.length > 0} onChange={(event) => updateProject({ split: event.target.value as RouteTopologySplit })}><option value="train">Training</option><option value="validation">Validation</option><option value="test">Held-out test</option></select></label>
+        <label><span className={labelClass}>Dataset group for this whole project</span><select className={inputClass} value={project.split} disabled={project.approved_examples.length > 0} onChange={(event) => updateProject({ split: event.target.value as RouteTopologySplit })}><option value="train">Training</option><option value="validation">Validation</option><option value="test">Held-out test</option></select></label>
         <label><span className={labelClass}>Engineer / reviewer</span><input className={inputClass} value={project.reviewer} onChange={(event) => updateProject({ reviewer: event.target.value })} placeholder="Name or engineering ID" /></label>
       </div>
+      <p className="text-[11px] leading-relaxed text-slate-500">One project belongs to one dataset group. Every approved example created from this project stays in the same group; the project ID and group are locked after the first example is approved. Use separate real projects for training, validation and held-out testing.</p>
       <div className="flex flex-wrap items-center gap-2">
         <button type="button" onClick={createProject} className="rounded-md bg-slate-900 px-3 py-2 text-xs font-semibold text-white">Create / validate project</button>
         <button type="button" onClick={startNewProject} className="rounded-md border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-700">New project</button>
@@ -885,13 +887,17 @@ export const SourceBackedDataPipelinePanel: React.FC = () => {
 
       <div className="border-t border-slate-200 pt-4 space-y-3">
         <div>
-          <h4 className="text-xs font-bold text-slate-900">5. Prepare and export the complete dataset</h4>
-          <p className="mt-1 text-[11px] text-slate-500">The dataset is assembled from all approved projects saved in this browser. Projects are assigned as whole groups to train, validation or held-out test; the pipeline rejects cross-split leakage and incomplete evidence.</p>
+          <h4 className="text-xs font-bold text-slate-900">5. Validate, prepare and export for Little Fig</h4>
+          <p className="mt-1 text-[11px] text-slate-500">FiberDraft gathers approved examples from all saved source projects in this browser, verifies that each project stays wholly in one split, then packages the JSONL files and original evidence. This step prepares data only; it does not train a model.</p>
         </div>
         <div className="flex flex-wrap gap-2">
           <button type="button" onClick={() => void prepareAll()} disabled={busy} className="inline-flex items-center gap-2 rounded-md bg-slate-900 px-3 py-2 text-xs font-semibold text-white disabled:opacity-40"><Database className="h-3.5 w-3.5" />Prepare all approved projects</button>
           <button type="button" onClick={() => void refreshSavedProjects()} disabled={busy} className="rounded-md border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-700">Refresh project list</button>
-          <button type="button" onClick={async () => { if (!project.project_id) return; await deleteSourceProject(project.project_id); startNewProject(); await refreshSavedProjects(); }} disabled={!project.project_id || busy} className="rounded-md border border-red-200 px-3 py-2 text-xs font-semibold text-red-700">Delete current browser archive</button>
+          <details className="basis-full rounded-md border border-slate-200 px-3 py-2">
+            <summary className="cursor-pointer text-[11px] font-semibold text-slate-600">Advanced project storage</summary>
+            <p className="mt-2 text-[10px] leading-relaxed text-slate-500">This permanently removes the selected project and its source files from this browser's local archive. Export the complete source bundle first if you need to keep a portable copy.</p>
+            <button type="button" onClick={async () => { if (!project.project_id) return; await deleteSourceProject(project.project_id); startNewProject(); await refreshSavedProjects(); }} disabled={!project.project_id || busy} className="mt-2 rounded-md border border-red-200 px-3 py-2 text-xs font-semibold text-red-700">Delete this browser-stored project</button>
+          </details>
         </div>
         {prepared && (
           <>
@@ -900,15 +906,19 @@ export const SourceBackedDataPipelinePanel: React.FC = () => {
               <div className="rounded border border-slate-200 bg-slate-50 p-3"><div className="text-[10px] uppercase text-slate-500">Source complete</div><div className="text-xl font-bold font-mono text-slate-900">{prepared.manifest.source_evidence_complete_examples}/{prepared.audit.length}</div><div className="text-[10px] text-slate-500">Approved pairs</div></div>
             </div>
             <div className="flex flex-wrap gap-2">
-              <button type="button" onClick={() => void exportDatasetBundle()} disabled={busy} className="inline-flex items-center gap-2 rounded-md bg-blue-700 px-3 py-2 text-xs font-semibold text-white disabled:opacity-40"><FileArchive className="h-3.5 w-3.5" />Export complete source bundle (.zip)</button>
-              {(["train","validation","test"] as const).map((split) => <button key={split} type="button" onClick={() => exportSplit(split)} className="inline-flex items-center gap-2 rounded-md border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-700"><Download className="h-3.5 w-3.5" />{split}.jsonl</button>)}
+              <button type="button" onClick={() => void exportDatasetBundle()} disabled={busy} className="inline-flex items-center gap-2 rounded-md bg-blue-700 px-3 py-2 text-xs font-semibold text-white disabled:opacity-40"><FileArchive className="h-3.5 w-3.5" />Export Little Fig training bundle (.zip)</button>
+              <details className="basis-full rounded-md border border-slate-200 px-3 py-2">
+                <summary className="cursor-pointer text-[11px] font-semibold text-slate-600">Advanced: download an individual split</summary>
+                <div className="mt-2 flex flex-wrap gap-2">{(["train","validation","test"] as const).map((split) => <button key={split} type="button" onClick={() => exportSplit(split)} className="inline-flex items-center gap-2 rounded-md border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-700"><Download className="h-3.5 w-3.5" />{split}.jsonl</button>)}</div>
+              </details>
             </div>
+            <p className="rounded-md border border-blue-100 bg-blue-50/50 p-3 text-[11px] leading-relaxed text-slate-700">After extracting the ZIP in Little Fig's runtime, select <strong>train.jsonl</strong> as the training dataset. Keep <strong>validation.jsonl</strong> and <strong>test.jsonl</strong> separate for held-out checks. The ZIP also preserves original VSDX/PDF/KMZ/KML files, extracted evidence and audit manifests.</p>
             <div className="max-h-48 overflow-y-auto rounded border border-slate-200">
               {prepared.audit.map((item) => <div key={item.pair_id} className="flex items-center gap-2 border-b border-slate-100 px-3 py-2 text-[10px]"><CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" /><span className="flex-1 font-mono">{item.pair_id}</span><span>{item.split}</span><span>{item.complete ? "Source complete" : "Incomplete"}</span></div>)}
             </div>
             <div className="border-t border-slate-200 pt-3 space-y-2">
-              <h4 className="text-xs font-bold text-slate-900">6. Evaluate FiberDraft model predictions on held-out projects</h4>
-              <p className="text-[11px] text-slate-500">After inference with your trained FiberDraft model, upload predictions.jsonl with one row per pair: { "{ pair_id, prediction: { nodeDesigns, intermediateSites, routeUpdates } }" }. Test projects remain outside training.</p>
+              <h4 className="text-xs font-bold text-slate-900">6. Held-out engineering evaluation (after model training)</h4>
+              <p className="text-[11px] text-slate-500">After you run the trained model and produce predictions.jsonl, upload it here for source-backed engineering checks. This is an evaluation step, not training. Test projects remain outside the training data.</p>
               <div className="flex flex-wrap items-end gap-2">
                 <label className="min-w-[220px] flex-1"><span className={labelClass}>Predictions JSONL</span><input type="file" accept=".jsonl" className={fileInputClass} onChange={(event) => { setPredictionFile(event.target.files?.[0] ?? null); setEvaluation(null); }} /></label>
                 <button type="button" onClick={() => void runEvaluation()} disabled={!predictionFile || busy} className="rounded-md bg-slate-900 px-3 py-2 text-xs font-semibold text-white disabled:opacity-40">Evaluate held-out set</button>
