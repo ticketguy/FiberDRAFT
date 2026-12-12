@@ -43,3 +43,5 @@ jobs:
         run: npm test
       - name: Production build
         run: npm run build
+      - name: Smoke test Vercel Express routes and assets
+        run: node tests/vercel-runtime-smoke.mjs
