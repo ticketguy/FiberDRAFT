@@ -193,7 +193,9 @@ export const SourceBackedDataPipelinePanel: React.FC<SourceBackedDataPipelinePan
   }, [activePackage.id, activePackage.updatedAt]);
 
   useEffect(() => {
-    if (!project.project_id || !project.project_name) return;
+    const hasWorkspaceContent = project.source_documents.length > 0 ||
+      project.approved_examples.length > 0 || project.segments.length > 0 || project.manual_evidence.length > 0;
+    if (!project.project_id || !project.project_name || !hasWorkspaceContent) return;
     const timeout = window.setTimeout(() => {
       setSaveState("saving");
       saveSourceProject(toStoredProject(project), project.source_documents)
@@ -598,12 +600,16 @@ export const SourceBackedDataPipelinePanel: React.FC<SourceBackedDataPipelinePan
   const prepareAll = async () => {
     setBusy(true); setError(""); setNotice(""); setPrepared(null); setEvaluation(null);
     try {
-      await saveSourceProject(toStoredProject(project), project.source_documents);
+      const hasWorkspaceContent = project.source_documents.length > 0 ||
+        project.approved_examples.length > 0 || project.segments.length > 0 || project.manual_evidence.length > 0;
+      if (hasWorkspaceContent) {
+        await saveSourceProject(toStoredProject(project), project.source_documents);
+      }
       const rows = await collectAllRows();
       const result = await buildEngineeringTrainingDataset(rows, { requireCompleteEvidence: true });
-      setPrepared(result);
       const total = result.splits.train.length + result.splits.validation.length + result.splits.test.length;
-      if (!total) throw new Error("No approved examples are available. Approve at least one source-complete example in a project.");
+      if (!total) throw new Error("No approved examples are available. Capture this project or open a saved project with approved examples first.");
+      setPrepared(result);
       setNotice("All approved examples passed source-evidence and engineering-target validation. Project-level split integrity is verified.");
     } catch (err) { setError(err instanceof Error ? err.message : String(err)); }
     finally { setBusy(false); }
