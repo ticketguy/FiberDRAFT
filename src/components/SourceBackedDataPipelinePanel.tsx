@@ -23,9 +23,12 @@ import {
 type ProjectWorkspace = Omit<StoredSourceProject, "source_documents"> & {
   source_documents: ExtractedSourceDocument[];
 };
-const blankProject = (): ProjectWorkspace => ({
-  project_id: "",
-  project_name: "",
+const blankProject = (activePackage?: EngineeringPackage): ProjectWorkspace => {
+  const projectName = activePackage?.meta.projectTitle?.trim() || activePackage?.meta.fibreCode?.trim() || "FiberDraft engineering project";
+  const projectId = safeSlug([activePackage?.meta.fibreCode, projectName].filter(Boolean).join("_")) || "fibredraft_engineering_project";
+  return ({
+  project_id: projectId,
+  project_name: projectName,
   split: "train",
   reviewer: "",
   example_slug: "full_topology",
@@ -37,7 +40,8 @@ const blankProject = (): ProjectWorkspace => ({
   approved_examples: [],
   created_at: new Date().toISOString(),
   updated_at: new Date().toISOString(),
-});
+  });
+};
 function safeSlug(value: string): string {
   return value.toLowerCase().trim().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 90);
 }
@@ -142,7 +146,7 @@ interface SourceBackedDataPipelinePanelProps {
 }
 
 export const SourceBackedDataPipelinePanel: React.FC<SourceBackedDataPipelinePanelProps> = ({ activePackage }) => {
-  const [project, setProject] = useState<ProjectWorkspace>(blankProject);
+  const [project, setProject] = useState<ProjectWorkspace>(() => blankProject(activePackage));
   const [savedProjects, setSavedProjects] = useState<StoredSourceProject[]>([]);
   const [selectedSavedProject, setSelectedSavedProject] = useState("");
   const [manualText, setManualText] = useState("");
@@ -208,16 +212,6 @@ export const SourceBackedDataPipelinePanel: React.FC<SourceBackedDataPipelinePan
     setEvaluation(null);
   };
 
-  const createProject = () => {
-    const name = project.project_name.trim();
-    const id = safeSlug(project.project_id || name);
-    if (!name || !id) { setError("Enter a project name and a valid project ID."); return; }
-    if (!/^[a-z0-9][a-z0-9._-]{0,119}$/.test(id)) { setError("Project ID must use letters, numbers, dots, underscores or hyphens."); return; }
-    setError("");
-    updateProject({ project_id: id, project_name: name });
-    setNotice("Project workspace created. Original source files and evidence will be saved in this browser.");
-  };
-
   const loadSavedProject = async (id: string) => {
     if (!id) return;
     setBusy(true); setError(""); setNotice("");
@@ -236,7 +230,7 @@ export const SourceBackedDataPipelinePanel: React.FC<SourceBackedDataPipelinePan
   };
 
   const startNewProject = () => {
-    setProject(blankProject());
+    setProject(blankProject(activePackage));
     setSelectedSavedProject("");
     setManualText(""); setManualSource(""); setManualPage("1");
     setConfirmActivePackage(false);
@@ -716,54 +710,76 @@ export const SourceBackedDataPipelinePanel: React.FC<SourceBackedDataPipelinePan
 
   return (
     <section className="bg-white border border-slate-200 rounded-lg p-5 space-y-5">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <div className="flex items-center gap-2 text-slate-900">
-            <Database className="w-4 h-4 text-blue-700" />
-            <h3 className="text-sm font-bold">FiberDraft Source-to-Training Pipeline</h3>
+      <div className="space-y-3">
+        <div className="rounded-lg border border-blue-200 bg-blue-50/50 p-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div className="text-xs font-bold text-slate-900">Current FiberDraft project</div>
+              <p className="mt-1 text-[11px] leading-relaxed text-slate-600">This information comes from the project already open in FiberDraft. You do not need to re-enter its routes, sites, nodes or drawing data.</p>
+            </div>
+            <span className="rounded bg-blue-100 px-2 py-1 text-[10px] font-semibold text-blue-800">Using active project</span>
           </div>
-          <p className="mt-1 max-w-4xl text-xs leading-relaxed text-slate-600">
-            Import original route documents, extract source evidence, resolve segment-to-alignment relationships, approve a complete engineering target, and export auditable training splits. Nothing is fabricated to fill missing source facts.
-          </p>
+          <div className="mt-3 grid grid-cols-2 gap-3 md:grid-cols-4">
+            <div><div className="text-[10px] text-slate-500">Project</div><div className="text-xs font-semibold text-slate-900">{activePackage.meta.projectTitle || "Untitled project"}</div></div>
+            <div><div className="text-[10px] text-slate-500">Fibre code</div><div className="text-xs font-semibold text-slate-900">{activePackage.meta.fibreCode || "Not set"}</div></div>
+            <div><div className="text-[10px] text-slate-500">Design stage</div><div className="text-xs font-semibold text-slate-900">{activePackage.meta.stage}</div></div>
+            <div><div className="text-[10px] text-slate-500">Project contents</div><div className="text-xs font-semibold text-slate-900">{activePackage.routes.length} routes · {activePackage.sites.length} sites · {activePackage.nodes.length} nodes</div></div>
+          </div>
+          <p className="mt-3 border-t border-blue-100 pt-2 text-[11px] text-slate-700">Make sure the source files you add below belong to this exact project. Do not mix documents from different jobs.</p>
         </div>
-        <span className="rounded border border-emerald-200 bg-emerald-50 px-2 py-1 text-[10px] font-semibold text-emerald-800">Original-source workflow</span>
-      </div>
 
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
-        <label><span className={labelClass}>Project name</span><input className={inputClass} value={project.project_name} onChange={(event) => updateProject({ project_name: event.target.value })} placeholder="e.g. Agulu–Nanka fibre route" /></label>
-        <label><span className={labelClass}>Project ID (stable)</span><input className={inputClass} value={project.project_id} disabled={project.approved_examples.length > 0} onChange={(event) => updateProject({ project_id: safeSlug(event.target.value) })} placeholder="agulu_nanka" /></label>
-        <label><span className={labelClass}>Dataset group for this whole project</span><select className={inputClass} value={project.split} disabled={project.approved_examples.length > 0} onChange={(event) => updateProject({ split: event.target.value as RouteTopologySplit })}><option value="train">Training</option><option value="validation">Validation</option><option value="test">Held-out test</option></select></label>
-        <label><span className={labelClass}>Engineer / reviewer</span><input className={inputClass} value={project.reviewer} onChange={(event) => updateProject({ reviewer: event.target.value })} placeholder="Name or engineering ID" /></label>
-      </div>
-      <p className="text-[11px] leading-relaxed text-slate-500">One project belongs to one dataset group. Every approved example created from this project stays in the same group; the project ID and group are locked after the first example is approved. Use separate real projects for training, validation and held-out testing.</p>
-      <div className="flex flex-wrap items-center gap-2">
-        <button type="button" onClick={createProject} className="rounded-md bg-slate-900 px-3 py-2 text-xs font-semibold text-white">Create / validate project</button>
-        <button type="button" onClick={startNewProject} className="rounded-md border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-700">New project</button>
-        <div className="ml-auto flex min-w-[240px] items-center gap-2">
-          <select className={inputClass} value={selectedSavedProject} onChange={(event) => { setSelectedSavedProject(event.target.value); void loadSavedProject(event.target.value); }}>
-            <option value="">Load saved project…</option>
-            {savedProjects.map((saved) => <option key={saved.project_id} value={saved.project_id}>{saved.project_name} · {saved.split}</option>)}
-          </select>
-          <button type="button" title="Refresh saved projects" onClick={() => void refreshSavedProjects()} className="rounded-md border border-slate-300 p-2"><FolderOpen className="h-4 w-4" /></button>
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+          <label>
+            <span className={labelClass}>Reviewed by</span>
+            <input className={inputClass} value={project.reviewer} onChange={(event) => updateProject({ reviewer: event.target.value })} placeholder="Your name or initials" />
+            <span className="mt-1 block text-[10px] text-slate-500">Recorded as the person approving these learning examples.</span>
+          </label>
+          <div className="rounded-md border border-slate-200 bg-white p-3">
+            <div className="text-[11px] font-semibold text-slate-800">Dataset group</div>
+            <div className="mt-1 text-xs font-semibold text-blue-800">Training (default)</div>
+            <p className="mt-1 text-[10px] leading-relaxed text-slate-500">Use this for your first run. Validation and test are for separate projects and can be changed under Advanced options.</p>
+          </div>
         </div>
-        <span className="inline-flex items-center gap-1 text-[10px] text-slate-500">
-          {saveState === "saving" ? <LoaderCircle className="h-3 w-3 animate-spin" /> : saveState === "saved" ? <CheckCircle2 className="h-3 w-3 text-emerald-600" /> : saveState === "error" ? <XCircle className="h-3 w-3 text-red-600" /> : <Save className="h-3 w-3" />}
-          {saveState === "saving" ? "Saving locally" : saveState === "saved" ? "Saved in this browser" : saveState === "error" ? "Local save error" : "Browser persistence"}
-        </span>
+
+        <details className="rounded-md border border-slate-200 bg-white px-3 py-2">
+          <summary className="cursor-pointer text-[11px] font-semibold text-slate-600">Advanced: project identity, dataset split and saved projects</summary>
+          <div className="mt-3 space-y-3">
+            <div className="grid grid-cols-1 gap-2 md:grid-cols-3">
+              <label><span className={labelClass}>Project name</span><input className={inputClass} value={project.project_name} onChange={(event) => updateProject({ project_name: event.target.value })} /></label>
+              <label><span className={labelClass}>Stable project ID</span><input className={inputClass} value={project.project_id} disabled={project.approved_examples.length > 0 || project.source_documents.length > 0} onChange={(event) => updateProject({ project_id: safeSlug(event.target.value) })} /></label>
+              <label><span className={labelClass}>Dataset group</span><select className={inputClass} value={project.split} disabled={project.approved_examples.length > 0} onChange={(event) => updateProject({ split: event.target.value as RouteTopologySplit })}><option value="train">Training</option><option value="validation">Validation</option><option value="test">Held-out test</option></select></label>
+            </div>
+            <p className="text-[10px] leading-relaxed text-slate-500">Keep all examples from one real project in one group. For validation or test, use a different project rather than splitting one project across groups.</p>
+            <div className="flex flex-wrap items-center gap-2">
+              <button type="button" onClick={startNewProject} className="rounded-md border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-700">Start a different project</button>
+              <div className="flex min-w-[240px] flex-1 items-center gap-2">
+                <select className={inputClass} value={selectedSavedProject} onChange={(event) => { setSelectedSavedProject(event.target.value); void loadSavedProject(event.target.value); }}>
+                  <option value="">Open a saved project…</option>
+                  {savedProjects.map((saved) => <option key={saved.project_id} value={saved.project_id}>{saved.project_name} · {saved.split}</option>)}
+                </select>
+                <button type="button" title="Refresh saved projects" onClick={() => void refreshSavedProjects()} className="rounded-md border border-slate-300 p-2"><FolderOpen className="h-4 w-4" /></button>
+              </div>
+              <span className="inline-flex items-center gap-1 text-[10px] text-slate-500">
+                {saveState === "saving" ? <LoaderCircle className="h-3 w-3 animate-spin" /> : saveState === "saved" ? <CheckCircle2 className="h-3 w-3 text-emerald-600" /> : saveState === "error" ? <XCircle className="h-3 w-3 text-red-600" /> : <Save className="h-3 w-3" />}
+                {saveState === "saving" ? "Saving" : saveState === "saved" ? "Saved in this browser" : saveState === "error" ? "Save error" : "Browser save"}
+              </span>
+            </div>
+          </div>
+        </details>
       </div>
 
       <div className="border-t border-slate-200 pt-4 space-y-3">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <h4 className="text-xs font-bold text-slate-900">1. Import original source documents</h4>
-            <p className="mt-1 text-[11px] text-slate-500">Supported inputs: Visio .vsdx, text-based PDF, Google Earth .kmz and .kml. Each original file is SHA-256 fingerprinted and retained in this browser's IndexedDB source archive.</p>
+            <h4 className="text-xs font-bold text-slate-900">1. Add the original project files</h4>
+            <p className="mt-1 max-w-3xl text-[11px] leading-relaxed text-slate-500">Add the drawings, schedules and route maps used to build the active project. Accepted files: VSDX, PDF, KMZ and KML. FiberDraft keeps the originals with the dataset so each learning example can be traced back to its source.</p>
           </div>
           <label className="inline-flex cursor-pointer items-center gap-2 rounded-md bg-blue-700 px-3 py-2 text-xs font-semibold text-white">
-            <Upload className="h-3.5 w-3.5" /> Add source files
+            <Upload className="h-3.5 w-3.5" /> Choose project files
             <input key={uploadInputKey} type="file" multiple accept=".vsdx,.pdf,.kmz,.kml" className="hidden" disabled={!project.project_id || busy} onChange={(event) => void handleSourceFiles(event.target.files)} />
           </label>
         </div>
-        {!project.project_id && <p className="rounded-md border border-amber-200 bg-amber-50 p-3 text-[11px] text-amber-900">Create a project before importing source files.</p>}
+        {!project.project_id && <p className="rounded-md border border-amber-200 bg-amber-50 p-3 text-[11px] text-amber-900">A project identity could not be created from the active FiberDraft project. Open a named project or set its project name under Advanced options.</p>}
         {busy && <div className="flex items-center gap-2 text-xs text-blue-700"><LoaderCircle className="h-4 w-4 animate-spin" />Processing source documents or dataset…</div>}
         {project.source_documents.length > 0 && (
           <div className="space-y-2">
@@ -777,12 +793,12 @@ export const SourceBackedDataPipelinePanel: React.FC<SourceBackedDataPipelinePan
                   <button type="button" onClick={() => setExpandedDocument(expandedDocument === document.id ? null : document.id)} className="rounded border border-slate-300 px-2 py-1 text-[10px]">{expandedDocument === document.id ? "Hide" : "Inspect"}</button>
                   <button type="button" onClick={() => updateProject({ source_documents: removeFileFromProject(project, document.id).source_documents, segments: removeFileFromProject(project, document.id).segments })} className="rounded border border-red-200 p-1 text-red-600" title="Remove source file"><Trash2 className="h-3.5 w-3.5" /></button>
                 </div>
-                <div className="mt-1 break-all text-[9px] text-slate-400">SHA-256 {document.sha256}</div>
-                <div className="mt-2 flex flex-wrap gap-3 text-[10px] text-slate-600">
+                                <div className="mt-2 flex flex-wrap gap-3 text-[10px] text-slate-600">
                   <span>{document.schedules.length} text fragments</span><span>{document.named_site_ids.length} named site IDs</span><span>{document.alignments.length} geographic alignments</span>
                 </div>
                 {expandedDocument === document.id && (
                   <div className="mt-3 space-y-2 border-t border-slate-100 pt-3">
+                    <div className="break-all text-[9px] text-slate-400">Source fingerprint: {document.sha256}</div>
                     {document.warnings.map((warning, index) => <p key={index} className="text-[10px] text-amber-800">Warning: {warning}</p>)}
                     {document.alignments.map((alignment) => (
                       <div key={alignment.id} className="rounded bg-slate-50 p-2 text-[10px]">
@@ -814,6 +830,9 @@ export const SourceBackedDataPipelinePanel: React.FC<SourceBackedDataPipelinePan
         </div>
       </div>
 
+      <details className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
+        <summary className="cursor-pointer text-xs font-semibold text-slate-700">Advanced: build a route-topology training example manually</summary>
+        <div className="mt-3 space-y-4">
       <div className="border-t border-slate-200 pt-4 space-y-3">
         <div>
           <h4 className="text-xs font-bold text-slate-900">2. Review route schedule evidence and define the ordered engineering chain</h4>
@@ -938,13 +957,16 @@ export const SourceBackedDataPipelinePanel: React.FC<SourceBackedDataPipelinePan
         )}
       </div>
 
+        </div>
+      </details>
+
       <div className="border-t border-slate-200 pt-4 space-y-3">
         <div>
-          <h4 className="text-xs font-bold text-slate-900">5. Capture the complete FiberDraft engineering workflow</h4>
-          <p className="mt-1 text-[11px] leading-relaxed text-slate-500">Capture approved outputs from the active engineering package across project design, assets, route geometry, CAD sheet layout, cable/drum planning, network topology, BoQ and QA—not just the source route chain.</p>
+          <h4 className="text-xs font-bold text-slate-900">2. Create learning examples from this project</h4>
+          <p className="mt-1 text-[11px] leading-relaxed text-slate-500">FiberDraft automatically turns the active project into examples for design, asset schedules, route geometry, drawing sheets, cable/drum planning, network topology, BoQ and engineering QA. You do not need to build each example yourself.</p>
         </div>
         <div className="rounded-md border border-blue-200 bg-blue-50/50 p-3 space-y-2">
-          <div className="text-xs font-bold text-slate-900">Active FiberDraft package</div>
+          <div className="text-xs font-bold text-slate-900">Project that will be captured</div>
           <div className="grid grid-cols-1 gap-2 text-[11px] text-slate-700 md:grid-cols-3">
             <div><span className="text-slate-500">Project</span><div className="font-semibold">{activePackage.meta.projectTitle || "Untitled project"}</div></div>
             <div><span className="text-slate-500">Fibre code</span><div className="font-semibold">{activePackage.meta.fibreCode || "Not set"}</div></div>
@@ -961,12 +983,12 @@ export const SourceBackedDataPipelinePanel: React.FC<SourceBackedDataPipelinePan
           </div>
           <label className="flex items-start gap-2 border-t border-blue-100 pt-2 text-[11px] text-slate-700">
             <input type="checkbox" checked={confirmActivePackage} onChange={(event) => setConfirmActivePackage(event.target.checked)} />
-            <span>I confirm this active FiberDraft package is the completed output for the source project selected above, and that its engineering content has been reviewed against the original project sources.</span>
+            <span>I checked that this is the right project and that its engineering data has been reviewed against the files I uploaded.</span>
           </label>
           <button type="button" onClick={() => void approveFullEngineeringWorkflow()} disabled={busy || !project.project_id || !project.source_documents.length || !project.reviewer.trim() || !confirmActivePackage} className="inline-flex items-center gap-2 rounded-md bg-blue-700 px-3 py-2 text-xs font-semibold text-white disabled:opacity-40">
             <ShieldCheck className="h-3.5 w-3.5" />Capture &amp; approve full engineering workflow
           </button>
-          <p className="text-[10px] leading-relaxed text-slate-500">Geometry and sheet-layout targets are included in training. FiberDraft's deterministic engineering engine validates coordinates, chainage, scene graphs and CAD outputs before generated results can be used.</p>
+          <p className="text-[10px] leading-relaxed text-slate-500">FiberDraft creates the learning examples automatically. Its engineering checks remain in control of coordinates, chainage and CAD outputs; the model does not bypass those checks.</p>
         </div>
         {fullWorkflowTaskCount > 0 && <p className="text-[11px] font-semibold text-emerald-800">{fullWorkflowTaskCount} full-workflow task examples were added for the active package revision.</p>}
       </div>
@@ -976,11 +998,11 @@ export const SourceBackedDataPipelinePanel: React.FC<SourceBackedDataPipelinePan
 
       <div className="border-t border-slate-200 pt-4 space-y-3">
         <div>
-          <h4 className="text-xs font-bold text-slate-900">6. Validate, prepare and export the full engineering dataset</h4>
-          <p className="mt-1 text-[11px] text-slate-500">FiberDraft gathers all approved task examples from every saved source project in this browser, validates task contracts and project-level split integrity, then packages the JSONL files, original evidence and full engineering outputs. This step prepares data only; Little Fig performs the training.</p>
+          <h4 className="text-xs font-bold text-slate-900">3. Check and export the dataset</h4>
+          <p className="mt-1 max-w-3xl text-[11px] leading-relaxed text-slate-500">FiberDraft checks the approved examples from your saved projects and prepares the files for Little Fig. This does not train a model.</p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <button type="button" onClick={() => void prepareAll()} disabled={busy} className="inline-flex items-center gap-2 rounded-md bg-slate-900 px-3 py-2 text-xs font-semibold text-white disabled:opacity-40"><Database className="h-3.5 w-3.5" />Prepare all approved projects</button>
+          <button type="button" onClick={() => void prepareAll()} disabled={busy} className="inline-flex items-center gap-2 rounded-md bg-slate-900 px-3 py-2 text-xs font-semibold text-white disabled:opacity-40"><Database className="h-3.5 w-3.5" />Check & prepare dataset</button>
           <button type="button" onClick={() => void refreshSavedProjects()} disabled={busy} className="rounded-md border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-700">Refresh project list</button>
           <details className="basis-full rounded-md border border-slate-200 px-3 py-2">
             <summary className="cursor-pointer text-[11px] font-semibold text-slate-600">Advanced project storage</summary>
@@ -995,13 +1017,13 @@ export const SourceBackedDataPipelinePanel: React.FC<SourceBackedDataPipelinePan
               <div className="rounded border border-slate-200 bg-slate-50 p-3"><div className="text-[10px] uppercase text-slate-500">Source complete</div><div className="text-xl font-bold font-mono text-slate-900">{prepared.manifest.source_evidence_complete_examples}/{prepared.audit.length}</div><div className="text-[10px] text-slate-500">Approved pairs</div></div>
             </div>
             <div className="flex flex-wrap gap-2">
-              <button type="button" onClick={() => void exportDatasetBundle()} disabled={busy} className="inline-flex items-center gap-2 rounded-md bg-blue-700 px-3 py-2 text-xs font-semibold text-white disabled:opacity-40"><FileArchive className="h-3.5 w-3.5" />Export Little Fig training bundle (.zip)</button>
+              <button type="button" onClick={() => void exportDatasetBundle()} disabled={busy} className="inline-flex items-center gap-2 rounded-md bg-blue-700 px-3 py-2 text-xs font-semibold text-white disabled:opacity-40"><FileArchive className="h-3.5 w-3.5" />Download Little Fig dataset (.zip)</button>
               <details className="basis-full rounded-md border border-slate-200 px-3 py-2">
                 <summary className="cursor-pointer text-[11px] font-semibold text-slate-600">Advanced: download an individual split</summary>
                 <div className="mt-2 flex flex-wrap gap-2">{(["train","validation","test"] as const).map((split) => <button key={split} type="button" onClick={() => exportSplit(split)} className="inline-flex items-center gap-2 rounded-md border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-700"><Download className="h-3.5 w-3.5" />{split}.jsonl</button>)}</div>
               </details>
             </div>
-            <p className="rounded-md border border-blue-100 bg-blue-50/50 p-3 text-[11px] leading-relaxed text-slate-700">After extracting the ZIP in Little Fig's runtime, select <strong>train.jsonl</strong> as the training dataset. It contains multiple task types. Keep <strong>validation.jsonl</strong> and <strong>test.jsonl</strong> separate for held-out checks. The ZIP also preserves original source files, extracted evidence and audit manifests. It contains multiple task types covering the full FiberDraft engineering workflow.</p>
+            <p className="rounded-md border border-blue-100 bg-blue-50/50 p-3 text-[11px] leading-relaxed text-slate-700">In Little Fig, extract this ZIP and choose <strong>train.jsonl</strong>. Keep <strong>validation.jsonl</strong> and <strong>test.jsonl</strong> separate; they are for checking the model later. The ZIP also includes the original project files and review records.</p>
             <div className="rounded-md border border-slate-200 bg-white p-3">
               <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Training task coverage in this export</div>
               <div className="mt-2 flex flex-wrap gap-1.5">
@@ -1012,11 +1034,16 @@ export const SourceBackedDataPipelinePanel: React.FC<SourceBackedDataPipelinePan
                 })}
               </div>
             </div>
-            <div className="max-h-48 overflow-y-auto rounded border border-slate-200">
+            <details className="rounded-md border border-slate-200 px-3 py-2">
+              <summary className="cursor-pointer text-[11px] font-semibold text-slate-600">Advanced: view validation audit</summary>
+              <div className="mt-2 max-h-48 overflow-y-auto rounded border border-slate-200">
               {prepared.audit.map((item) => <div key={item.pair_id} className="flex items-center gap-2 border-b border-slate-100 px-3 py-2 text-[10px]"><CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" /><span className="flex-1 font-mono">{item.pair_id}</span><span>{item.split}</span><span>{item.complete ? "Source complete" : "Incomplete"}</span></div>)}
-            </div>
-            <div className="border-t border-slate-200 pt-3 space-y-2">
-              <h4 className="text-xs font-bold text-slate-900">7. Held-out engineering evaluation (after model training)</h4>
+              </div>
+            </details>
+            <details className="rounded-md border border-slate-200 px-3 py-2">
+              <summary className="cursor-pointer text-[11px] font-semibold text-slate-600">Advanced: evaluate a trained model</summary>
+              <div className="mt-3 space-y-2">
+              <h4 className="text-xs font-bold text-slate-900">Held-out engineering evaluation</h4>
               <p className="text-[11px] text-slate-500">After you run the trained model and produce route-topology predictions.jsonl, upload it here for source-backed route checks. This evaluator covers the route-topology task; task-specific evaluation is also recorded in the full engineering workflow dataset. Test projects remain outside the training data.</p>
               <div className="flex flex-wrap items-end gap-2">
                 <label className="min-w-[220px] flex-1"><span className={labelClass}>Predictions JSONL</span><input type="file" accept=".jsonl" className={fileInputClass} onChange={(event) => { setPredictionFile(event.target.files?.[0] ?? null); setEvaluation(null); }} /></label>
@@ -1031,14 +1058,16 @@ export const SourceBackedDataPipelinePanel: React.FC<SourceBackedDataPipelinePan
                   ["Scheduled length",evaluation.summary.scheduled_length_accuracy],["Source evidence",evaluation.summary.source_evidence_complete_rate],
                 ].map(([label,value]) => <div key={String(label)} className="rounded bg-slate-50 p-2"><div className="text-[10px] text-slate-500">{label}</div><div className="font-mono text-sm font-bold text-slate-900">{(Number(value)*100).toFixed(1)}%</div></div>)}</div>
               </div>}
-            </div>
+              </div>
+            </details>
           </>
         )}
       </div>
 
-      <div className="border-t border-slate-200 pt-3 text-[10px] leading-relaxed text-slate-500">
-        Extraction runs in your browser. VSDX parsing extracts page shape text and shape metadata; PDF.js extracts selectable PDF text; KMZ/KML parsing extracts named site placemarks, named route LineStrings, source metadata and nearest-site candidates. Image-only PDF pages are flagged for manual transcription. The app never treats nearest-site proximity or order of appearance as proof of an endpoint relationship. Browser source archives are local to this browser/profile; export the source bundle to preserve and move the raw files and audit evidence.
-      </div>
+      <details className="border-t border-slate-200 pt-3">
+        <summary className="cursor-pointer text-[10px] font-semibold text-slate-500">Advanced: how source files are stored and read</summary>
+        <p className="mt-2 text-[10px] leading-relaxed text-slate-500">Extraction runs in your browser. VSDX parsing extracts page shape text and shape metadata; PDF.js extracts selectable PDF text; KMZ/KML parsing extracts named site placemarks, named route LineStrings, source metadata and nearest-site candidates. Image-only PDF pages are flagged for manual transcription. The app never treats nearest-site proximity or order of appearance as proof of an endpoint relationship. Browser source archives are local to this browser/profile; export the source bundle to preserve and move the raw files and audit evidence.</p>
+      </details>
     </section>
   );
 };
