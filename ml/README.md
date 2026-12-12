@@ -1,166 +1,82 @@
-# FiberDraft ML workspace — v1 foundation
+# FiberDraft ML workspace — local training workflow
 
-This directory contains FiberDraft's initial custom-training foundation: immutable source and revision ledger, approval-gated dataset preparation, a LoRA trainer, held-out response evaluator, private training-image build, and a dry-run-first Vertex AI CustomJob launcher. No cloud resources or GPU jobs are created merely by committing these files.
+This workspace contains the FiberDraft model's local/Colab fine-tuning and evaluation tools. **The application is the source of training data; the ML scripts consume the files it exports.** This workflow does not use Google Cloud Storage, Vertex AI, server-side training APIs, or a cloud revision ledger.
 
-## Non-negotiable source-of-truth policy
+## Source of truth: Training Studio
 
-1. For the seed project, the exact original drawing manually designed by the engineer is the canonical, immutable root reference. Store its original bytes in a private Cloud Storage object, compute SHA-256, mark the reference `locked: true`, and never overwrite that object. For every later project, the original HLD/KMZ source is that project's immutable root.
-2. A Gemini edit is a child revision, not a replacement for the manual reference. Save the exact instruction, model/provider ID, output revision, and parent revision.
-3. A new FiberDraft inference output is a candidate revision. It becomes an eligible training target only after an engineer approves it and records reviewer + timestamp + QA evidence.
-4. Future FiberDraft projects are first-class data sources. Record every meaningful revision and its lineage, regardless of whether the initial design came from a hand drawing, a new KMZ/HLD, a human CAD edit, Gemini, or a future FiberDraft model.
-5. Split data by whole `project_id`, never by random rows from the same project. This prevents closely related sheets/revisions from leaking across train, validation, and test.
-6. Suggested third-party place/landmark records (`source: "suggested"`) are excluded from training exports until separately verified and sourced.
+Use **Training Studio → FiberDraft Source-to-Training Pipeline** in the application.
 
-## Fingerprint the exact original file
+1. Create or load a project workspace.
+2. Import the original VSDX, PDF, KMZ or KML source documents. FiberDraft extracts source-backed route, schedule, site and alignment evidence in the browser.
+3. Confirm the ordered route segments and every segment-to-alignment relationship against the original source. When a scanned page cannot be read as text, add a clearly identified manual transcription rather than inventing values.
+4. Enter the reviewer identity and approve each example only after the source-evidence checks pass.
+5. Assign each project to exactly one split: `train`, `validation`, or `test`. Keep the entire project in that split; do not move related examples between splits.
+6. Select **Prepare all approved projects**. The application revalidates source evidence, target structure and project-level split integrity.
+7. Export the three JSONL files individually, or export the complete source bundle ZIP.
 
-After locating the original drawing that you personally designed, calculate its SHA-256 before uploading or editing it:
+The browser archive uses IndexedDB in the browser profile. Export the complete source bundle to preserve and move the original source documents, extracted evidence, source manifest, approval records, audit report and prepared JSONL splits. The ZIP is the portable handoff between the app and the training runtime. Nothing is uploaded to a FiberDraft cloud ledger.
 
-```bash
-python hash_reference.py /path/to/the-original-drawing.pdf
-```
+## What the pipeline exports
 
-The Training Studio can register the exact original file directly. The server calculates SHA-256 from the uploaded bytes and writes a create-only Cloud Storage object. The command reads the file only; it does not modify it.
+The split files are already in the chat `messages` JSONL format consumed by the SFT trainer:
 
-## Revision chain for the initial hand-designed example
+- `train.jsonl`
+- `validation.jsonl`
+- `test.jsonl`
 
-`locked manual drawing → parsed/structured package snapshot → Gemini edit (instruction + patch) → engineer QA/review → approved target`
+The bundle also contains `manifest.json`, `source_evidence_audit.json`, `source_manifest.json`, per-project extracted evidence, and the original uploaded source documents under `source_files/`.
 
-The manual PDF/DWG/Visio/SVG source file remains immutable. Keep the engineering-package JSON snapshot and the raw drawing artifact as separate objects; the snapshot is not a substitute for the original drawing.
+**Do not run these app exports through `ml/prepare_dataset.py`.** That script is an optional converter for a different, full revision-pair JSONL contract. The Source-to-Training Pipeline has already prepared and validated its `messages` splits.
 
-## Future project lifecycle
+## Train locally or in Colab
 
-`HLD/KMZ + brief → deterministic baseline → AI/model proposal → human CAD edits → QA report → engineer approval → training pair`
+Transfer the exported ZIP to the Colab session or other machine that will run training, then extract it. Install the training dependencies in the runtime. PyTorch should be installed to match the selected CPU/GPU runtime; the requirements file pins the Transformers/PEFT stack used by this experiment.
 
-For a real KMZ/KML file selected in the AI Director, FiberDraft automatically uploads the exact source bytes and links the deterministic baseline to that project's root. The Training Studio manual source upload is for the seed hand-designed drawing and any source that was not registered during intake. Generated Gemini/model revisions and coalesced human CAD edits are captured automatically once cloud writes are configured.
-
-Store candidate outputs even when they are rejected, because rejection and correction history can later support evaluation. They are excluded from supervised targets unless an engineer explicitly approves the final target.
-
-## Training-pair contract
-
-See `schemas/training_pair.schema.json` and the worked example in `examples/`. One JSONL row contains:
-
-- project ID and task type;
-- locked root-reference identity and source-file SHA-256;
-- input revision and complete FiberDraft engineering-package snapshot;
-- target revision, complete engineering snapshot, a separate model-facing decision/patch output, and matching reviewer/timestamp/QA evidence;
-- exact design instruction;
-- model/app provenance.
-
-Use `approval_status: "reference_locked"` only for the original, immutable manual reference target. Use `approval_status: "approved"` for engineer-approved revisions, including Gemini-assisted or future model-generated designs. Include `approved_by`, `approved_at`, and matching `approval_evidence` for approved revisions. `candidate`, `rejected`, and `superseded` targets are intentionally excluded.
-
-The supervised `supervised_output` is deliberately not the full engineering package. For HLD-to-LLD tasks it contains route metadata, node classifications, joint assignments, crossings, landmark labels, and QA findings. For refinements it contains the supported `metaPatch` / `nodePatches` / crossing or landmark additions and safe QA correction flags. For audits it contains the audit summary and issues. The dataset builder rejects outputs containing GPS/UTM coordinates or route geometry so the model cannot take ownership of the deterministic geometry engine.
-
-## Prepare a dataset locally
-
-From this directory:
+From the repository root, point the trainer directly at the three exported splits:
 
 ```bash
-python prepare_dataset.py --input /path/to/fibredraft-training-pairs.jsonl --output-dir /path/to/dataset-v1
+python -m pip install -r ml/training/requirements.txt
+
+python ml/training/train_sft.py \
+  --base-model Qwen/Qwen3.5-0.8B-Base \
+  --train-jsonl /path/to/export/train.jsonl \
+  --validation-jsonl /path/to/export/validation.jsonl \
+  --test-jsonl /path/to/export/test.jsonl \
+  --output-dir ./fibredraft-adapter
 ```
 
-The script writes `train.jsonl`, `validation.jsonl`, `test.jsonl`, and `manifest.json`. It uses only the Python standard library. It refuses to create splits with fewer than three independent projects and assigns every project wholly to exactly one split.
+The trainer reads local files and saves the PEFT adapter, processor files and training manifest beneath `./fibredraft-adapter/adapter`. It does not upload the dataset or adapter anywhere. The initial experiment accepts text-only training messages; raw PDF/drawing image training is a separate future workstream.
 
-The resulting JSONL records use a generic `messages` format so the same source can feed a Transformers/TRL trainer or be adapted to a managed training API. Do not treat this generic format as a promise that any particular hosted model endpoint accepts it unchanged.
+The base checkpoint is an experimental starting point, not a production-model decision. Do not connect an adapter to live inference until the held-out and independent GIS/OSP engineering checks pass.
 
-## Connect the application to Google Cloud Storage
+## Evaluate the local adapter
 
-The Express server exposes these training endpoints:
+Run the held-out response-format evaluator against the same exported `test.jsonl`:
 
-- `GET /api/training/status`: reports whether the bucket and write token are configured.
-- `POST /api/training/projects/:projectId/reference`: stores the exact source file create-only and writes a SHA-256 manifest.
-- `POST /api/training/projects/:projectId/revisions`: stores complete immutable engineering-package snapshots with parent/root lineage.
-- `GET /api/training/projects/:projectId/revisions`: reads that project's revisions and append-only approval events.
-- `POST /api/training/projects/:projectId/approvals`: records an engineer approval/rejection event. An approval with a linked source and parent revision creates a supervised pair.
-- `GET /api/training/dataset.jsonl`: downloads pairs whose latest approval event is still `approved`.
-
-Configure these server-only environment variables in the runtime (never commit them):
-
-```text
-GCP_PROJECT_ID=dev-spirit-470300-g0
-GOOGLE_CLOUD_LOCATION=europe-west1
-FIBREDRAFT_TRAINING_BUCKET=dev-spirit-470300-g0-fibredraft-ml-20261211
-FIBREDRAFT_TRAINING_WRITE_TOKEN=<strong-random-secret>
+```bash
+python ml/training/evaluate_adapter.py \
+  --base-model Qwen/Qwen3.5-0.8B-Base \
+  --adapter-dir ./fibredraft-adapter/adapter \
+  --test-jsonl /path/to/export/test.jsonl \
+  --output-dir ./fibredraft-evaluation
 ```
 
-Generate a dedicated write token in Cloud Shell with `openssl rand -hex 32`. Store it in the server runtime's secret manager / environment, then enter the same token in the Training Studio. The UI keeps it in page memory only; it is not written to Local Storage. Do not reuse the Gemini API key or a Google service-account key as this token.
+The evaluator writes `evaluation-report.json` and `predictions.jsonl` locally. It checks JSON validity, task-contract validity, geometry-output violations, exact response matches, and top-level key precision/recall. It is a response-format gate, not an engineering acceptance test. Use the pipeline's held-out prediction evaluation as well; its source-backed comparison checks site order, roles, intermediates, route endpoints, names, alignment references and scheduled lengths.
 
-The Cloud Run (or other GCP runtime) service identity needs object create/read/list access on this bucket. For the initial MVP, `roles/storage.objectAdmin` scoped to this one bucket is sufficient; avoid project-wide Storage Admin. Use Application Default Credentials from the runtime identity—never upload a service-account JSON key to the browser or Git repository. The bucket must remain private.
+## Engineering and data policy
 
-The ledger is append-only: source files, revision snapshots, and approval events use unique names and create-only generation preconditions. A later rejection does not rewrite a previous approval or pair; dataset export reads the latest decision and excludes the pair when the latest status is `rejected`.
+- Original source files are retained in the exported bundle with SHA-256 fingerprints and source metadata.
+- Only engineer-approved examples enter the prepared dataset.
+- Source order and geographic proximity are never silently promoted into a confirmed route direction or alignment association.
+- Suggested third-party landmark records are excluded unless verified.
+- Train, validation and test are separated by whole projects to prevent project-level leakage.
+- Model targets contain engineering decisions, not GPS coordinates, UTM coordinates, chainage, polylines or geometry. FiberDraft's deterministic geospatial/CAD engine remains responsible for those.
+- An unapproved or incomplete example must be corrected at source in the application before it can be exported as approved training data.
 
-## Google Cloud
+## Optional revision-pair converter
 
-The first setup script is `../infra/google-cloud/bootstrap-fibredraft-ml.sh`. It:
+`ml/prepare_dataset.py` supports a separate provenance-rich JSONL format described by `schemas/training_pair.schema.json`. It is not part of the current application export path. For that optional format, source references use logical `local://references/<sha256>/<filename>` identifiers which resolve through the corresponding exported source bundle; they are not network URLs.
 
-- selects project `dev-spirit-470300-g0` (overridable via `PROJECT_ID`);
-- enables Cloud Storage and Vertex AI APIs;
-- creates one private, versioned bucket in `europe-west1` if it does not already exist.
+## Current boundary
 
-The bucket is for source drawings, immutable revisions, pair logs, dataset splits, and model artifacts. Storage is billable based on stored bytes and operations. After creating the bucket, set the server environment variables above and grant the server runtime identity bucket-scoped object access. The script does **not** create a GPU VM, submit a training job, deploy a model, create service-account keys, or grant broad IAM roles.
-
-`europe-west1` is selected for the initial GPU-backed training path. Re-check accelerator availability and quotas when selecting a specific GPU/job; an accelerator being listed for a region does not guarantee quota or immediate capacity.
-
-
-## Model training workflow
-
-The first experimental base model is Qwen/Qwen3.5-0.8B-Base, loaded with AutoProcessor and AutoModelForMultimodalLM and adapted with PEFT LoRA. This is a small baseline experiment, not a production-model decision. The first trainer consumes text-only structured OSP examples; visual PDF/drawing input is a later workstream.
-
-### Build the training image
-
-From the repository root in Cloud Shell:
-
-~~~bash
-./infra/google-cloud/training/build-training-image.sh
-~~~
-
-This enables Artifact Registry and Cloud Build, creates a private Docker repository if absent, and builds the CUDA/PyTorch container. Image builds and storage can incur charges. The image uses the PyTorch 2.14.1 CUDA 12.6 runtime and pinned Transformers 5.24.1 / PEFT 0.22.0 dependencies.
-
-### Prepare and upload the dataset
-
-Download the approved-pairs JSONL from Training Studio, then prepare disjoint project-level splits from the repository root:
-
-~~~bash
-python ml/prepare_dataset.py --input /path/to/fibredraft-approved-training-pairs.jsonl --output-dir /tmp/fibredraft-dataset-v1
-gcloud storage cp /tmp/fibredraft-dataset-v1/train.jsonl gs://YOUR_BUCKET/datasets/v1/train.jsonl
-gcloud storage cp /tmp/fibredraft-dataset-v1/validation.jsonl gs://YOUR_BUCKET/datasets/v1/validation.jsonl
-gcloud storage cp /tmp/fibredraft-dataset-v1/test.jsonl gs://YOUR_BUCKET/datasets/v1/test.jsonl
-gcloud storage cp /tmp/fibredraft-dataset-v1/manifest.json gs://YOUR_BUCKET/datasets/v1/manifest.json
-~~~
-
-Three independent projects is only the technical minimum for creating disjoint train/validation/test splits. It is not evidence of good generalisation; a meaningful OSP benchmark requires substantially more distinct projects and engineer-approved outcomes.
-
-### Review the Vertex AI request (dry run)
-
-Install launcher dependencies:
-
-~~~bash
-python -m pip install -r infra/google-cloud/training/launcher-requirements.txt
-~~~
-
-The following prints the job configuration but does not submit it. Replace YOUR_BUCKET, the container URI if you changed the image tag, and the machine/GPU values with a combination currently supported in your selected region:
-
-~~~bash
-python infra/google-cloud/training/launch_vertex_training.py --staging-bucket gs://YOUR_BUCKET --container-uri europe-west1-docker.pkg.dev/dev-spirit-470300-g0/fibredraft-training/train-sft:v0.1.0 --train-uri gs://YOUR_BUCKET/datasets/v1/train.jsonl --validation-uri gs://YOUR_BUCKET/datasets/v1/validation.jsonl --test-uri gs://YOUR_BUCKET/datasets/v1/test.jsonl --output-uri gs://YOUR_BUCKET/model-artifacts --machine-type YOUR_SUPPORTED_MACHINE_TYPE --accelerator-type YOUR_REGION_SUPPORTED_ACCELERATOR --accelerator-count 1
-~~~
-
-The default is DRY RUN ONLY. Check accelerator/machine compatibility, regional availability, GPU quota, billing and expected spend before adding --submit. The launcher creates a Vertex AI CustomJob only when --submit is provided. It does not upload a Vertex Model or deploy an endpoint; it saves a LoRA adapter and manifest to the output bucket. A submitted GPU job is billable while running.
-
-### Evaluate the adapter before production inference
-
-After the training job completes, run the held-out evaluation:
-
-~~~bash
-python ml/training/evaluate_adapter.py --adapter-uri gs://YOUR_BUCKET/model-artifacts/JOB_NAME/model --test-uri gs://YOUR_BUCKET/datasets/v1/test.jsonl --output-dir ./fibredraft-evaluation
-~~~
-
-This reports JSON parse rate, task-contract rate, geometry-violation rate, exact response match and top-level key precision/recall. It fails when any response violates the task contract or emits geometry. It is a response-format gate, not an engineering acceptance test. The model still requires independent GIS/OSP validation and comparison with Gemini and the deterministic baseline before being connected to live inference.
-
-## Current status
-
-Implemented in this branch: append-only source/revision/approval ledger; SHA-256 source registration; automatic capture of real KMZ/KML sources during intake; generation, Gemini, QA and debounced human-edit revision capture; Training Studio reference registration, history and review UI; approved-pair export; leakage-safe project splitting; LoRA trainer; held-out evaluator; private image build; and dry-run-first Vertex CustomJob launcher.
-
-Still not configured in your Google Cloud project: the private bucket, server environment variables, runtime identity permissions, Artifact Registry image and training data. No GPU training job has been submitted.
-
-Your exact hand-designed original drawing has not yet been identified or registered. The ledger intentionally does not guess which repository PDF is yours. The original should be registered through Training Studio, and the active package snapshot must be confirmed as the pre-Gemini representation.
-
-Production inference-provider integration, visual drawing training and a broader OSP acceptance benchmark remain future work. The original manual drawing stays the canonical seed reference; each later project's HLD/KMZ is its own immutable root. Only engineer-approved, source-linked, supported model decisions are eligible for supervised training.
+FiberDraft prepares, validates and exports the data. The local/Colab training runtime consumes the exports, produces an adapter and evaluates it. Model deployment/inference binding remains a separate decision after the model passes the engineering acceptance gates.
