@@ -211,6 +211,8 @@ export default function App() {
     useState<Record<string, TrainingProjectLineage>>(loadTrainingLineage);
   const trainingLineageByProjectRef = useRef(trainingLineageByProject);
   const trainingRevisionQueueRef = useRef<Promise<unknown>>(Promise.resolve());
+  const pkgRef = useRef(pkg);
+  const trainingMoveRevisionTimerRef = useRef<number | null>(null);
 
   const trainingProjectId = useMemo(() => getTrainingProjectId(pkg.id), [pkg.id]);
   const activeTrainingLineage = trainingLineageByProject[pkg.id] || {};
@@ -258,12 +260,22 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    pkgRef.current = pkg;
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(pkg));
     } catch {
       // Ignore storage quota errors
     }
   }, [pkg]);
+
+  useEffect(
+    () => () => {
+      if (trainingMoveRevisionTimerRef.current !== null) {
+        window.clearTimeout(trainingMoveRevisionTimerRef.current);
+      }
+    },
+    []
+  );
 
   useEffect(() => {
     try {
@@ -506,22 +518,44 @@ export default function App() {
 
   const handleMoveObject = useCallback(
     (stripGroup: number, objectId: string, x: number, y: number) => {
-      const nextEdits = ensureSheetEdits(pkg, stripGroup);
-      nextEdits[stripGroup].overrides[objectId] = {
-        ...(nextEdits[stripGroup].overrides[objectId] || {}),
-        x,
-        y,
-        source: 'user-edit',
-      };
-      commitPackageChange(
-        { ...pkg, sceneEdits: nextEdits, updatedAt: new Date().toISOString() },
-        `Moved drawing object ${objectId} on Strip ${stripGroup}.`
-      );
+      // Drag events can fire many times per second. Keep the canvas update immediate,
+      // but write only the final settled position to the append-only training ledger.
+      setPkg((prev) => {
+        const nextEdits = ensureSheetEdits(prev, stripGroup);
+        nextEdits[stripGroup].overrides[objectId] = {
+          ...(nextEdits[stripGroup].overrides[objectId] || {}),
+          x,
+          y,
+          source: 'user-edit',
+        };
+        return {
+          ...prev,
+          sceneEdits: nextEdits,
+          updatedAt: new Date().toISOString(),
+        };
+      });
       setSelectedObject((sel) =>
         sel && sel.id === objectId ? { ...sel, x, y, source: 'user-edit' } : sel
       );
+
+      if (trainingMoveRevisionTimerRef.current !== null) {
+        window.clearTimeout(trainingMoveRevisionTimerRef.current);
+      }
+      const movedPackageId = pkg.id;
+      trainingMoveRevisionTimerRef.current = window.setTimeout(() => {
+        trainingMoveRevisionTimerRef.current = null;
+        const latestPackage = pkgRef.current;
+        if (latestPackage.id !== movedPackageId) return;
+        void queueTrainingRevision(
+          latestPackage,
+          'human_edit',
+          `Recorded final position of drawing object ${objectId} on Strip ${stripGroup}.`
+        ).catch((err) => {
+          console.warn('[FiberDraft Training Ledger] CAD move revision save failed:', err);
+        });
+      }, 900);
     },
-    [pkg, commitPackageChange]
+    [pkg.id, queueTrainingRevision]
   );
 
   const handleCanvasPlaceObject = useCallback(
