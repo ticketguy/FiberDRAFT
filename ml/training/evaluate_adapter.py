@@ -15,6 +15,7 @@ from typing import Any
 
 import torch
 from peft import PeftModel
+from local_dataset import read_messages_jsonl, validate_project_split_isolation
 from transformers import AutoModelForMultimodalLM, AutoProcessor
 
 
@@ -40,16 +41,8 @@ def parse_args() -> argparse.Namespace:
 
 
 def _read_jsonl(path: Path) -> list[dict[str, Any]]:
-    rows: list[dict[str, Any]] = []
-    with path.open("r", encoding="utf-8") as handle:
-        for line_number, raw in enumerate(handle, 1):
-            if not raw.strip():
-                continue
-            row = json.loads(raw)
-            if not isinstance(row, dict) or not isinstance(row.get("messages"), list):
-                raise ValueError(f"{path}:{line_number}: invalid training message row")
-            rows.append(row)
-    return rows
+    """Read and validate the local held-out split exported by FiberDraft."""
+    return read_messages_jsonl(path)
 
 
 def _to_text_content(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -98,7 +91,11 @@ def _contract_valid(task_type: str, value: dict[str, Any]) -> bool:
     if _contains_geometry(value):
         return False
     if task_type in {"hld_to_lld", "model_inference_review"}:
-        return isinstance(value.get("nodeDesigns"), list) and isinstance(value.get("routeUpdates"), list)
+        return (
+            isinstance(value.get("nodeDesigns"), list)
+            and isinstance(value.get("intermediateSites"), list)
+            and isinstance(value.get("routeUpdates"), list)
+        )
     if task_type == "qa_audit":
         return isinstance(value.get("issues"), list)
     if task_type in {"instructional_edit", "qa_correction"}:
@@ -119,6 +116,9 @@ def main() -> int:
     if not adapter_dir.is_dir():
         raise NotADirectoryError(f"Local adapter directory not found: {adapter_dir}")
     rows = _read_jsonl(test_path)
+    if not rows:
+        raise ValueError("The held-out test split is empty.")
+    validate_project_split_isolation({"test": rows})
     if args.max_examples > 0:
         rows = rows[: args.max_examples]
     if not rows:
