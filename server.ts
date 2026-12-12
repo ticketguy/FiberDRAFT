@@ -1162,7 +1162,14 @@ Return only concrete, verified findings based strictly on the provided data.`,
     }
   });
 
-  if (process.env.NODE_ENV !== 'production') {
+  if (process.env.VERCEL) {
+    // Vercel serves files from public/ through its CDN. The build script stages
+    // Vite's dist/ output there; Express remains responsible for the /api routes.
+    // The current FiberDraft client is a single-page workspace rooted at /.
+    app.get('*', (_req, res) => {
+      res.status(404).json({ error: 'Route not found.' });
+    });
+  } else if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },
