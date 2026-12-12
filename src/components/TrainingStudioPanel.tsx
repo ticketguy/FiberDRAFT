@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { BrainCircuit, Check, Database, FileArchive, Info, Sliders } from "lucide-react";
+import { BrainCircuit, Check, Database, Info, Sliders } from "lucide-react";
 import { SourceBackedDataPipelinePanel } from "./SourceBackedDataPipelinePanel";
 
 interface TrainingStudioPanelProps {
