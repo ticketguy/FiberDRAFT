@@ -612,10 +612,10 @@ export const SourceBackedDataPipelinePanel: React.FC = () => {
       }
       zip.file("source_manifest.json", JSON.stringify(sourceManifest, null, 2) + "\n");
       zip.file("README.txt",
-        "FiberDraft source-backed route topology dataset\\n\\n" +
-        "LITTLE FIG: Extract this ZIP, then select train.jsonl as the local JSONL training file in Little Fig Fine-tuning Studio. Little Fig FigTrainer supports chat messages JSONL and supervises assistant replies. Do not combine validation.jsonl or test.jsonl with train.jsonl.\\n\\n" +
-        "This bundle contains approved train/validation/test JSONL splits, a preparation manifest, source-evidence audit, extracted source metadata and original uploaded source documents. Each example was explicitly approved by a named reviewer.\\n\\n" +
-        "Projects are separated as whole groups to prevent project leakage. Keep validation and held-out test projects outside training. This bundle prepares data only; it does not start a training run.\\n"
+        "FiberDraft source-backed route topology dataset\n\n" +
+        "LITTLE FIG: Extract this ZIP, then select train.jsonl as the local JSONL training file in Little Fig Fine-tuning Studio. Little Fig FigTrainer supports chat messages JSONL and supervises assistant replies. Do not combine validation.jsonl or test.jsonl with train.jsonl.\n\n" +
+        "This bundle contains approved train/validation/test JSONL splits, a preparation manifest, source-evidence audit, extracted source metadata and original uploaded source documents. Each example was explicitly approved by a named reviewer.\n\n" +
+        "Projects are separated as whole groups to prevent project leakage. Keep validation and held-out test projects outside training. This bundle prepares data only; it does not start a training run.\n"
       );
       const blob = await zip.generateAsync({ type: "blob", compression: "DEFLATE" });
       download(blob, "fibredraft_source_backed_route_topology_dataset.zip");
