@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
+import type { EngineeringPackage } from "../types/engineering";
 import JSZip from "jszip";
 import {
   AlertCircle, CheckCircle2, Database, Download, FileArchive, FileText, FolderOpen,
@@ -13,6 +14,7 @@ import {
   auditTargetEvidence, buildRouteTopologyDataset, evaluateRouteTopologyPredictions,
   PreparedRouteTopologyDataset, RouteTopologyRow, RouteTopologySplit,
 } from "../lib/routeTopologyPipeline";
+import { buildEngineeringTrainingDataset, buildFullEngineeringTaskRows } from "../lib/engineeringTrainingPipeline";
 import {
   deleteSourceProject, getProjectSourceFiles, getSourceProject, listSourceProjects,
   RouteSegmentDraft, saveSourceProject, StoredSourceProject,
@@ -135,7 +137,11 @@ async function restoreProject(project: StoredSourceProject): Promise<ProjectWork
   return { ...project, source_documents: documents, manual_evidence: project.manual_evidence ?? [] };
 }
 
-export const SourceBackedDataPipelinePanel: React.FC = () => {
+interface SourceBackedDataPipelinePanelProps {
+  activePackage: EngineeringPackage;
+}
+
+export const SourceBackedDataPipelinePanel: React.FC<SourceBackedDataPipelinePanelProps> = ({ activePackage }) => {
   const [project, setProject] = useState<ProjectWorkspace>(blankProject);
   const [savedProjects, setSavedProjects] = useState<StoredSourceProject[]>([]);
   const [selectedSavedProject, setSelectedSavedProject] = useState("");
@@ -152,6 +158,8 @@ export const SourceBackedDataPipelinePanel: React.FC = () => {
   const [expandedDocument, setExpandedDocument] = useState<string | null>(null);
   const [expandedExample, setExpandedExample] = useState<string | null>(null);
   const [uploadInputKey, setUploadInputKey] = useState(0);
+  const [confirmActivePackage, setConfirmActivePackage] = useState(false);
+  const [fullWorkflowTaskCount, setFullWorkflowTaskCount] = useState(0);
 
   const allAlignments = useMemo(() => getAllAlignments(project.source_documents), [project.source_documents]);
   const allScheduleFragments = useMemo<ScheduleChoice[]>(() => [
@@ -174,6 +182,11 @@ export const SourceBackedDataPipelinePanel: React.FC = () => {
   };
 
   useEffect(() => { void refreshSavedProjects(); }, []);
+
+  useEffect(() => {
+    setConfirmActivePackage(false);
+    setFullWorkflowTaskCount(0);
+  }, [activePackage.id, activePackage.updatedAt]);
 
   useEffect(() => {
     if (!project.project_id || !project.project_name) return;
@@ -214,6 +227,8 @@ export const SourceBackedDataPipelinePanel: React.FC = () => {
       const restored = await restoreProject(record);
       setProject(restored);
       setSelectedSavedProject(id);
+      setConfirmActivePackage(false);
+      setFullWorkflowTaskCount(0);
       setPrepared(null); setEvaluation(null);
       setNotice("Loaded " + restored.project_name + " with " + restored.source_documents.length + " source document(s) and " + restored.approved_examples.length + " approved example(s).");
     } catch (err) { setError(err instanceof Error ? err.message : String(err)); }
@@ -224,6 +239,8 @@ export const SourceBackedDataPipelinePanel: React.FC = () => {
     setProject(blankProject());
     setSelectedSavedProject("");
     setManualText(""); setManualSource(""); setManualPage("1");
+    setConfirmActivePackage(false);
+    setFullWorkflowTaskCount(0);
     setPrepared(null); setEvaluation(null); setError(""); setNotice("New project workspace.");
   };
 
@@ -534,6 +551,38 @@ export const SourceBackedDataPipelinePanel: React.FC = () => {
     updateProject({ approved_examples: project.approved_examples.filter((row) => row.metadata.pair_id !== pairId) });
   };
 
+  const approveFullEngineeringWorkflow = async () => {
+    setBusy(true); setError(""); setNotice(""); setPrepared(null); setEvaluation(null);
+    try {
+      if (!project.project_id || !project.project_name) throw new Error("Create or load the source project first.");
+      if (!project.source_documents.length) throw new Error("Import the original VSDX, PDF, KMZ or KML sources first.");
+      if (!project.reviewer.trim()) throw new Error("Enter the engineer/reviewer identity first.");
+      if (!confirmActivePackage) throw new Error("Confirm that the active FiberDraft package belongs to this source project and has been reviewed against the original sources.");
+      const built = buildFullEngineeringTaskRows({
+        projectId: project.project_id,
+        projectName: project.project_name,
+        split: project.split,
+        reviewer: project.reviewer.trim(),
+        approvedAt: new Date().toISOString(),
+        package: activePackage,
+        sourceDocuments: project.source_documents,
+        manualEvidence: project.manual_evidence,
+        engineeringObservations: project.engineering_observations.split(/\r?\n/).map((value) => value.trim()).filter(Boolean),
+      });
+      const existing = new Set(project.approved_examples.map((row) => String(row.metadata.pair_id)));
+      const newRows = built.rows.filter((row) => !existing.has(String(row.metadata.pair_id)));
+      if (!newRows.length) throw new Error("This active package revision has already been captured. Update the design or start a new source project revision before capturing it again.");
+      setProject({ ...project, approved_examples: [...project.approved_examples, ...newRows] });
+      setFullWorkflowTaskCount(newRows.length);
+      setNotice(
+        "Approved " + newRows.length + " full-workflow examples in the " + project.split +
+        " group: project package, profile, asset schedules, route geometry, CAD sheet layout, cable/drum plan, network topology, BoQ and engineering QA. " +
+        "CAD/geometry examples retain their original coordinates and remain subject to deterministic validation."
+      );
+    } catch (err) { setError(err instanceof Error ? err.message : String(err)); }
+    finally { setBusy(false); }
+  };
+
   const collectAllRows = async () => {
     const projects = await listSourceProjects();
     const rows: Record<RouteTopologySplit, RouteTopologyRow[]> = { train: [], validation: [], test: [] };
@@ -557,7 +606,7 @@ export const SourceBackedDataPipelinePanel: React.FC = () => {
     try {
       await saveSourceProject(toStoredProject(project), project.source_documents);
       const rows = await collectAllRows();
-      const result = await buildRouteTopologyDataset(rows, { requireCompleteEvidence: true });
+      const result = await buildEngineeringTrainingDataset(rows, { requireCompleteEvidence: true });
       setPrepared(result);
       const total = result.splits.train.length + result.splits.validation.length + result.splits.test.length;
       if (!total) throw new Error("No approved examples are available. Approve at least one source-complete example in a project.");
@@ -612,21 +661,22 @@ export const SourceBackedDataPipelinePanel: React.FC = () => {
       }
       zip.file("source_manifest.json", JSON.stringify(sourceManifest, null, 2) + "\n");
       zip.file("README.txt",
-        "FiberDraft source-backed route topology dataset\n\n" +
+        "FiberDraft full engineering workflow dataset\n\n" +
         "LITTLE FIG: Extract this ZIP, then select train.jsonl as the local JSONL training file in Little Fig Fine-tuning Studio. Little Fig FigTrainer supports chat messages JSONL and supervises assistant replies. Do not combine validation.jsonl or test.jsonl with train.jsonl.\n\n" +
-        "This bundle contains approved train/validation/test JSONL splits, a preparation manifest, source-evidence audit, extracted source metadata and original uploaded source documents. Each example was explicitly approved by a named reviewer.\n\n" +
-        "Projects are separated as whole groups to prevent project leakage. Keep validation and held-out test projects outside training. This bundle prepares data only; it does not start a training run.\n"
+        "The mixed-task dataset covers complete FiberDraft project packages, project profiles, asset schedules, route geometry, CAD sheet descriptors and strip-map scene graphs, cable/drum planning, network topology and optical loss budgets, BoQ/material take-off generation, engineering QA, and source-backed HLD-to-LLD route topology.\n\n" +
+        "Geometry is included in engineer-reviewed targets. Model-generated coordinates, chainage, route geometry and CAD layouts must still pass FiberDraft's deterministic engineering validation before use in deliverables.\n\n" +
+        "The bundle contains approved train/validation/test JSONL splits, a task-coverage manifest, source-evidence audit, extracted source metadata and original uploaded source documents. Every example has a named reviewer and approval record. Keep all projects in their assigned split to prevent leakage. This bundle prepares data only; it does not start a training run.\n"
       );
       const blob = await zip.generateAsync({ type: "blob", compression: "DEFLATE" });
-      download(blob, "fibredraft_source_backed_route_topology_dataset.zip");
-      setNotice("Exported complete source-backed bundle: three splits, manifest, evidence audit, extracted source records and original uploaded source files.");
+      download(blob, "fibredraft_full_engineering_training_dataset.zip");
+      setNotice("Exported full engineering training bundle: task-labelled splits, task coverage manifest, evidence audit, extracted source records and original uploaded source files.");
     } catch (err) { setError(err instanceof Error ? err.message : String(err)); }
     finally { setBusy(false); }
   };
 
   const exportSplit = (split: RouteTopologySplit) => {
     if (!prepared) return;
-    download(new Blob([fileJsonl(prepared.splits[split])], { type: "application/jsonl;charset=utf-8" }), "fibredraft_route_topology_" + split + ".jsonl");
+    download(new Blob([fileJsonl(prepared.splits[split])], { type: "application/jsonl;charset=utf-8" }), "fibredraft_" + split + ".jsonl");
   };
 
   const runEvaluation = async () => {
@@ -643,7 +693,13 @@ export const SourceBackedDataPipelinePanel: React.FC = () => {
         }
         predictions.push(item);
       }
-      const result = await evaluateRouteTopologyPredictions(prepared.splits.test, predictions);
+      const routeTopologyTestRows = prepared.splits.test.filter((row) =>
+        row.metadata?.task_type === "hld_to_lld" || row.metadata?.task_type === "model_inference_review"
+      );
+      if (!routeTopologyTestRows.length) {
+        throw new Error("The held-out test group has no route-topology examples. Add and approve a route-topology example before using this route-specific evaluator.");
+      }
+      const result = await evaluateRouteTopologyPredictions(routeTopologyTestRows, predictions);
       setEvaluation(result);
       setNotice("Held-out engineering evaluation completed: " + result.summary.engineering_pass_count + "/" + result.summary.examples + " engineering passes.");
     } catch (err) { setError(err instanceof Error ? err.message : String(err)); }
@@ -882,13 +938,46 @@ export const SourceBackedDataPipelinePanel: React.FC = () => {
         )}
       </div>
 
+      <div className="border-t border-slate-200 pt-4 space-y-3">
+        <div>
+          <h4 className="text-xs font-bold text-slate-900">5. Capture the complete FiberDraft engineering workflow</h4>
+          <p className="mt-1 text-[11px] leading-relaxed text-slate-500">Capture approved outputs from the active engineering package across project design, assets, route geometry, CAD sheet layout, cable/drum planning, network topology, BoQ and QA—not just the source route chain.</p>
+        </div>
+        <div className="rounded-md border border-blue-200 bg-blue-50/50 p-3 space-y-2">
+          <div className="text-xs font-bold text-slate-900">Active FiberDraft package</div>
+          <div className="grid grid-cols-1 gap-2 text-[11px] text-slate-700 md:grid-cols-3">
+            <div><span className="text-slate-500">Project</span><div className="font-semibold">{activePackage.meta.projectTitle || "Untitled project"}</div></div>
+            <div><span className="text-slate-500">Fibre code</span><div className="font-semibold">{activePackage.meta.fibreCode || "Not set"}</div></div>
+            <div><span className="text-slate-500">Design stage</span><div className="font-semibold">{activePackage.meta.stage}</div></div>
+          </div>
+          <div className="grid grid-cols-2 gap-2 text-[10px] text-slate-600 md:grid-cols-4">
+            <span>{activePackage.routes.length} route legs</span>
+            <span>{activePackage.routeGeometries?.length ?? 0} route geometries</span>
+            <span>{activePackage.sites.length} sites</span>
+            <span>{activePackage.nodes.length} chambers/nodes</span>
+            <span>{activePackage.crossings.length} crossings</span>
+            <span>{activePackage.landmarks.length} landmarks</span>
+            <span>{activePackage.nodes.length ? Math.max(...activePackage.nodes.map((node) => node.sheetGroup)) : 0} strip groups</span>
+          </div>
+          <label className="flex items-start gap-2 border-t border-blue-100 pt-2 text-[11px] text-slate-700">
+            <input type="checkbox" checked={confirmActivePackage} onChange={(event) => setConfirmActivePackage(event.target.checked)} />
+            <span>I confirm this active FiberDraft package is the completed output for the source project selected above, and that its engineering content has been reviewed against the original project sources.</span>
+          </label>
+          <button type="button" onClick={() => void approveFullEngineeringWorkflow()} disabled={busy || !project.project_id || !project.source_documents.length || !project.reviewer.trim() || !confirmActivePackage} className="inline-flex items-center gap-2 rounded-md bg-blue-700 px-3 py-2 text-xs font-semibold text-white disabled:opacity-40">
+            <ShieldCheck className="h-3.5 w-3.5" />Capture &amp; approve full engineering workflow
+          </button>
+          <p className="text-[10px] leading-relaxed text-slate-500">Geometry and sheet-layout targets are included in training. FiberDraft's deterministic engineering engine validates coordinates, chainage, scene graphs and CAD outputs before generated results can be used.</p>
+        </div>
+        {fullWorkflowTaskCount > 0 && <p className="text-[11px] font-semibold text-emerald-800">{fullWorkflowTaskCount} full-workflow task examples were added for the active package revision.</p>}
+      </div>
+
       {error && <div className="flex items-start gap-2 rounded-md border border-red-200 bg-red-50 p-3 text-xs text-red-800"><XCircle className="h-4 w-4 shrink-0" /><span className="whitespace-pre-wrap">{error}</span></div>}
       {notice && <div className="flex items-start gap-2 rounded-md border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700"><CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" /><span>{notice}</span></div>}
 
       <div className="border-t border-slate-200 pt-4 space-y-3">
         <div>
-          <h4 className="text-xs font-bold text-slate-900">5. Validate, prepare and export for Little Fig</h4>
-          <p className="mt-1 text-[11px] text-slate-500">FiberDraft gathers approved examples from all saved source projects in this browser, verifies that each project stays wholly in one split, then packages the JSONL files and original evidence. This step prepares data only; it does not train a model.</p>
+          <h4 className="text-xs font-bold text-slate-900">6. Validate, prepare and export the full engineering dataset</h4>
+          <p className="mt-1 text-[11px] text-slate-500">FiberDraft gathers all approved task examples from every saved source project in this browser, validates task contracts and project-level split integrity, then packages the JSONL files, original evidence and full engineering outputs. This step prepares data only; Little Fig performs the training.</p>
         </div>
         <div className="flex flex-wrap gap-2">
           <button type="button" onClick={() => void prepareAll()} disabled={busy} className="inline-flex items-center gap-2 rounded-md bg-slate-900 px-3 py-2 text-xs font-semibold text-white disabled:opacity-40"><Database className="h-3.5 w-3.5" />Prepare all approved projects</button>
@@ -912,13 +1001,23 @@ export const SourceBackedDataPipelinePanel: React.FC = () => {
                 <div className="mt-2 flex flex-wrap gap-2">{(["train","validation","test"] as const).map((split) => <button key={split} type="button" onClick={() => exportSplit(split)} className="inline-flex items-center gap-2 rounded-md border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-700"><Download className="h-3.5 w-3.5" />{split}.jsonl</button>)}</div>
               </details>
             </div>
-            <p className="rounded-md border border-blue-100 bg-blue-50/50 p-3 text-[11px] leading-relaxed text-slate-700">After extracting the ZIP in Little Fig's runtime, select <strong>train.jsonl</strong> as the training dataset. Keep <strong>validation.jsonl</strong> and <strong>test.jsonl</strong> separate for held-out checks. The ZIP also preserves original VSDX/PDF/KMZ/KML files, extracted evidence and audit manifests.</p>
+            <p className="rounded-md border border-blue-100 bg-blue-50/50 p-3 text-[11px] leading-relaxed text-slate-700">After extracting the ZIP in Little Fig's runtime, select <strong>train.jsonl</strong> as the training dataset. It contains multiple task types. Keep <strong>validation.jsonl</strong> and <strong>test.jsonl</strong> separate for held-out checks. The ZIP also preserves original source files, extracted evidence and audit manifests. It contains multiple task types covering the full FiberDraft engineering workflow.</p>
+            <div className="rounded-md border border-slate-200 bg-white p-3">
+              <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Training task coverage in this export</div>
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {Object.entries(prepared.manifest.task_counts ?? {}).map(([task, counts]) => {
+                  const values = counts as { train?: number; validation?: number; test?: number };
+                  const total = Number(values.train ?? 0) + Number(values.validation ?? 0) + Number(values.test ?? 0);
+                  return total > 0 ? <span key={task} className="rounded bg-slate-100 px-2 py-1 text-[10px] text-slate-700">{task.replaceAll("_", " ")} · {total}</span> : null;
+                })}
+              </div>
+            </div>
             <div className="max-h-48 overflow-y-auto rounded border border-slate-200">
               {prepared.audit.map((item) => <div key={item.pair_id} className="flex items-center gap-2 border-b border-slate-100 px-3 py-2 text-[10px]"><CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" /><span className="flex-1 font-mono">{item.pair_id}</span><span>{item.split}</span><span>{item.complete ? "Source complete" : "Incomplete"}</span></div>)}
             </div>
             <div className="border-t border-slate-200 pt-3 space-y-2">
-              <h4 className="text-xs font-bold text-slate-900">6. Held-out engineering evaluation (after model training)</h4>
-              <p className="text-[11px] text-slate-500">After you run the trained model and produce predictions.jsonl, upload it here for source-backed engineering checks. This is an evaluation step, not training. Test projects remain outside the training data.</p>
+              <h4 className="text-xs font-bold text-slate-900">7. Held-out engineering evaluation (after model training)</h4>
+              <p className="text-[11px] text-slate-500">After you run the trained model and produce route-topology predictions.jsonl, upload it here for source-backed route checks. This evaluator covers the route-topology task; task-specific evaluation is also recorded in the full engineering workflow dataset. Test projects remain outside the training data.</p>
               <div className="flex flex-wrap items-end gap-2">
                 <label className="min-w-[220px] flex-1"><span className={labelClass}>Predictions JSONL</span><input type="file" accept=".jsonl" className={fileInputClass} onChange={(event) => { setPredictionFile(event.target.files?.[0] ?? null); setEvaluation(null); }} /></label>
                 <button type="button" onClick={() => void runEvaluation()} disabled={!predictionFile || busy} className="rounded-md bg-slate-900 px-3 py-2 text-xs font-semibold text-white disabled:opacity-40">Evaluate held-out set</button>
