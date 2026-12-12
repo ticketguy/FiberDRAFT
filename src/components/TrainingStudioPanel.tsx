@@ -35,7 +35,7 @@ export const TrainingStudioPanel: React.FC<TrainingStudioPanelProps> = ({
         <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-3">
           <div className="rounded-md border border-blue-200 bg-blue-50/50 p-3">
             <div className="flex items-center gap-2 text-xs font-bold text-blue-900"><Database className="h-4 w-4" />1. Prepare data · FiberDraft</div>
-            <p className="mt-1 text-[11px] leading-relaxed text-slate-600">Collect original project sources, verify route evidence, approve examples and export a dataset.</p>
+            <p className="mt-1 text-[11px] leading-relaxed text-slate-600">Use the open FiberDraft project, attach its original files, capture the examples and export a dataset for Little Fig.</p>
           </div>
           <div className="rounded-md border border-slate-200 bg-slate-50 p-3">
             <div className="flex items-center gap-2 text-xs font-bold text-slate-900"><BrainCircuit className="h-4 w-4" />2. Train · Little Fig</div>
@@ -53,7 +53,7 @@ export const TrainingStudioPanel: React.FC<TrainingStudioPanelProps> = ({
           <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-blue-700 text-xs font-bold text-white">1</div>
           <div>
             <h3 className="text-sm font-bold text-slate-900">Prepare engineering data in FiberDraft</h3>
-            <p className="mt-0.5 text-xs text-slate-600">This is the only data-preparation workflow in this screen. Create one source project, verify its evidence, approve the examples, then prepare and export the dataset.</p>
+            <p className="mt-0.5 text-xs text-slate-600">The project details are filled from your current FiberDraft project. Add its source files, confirm the review and export the learning data. Specialist route-evidence tools are available under Advanced.</p>
           </div>
         </div>
         <SourceBackedDataPipelinePanel activePackage={activePackage} />
