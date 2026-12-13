@@ -108,7 +108,12 @@ def message_text(content: Any) -> str:
     raise ValueError("Chat message content must be text or multimodal content blocks")
 
 
-def validate_image_blocks(content: Any, dataset_root: Path, line_number: int) -> list[str]:
+def validate_image_blocks(
+    content: Any,
+    dataset_root: Path,
+    line_number: int,
+    allowed_source_ids: set[str],
+) -> list[str]:
     if isinstance(content, str):
         return []
     if not isinstance(content, list):
@@ -124,6 +129,9 @@ def validate_image_blocks(content: Any, dataset_root: Path, line_number: int) ->
                 raise ValueError(f"line {line_number}: text block {index} requires string text")
             seen_text = True
         elif kind == "image":
+            source_artifact_id = block.get("source_artifact_id")
+            if not isinstance(source_artifact_id, str) or source_artifact_id not in allowed_source_ids:
+                raise ValueError(f"line {line_number}: image block {index} does not reference an allowed source artifact ID")
             image_ref = block.get("image")
             if not isinstance(image_ref, str) or not image_ref.strip():
                 raise ValueError(f"line {line_number}: image block {index} requires a relative media path")
@@ -218,8 +226,6 @@ def read_messages_jsonl(path: Path) -> list[dict[str, Any]]:
                 raise ValueError(f"{path}:{line_number}: assistant target content must remain text/JSON")
             if not isinstance(messages[0].get("content"), (str, list)):
                 raise ValueError(f"{path}:{line_number}: user content must be text or multimodal blocks")
-            validate_image_blocks(messages[0].get("content"), path.parent, line_number)
-
             metadata = row.get("metadata")
             if not isinstance(metadata, dict):
                 raise ValueError(f"{path}:{line_number}: metadata object is required")
@@ -240,6 +246,16 @@ def read_messages_jsonl(path: Path) -> list[dict[str, Any]]:
                 raise ValueError(f"{path}:{line_number}: only engineer-approved task targets may be trained")
             if metadata.get("source_evidence_complete") is not True:
                 raise ValueError(f"{path}:{line_number}: source_evidence_complete must be true")
+            source_ids = metadata.get("source_artifact_ids")
+            allowed_source_ids = set(map(str, source_ids)) if isinstance(source_ids, list) else set()
+            validate_image_blocks(messages[0].get("content"), path.parent, line_number)
+            if isinstance(messages[0].get("content"), list):
+                allowed_image_ids = allowed_source_ids
+                for block_index, block in enumerate(messages[0]["content"]):
+                    if isinstance(block, dict) and block.get("type") == "image":
+                        source_artifact_id = block.get("source_artifact_id")
+                        if not isinstance(source_artifact_id, str) or source_artifact_id not in allowed_image_ids:
+                            raise ValueError(f"line {line_number}: image block {block_index} does not reference an allowed source artifact ID")
 
             try:
                 prompt_payload = json.loads(message_text(messages[0]["content"]))
