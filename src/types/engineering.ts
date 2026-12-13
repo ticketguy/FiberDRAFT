@@ -532,7 +532,8 @@ export type DrawingGestureKind =
   | "add-landmark"
   | "edit-label"
   | "delete-object"
-  | "draw-road";
+  | "draw-road"
+  | "request-correction";
 
 export interface DrawingGestureEvent {
   id: string;
