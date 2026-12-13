@@ -200,6 +200,28 @@ class LocalDatasetTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Duplicate pair_id"):
             validate_project_split_isolation({"train": train, "validation": [], "test": test})
 
+    def test_rejects_output_artifact_used_as_multimodal_source_image(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            media = root / "media" / "visual-project"
+            media.mkdir(parents=True)
+            (media / "output.png").write_bytes(b"output-page")
+            row = make_planning_row("project_profile", "visual-project-output-leak")
+            prompt = json.loads(row["messages"][0]["content"])
+            row["messages"][0]["content"] = [
+                {"type": "text", "text": json.dumps(prompt)},
+                {
+                    "type": "image",
+                    "image": "media/visual-project/output.png",
+                    "source_artifact_id": "target-artifact",
+                    "view_kind": "drawing_page",
+                },
+            ]
+            path = root / "train.jsonl"
+            path.write_text(json.dumps(row) + "\n", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "allowed source artifact ID"):
+                read_messages_jsonl(path)
+
     def test_accepts_multimodal_screenshot_sequence_with_existing_media(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)
@@ -232,7 +254,7 @@ class LocalDatasetTests(unittest.TestCase):
             prompt = json.loads(row["messages"][0]["content"])
             row["messages"][0]["content"] = [
                 {"type": "text", "text": json.dumps(prompt)},
-                {"type": "image", "image": "media/missing/page-1.png"},
+                {"type": "image", "image": "media/missing/page-1.png", "source_artifact_id": "source-artifact"},
             ]
             path = root / "train.jsonl"
             path.write_text(json.dumps(row) + "\n", encoding="utf-8")
@@ -246,7 +268,7 @@ class LocalDatasetTests(unittest.TestCase):
             prompt = json.loads(row["messages"][0]["content"])
             row["messages"][0]["content"] = [
                 {"type": "text", "text": json.dumps(prompt)},
-                {"type": "image", "image": "../outside.png"},
+                {"type": "image", "image": "../outside.png", "source_artifact_id": "source-artifact"},
             ]
             path = root / "train.jsonl"
             path.write_text(json.dumps(row) + "\n", encoding="utf-8")
