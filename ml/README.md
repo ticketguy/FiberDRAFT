@@ -44,7 +44,19 @@ FiberDraft's versioned engineering tools remain responsible for:
 
 A model may select an operation and explain its result, but a calculation is accepted only from the deterministic toolchain with its approved rule profile, algorithm version, inputs and validation status. Missing engineering parameters must result in a review-required state, not a guessed default.
 
-## 4. Artifact roles and no-leakage rule
+## 4. Project engineering rule profiles
+
+Every deterministic calculation requires a versioned `EngineeringRuleProfile` attached to the project. Each numeric parameter must be either explicitly cited to a source artifact/page/section or individually approved by a named engineer with a timestamp and note. Missing and candidate values are not substituted with defaults.
+
+The profile covers construction dimensions and duct/fibre specification, cable spacing/slack/drum rules, optical attenuation/loss/acceptance limits, topology tolerances, fibre allocation and BoQ allowances. Saving a profile creates a new revision and preserves the prior revision.
+
+Manual joint placement is a separate design decision. Selecting manual mode does not approve the chamber IDs. The exact node-ID list requires its own reviewer, timestamp and approval note. Any change to the selected list returns it to candidate status.
+
+The cable/drum, optical/topology and BoQ calculators consume the approved profile and attach its ID/version plus the algorithm ID/version to their reports. They block when the required route geometry, chainage, ODF/site associations, measured crossing lengths or other inputs are missing. No percentage-based cable fallback, assumed duct count, assumed crossing length, or assumed optical-loss coefficient is permitted.
+
+The profile editor currently asks the engineer to enter source artifact IDs, filenames, SHA-256 fingerprints and page/section references. The next data-integrity improvement is to bind these fields directly to the Training Studio's stored artifact registry so the editor can select existing source records rather than retype their identity.
+
+## 5. Artifact roles and no-leakage rule
 
 Every file has one role:
 
@@ -57,7 +69,7 @@ Every file has one role:
 
 The final drawing for a project must never be copied into that same project's model prompt. The exporter checks source/target IDs, roles and hashes before preparing a v2 pair. Candidate tasks are excluded from training exports until an engineer approves their exact task scope.
 
-## 5. Train with Little Fig
+## 6. Train with Little Fig
 
 FiberDraft exports chat `messages` JSONL. Little Fig's FigTrainer can consume the text-only format and applies assistant-only loss masking.
 
@@ -68,7 +80,7 @@ FiberDraft exports chat `messages` JSONL. Little Fig's FigTrainer can consume th
 
 This is a file handoff. FiberDraft prepares the dataset; Little Fig runs the training. The current export and SFT runner serialize structured evidence as text/JSON. They do not yet send PDF page images, Visio image crops or Google Earth screenshot sequences as multimodal training payloads.
 
-## 6. Alternative local Transformers/PEFT runner
+## 7. Alternative local Transformers/PEFT runner
 
 Install the training dependencies in the local/Colab runtime. Install PyTorch to match that runtime.
 
@@ -85,7 +97,7 @@ python ml/training/train_sft.py \
 
 The experimental trainer uses LoRA and saves the adapter, processor files, training manifest and metrics locally. It does not upload the dataset or adapter. The small base checkpoint is an initial experiment, not a production-model decision.
 
-## 7. Evaluate
+## 8. Evaluate
 
 ```bash
 python ml/training/evaluate_adapter.py \
@@ -99,7 +111,7 @@ The evaluator checks JSON validity and the expected planning-task contract separ
 
 A separate engineering evaluation must compare route/topology decisions, asset identity/status, sheet composition, CAD output, calculations and quantities against held-out approved projects using the deterministic engineering validators and engineer review.
 
-## 8. Dataset integrity requirements
+## 9. Dataset integrity requirements
 
 - Train, validation and test contain separate whole project/corridor lineages.
 - Source artifacts retain SHA-256 fingerprints and explicit roles.
@@ -110,6 +122,6 @@ A separate engineering evaluation must compare route/topology decisions, asset i
 - Do not merge legacy v1 numeric-calculation targets into v2 SFT.
 - Do not deploy an adapter solely because it produces valid JSON.
 
-## 9. Current multimodal boundary
+## 10. Current multimodal boundary
 
 The Training Studio extracts Visio/PDF text and structured KMZ/KML geometry, and preserves original files in the ZIP. The current SFT trainer is text-only. Learning the user's Google Earth screenshot sequence, page crops, symbol artwork and complete visual drafting style needs a separate multimodal dataset and evaluation path; it is not accomplished merely by placing PDFs or images in the ZIP.
