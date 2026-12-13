@@ -459,7 +459,7 @@ export function computeScheduledGeographicQa(
 export async function extractSourceDocument(file: File): Promise<ExtractedSourceDocument> {
   const extension = file.name.split(".").pop()?.toLowerCase();
   const isVisualImage = ["png", "jpg", "jpeg", "webp"].includes(extension ?? "");
-  const normalizedExtension: SourceFormat | undefined = isVisualImage ? "image" : extension;
+  const normalizedExtension: SourceFormat | undefined = isVisualImage ? "image" : extension as SourceFormat | undefined;
   if (!["vsdx", "pdf", "kmz", "kml", "image"].includes(normalizedExtension ?? "")) {
     throw new Error("Unsupported source. Upload VSDX, PDF, KMZ, KML or screenshot images (PNG/JPG/WEBP).");
   }
