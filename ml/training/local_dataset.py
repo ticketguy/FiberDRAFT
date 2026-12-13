@@ -248,14 +248,7 @@ def read_messages_jsonl(path: Path) -> list[dict[str, Any]]:
                 raise ValueError(f"{path}:{line_number}: source_evidence_complete must be true")
             source_ids = metadata.get("source_artifact_ids")
             allowed_source_ids = set(map(str, source_ids)) if isinstance(source_ids, list) else set()
-            validate_image_blocks(messages[0].get("content"), path.parent, line_number)
-            if isinstance(messages[0].get("content"), list):
-                allowed_image_ids = allowed_source_ids
-                for block_index, block in enumerate(messages[0]["content"]):
-                    if isinstance(block, dict) and block.get("type") == "image":
-                        source_artifact_id = block.get("source_artifact_id")
-                        if not isinstance(source_artifact_id, str) or source_artifact_id not in allowed_image_ids:
-                            raise ValueError(f"line {line_number}: image block {block_index} does not reference an allowed source artifact ID")
+            validate_image_blocks(messages[0].get("content"), path.parent, line_number, allowed_source_ids)
 
             try:
                 prompt_payload = json.loads(message_text(messages[0]["content"]))
