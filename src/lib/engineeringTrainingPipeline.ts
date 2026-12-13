@@ -577,7 +577,9 @@ export function buildFullEngineeringTaskRows(input: FullEngineeringTaskInput): F
         })),
       },
       {
-        drawingProcessPlans: approvedDrawingTraces.map(summariseDrawingProcess),
+        drawingProcessPlans: approvedDrawingTraces.map((trace) =>
+          summariseDrawingProcess(trace, pkg.drawingGestureEvents ?? [])
+        ),
       },
     );
   }
