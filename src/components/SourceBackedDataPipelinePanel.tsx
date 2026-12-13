@@ -1014,7 +1014,7 @@ export const SourceBackedDataPipelinePanel: React.FC<SourceBackedDataPipelinePan
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h4 className="text-xs font-bold text-slate-900">1. Add the original project files</h4>
-            <p className="mt-1 max-w-3xl text-[11px] leading-relaxed text-slate-500">Upload HLD/design inputs, change requests, survey evidence, operator standards, LLD/As-Built drawings and ordered Google Earth screenshots (PNG/JPG/WEBP). For screenshot sequences, set the group, order, view type and corresponding drawing page. Finished drawings remain target/evaluation evidence and never enter the same project's model prompt.</p>
+            <p className="mt-1 max-w-3xl text-[11px] leading-relaxed text-slate-500">Upload HLD/design inputs, change requests, survey evidence, operator standards, LLD/As-Built drawings and KMZ/KML route sources. KMZ/KML is the preferred geospatial input: FiberDRAFT reads route geometry, folder hierarchy, sites, manholes, traced roads, landmarks, crossings and ExtendedData directly. Screenshots (PNG/JPG/WEBP) are optional supporting evidence when the geographic source is incomplete or unavailable, not a substitute for route geometry. Finished drawings remain target/evaluation evidence and never enter the same project's model prompt.</p>
           </div>
           <label className="inline-flex cursor-pointer items-center gap-2 rounded-md bg-blue-700 px-3 py-2 text-xs font-semibold text-white">
             <Upload className="h-3.5 w-3.5" /> Choose project files
@@ -1039,7 +1039,7 @@ export const SourceBackedDataPipelinePanel: React.FC<SourceBackedDataPipelinePan
                   <button type="button" onClick={() => updateProject({ source_documents: removeFileFromProject(project, document.id).source_documents, segments: removeFileFromProject(project, document.id).segments })} className="rounded border border-red-200 p-1 text-red-600" title="Remove source file"><Trash2 className="h-3.5 w-3.5" /></button>
                 </div>
                                 <div className="mt-2 flex flex-wrap gap-3 text-[10px] text-slate-600">
-                  <span>{document.schedules.length} text fragments</span><span>{document.named_site_ids.length} named site IDs</span><span>{document.alignments.length} geographic alignments</span>
+                  <span>{document.schedules.length} text fragments</span><span>{document.named_site_ids.length} named site IDs</span><span>{document.alignments.length} geographic alignments</span>{document.kmz_inventory && <><span>{document.kmz_inventory.manholes.length} MH/HH assets</span><span>{document.kmz_inventory.roads.length} traced roads</span><span>{document.kmz_inventory.crossings.length} crossings</span></>}
                 </div>
                 {expandedDocument === document.id && (
                   <div className="mt-3 space-y-2 border-t border-slate-100 pt-3">
@@ -1049,6 +1049,53 @@ export const SourceBackedDataPipelinePanel: React.FC<SourceBackedDataPipelinePan
                       <div className="rounded-md border border-slate-200 bg-slate-50 p-2 text-[10px] text-slate-600">
                         <strong>{document.visualAssets.length} visual asset(s)</strong>
                         <span className="ml-2">{document.visualAssets.filter((asset) => asset.kind === "drawing_page_render").length} rendered PDF page(s)</span>
+                      </div>
+                    )}
+                    {document.kmz_inventory && (
+                      <div className="rounded-md border border-emerald-200 bg-emerald-50/50 p-3 space-y-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <strong className="text-[10px] text-slate-800">Native KMZ geospatial inventory</strong>
+                          <span className={document.kmz_inventory.coordinate_system.valid ? "text-[10px] font-semibold text-emerald-700" : "text-[10px] font-semibold text-amber-800"}>
+                            {document.kmz_inventory.coordinate_system.valid ? "Coordinate validation passed" : "Coordinate review required"}
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-2 gap-2 md:grid-cols-4 text-[10px] text-slate-700">
+                          <div><strong>{document.kmz_inventory.total_length_m.toLocaleString()} m</strong><span className="block text-slate-500">KMZ route length</span></div>
+                          <div><strong>{document.kmz_inventory.routes.length}</strong><span className="block text-slate-500">Route geometries</span></div>
+                          <div><strong>{document.kmz_inventory.sites.length}</strong><span className="block text-slate-500">Sites</span></div>
+                          <div><strong>{document.kmz_inventory.manholes.length}</strong><span className="block text-slate-500">Manholes / handholes</span></div>
+                          <div><strong>{document.kmz_inventory.roads.length}</strong><span className="block text-slate-500">Traced roads</span></div>
+                          <div><strong>{document.kmz_inventory.landmarks.length}</strong><span className="block text-slate-500">Landmarks</span></div>
+                          <div><strong>{document.kmz_inventory.crossings.length}</strong><span className="block text-slate-500">Crossings</span></div>
+                          <div><strong>{document.kmz_inventory.disconnected_route_count}</strong><span className="block text-slate-500">Disconnected route parts</span></div>
+                        </div>
+                        <div className="space-y-1 text-[10px]">
+                          {document.kmz_inventory.routes.map((route) => (
+                            <div key={route.id} className="rounded bg-white px-2 py-1 text-slate-700">
+                              <strong>{route.name}</strong> · {route.length_m.toLocaleString()} m · {route.vertex_count} vertices
+                              <span className="block text-slate-500">{route.folder_path.join(" / ")} · {route.connected_to_previous ? "connected to prior geometry" : "connection needs review"}</span>
+                            </div>
+                          ))}
+                        </div>
+                        <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
+                          <div className="rounded bg-white p-2 text-[10px] text-slate-700">
+                            <strong>MH / HH inventory</strong>
+                            {document.kmz_inventory.manholes.slice(0, 12).map((asset) => <div key={asset.id}>{asset.name} · {asset.latitude.toFixed(6)}, {asset.longitude.toFixed(6)} · {asset.lifecycle_status}</div>)}
+                            {document.kmz_inventory.manholes.length > 12 && <div className="text-slate-500">+{document.kmz_inventory.manholes.length - 12} more</div>}
+                          </div>
+                          <div className="rounded bg-white p-2 text-[10px] text-slate-700">
+                            <strong>Traced roads and crossings</strong>
+                            {document.kmz_inventory.roads.slice(0, 8).map((road) => <div key={road.id}>{road.name} · {road.vertex_count} vertices</div>)}
+                            {document.kmz_inventory.crossings.slice(0, 8).map((crossing) => <div key={crossing.id}>{crossing.name} · {crossing.method} · {crossing.length_m} m</div>)}
+                          </div>
+                        </div>
+                        {document.kmz_inventory.parse_diagnostics.slice(0, 8).map((issue, index) => (
+                          <div key={index} className={issue.severity === "error" ? "text-[10px] text-red-700" : "text-[10px] text-amber-800"}>
+                            {issue.severity.toUpperCase()} · {issue.code}: {issue.message}
+                          </div>
+                        ))}
+                        {document.kmz_inventory.parse_diagnostics.length > 8 && <div className="text-[10px] text-slate-500">Showing first 8 of {document.kmz_inventory.parse_diagnostics.length} parser diagnostics.</div>}
+                        <div className="text-[9px] text-slate-500">The original KMZ remains the source of record. Structured features retain their source references, folder paths, coordinates and lifecycle metadata.</div>
                       </div>
                     )}
                     {document.format === "image" && (
