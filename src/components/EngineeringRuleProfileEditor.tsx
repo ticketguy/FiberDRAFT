@@ -167,21 +167,12 @@ export const EngineeringRuleProfileEditor: React.FC<EngineeringRuleProfileEditor
       partnerName: pkg.meta.partnerName || undefined,
     };
 
-    if (next.parameters.cable.jointPlacementMode.value === null) {
-      next.parameters.cable.jointPlacementMode = {
-        value: "auto",
-        unit: "mode",
-        status: "candidate_unapproved",
-        sourceEvidence: [],
-        note: "Suggested mode only; requires engineer approval.",
-      };
-    }
-
     for (const group of GROUPS) {
       for (const field of RULE_FIELDS[group]) {
         const parameter = parameterAt(next, group, field.key);
         if (parameter.value === null) continue;
         const fieldPath = group + "." + field.key;
+        if (parameter.status !== "candidate_unapproved" && parameter.status !== "missing") continue;
         if (basis === "source_explicit") {
           const sourceRef = sourceRefs[fieldPath]?.trim();
           if (artifactId.trim() && sourceFile.trim() && sourceSha256.trim() && sourceRef) {
@@ -214,8 +205,8 @@ export const EngineeringRuleProfileEditor: React.FC<EngineeringRuleProfileEditor
     }
 
     const mode = next.parameters.cable.jointPlacementMode;
-    if (mode.value !== null) {
-      if (basis === "engineer_approved" && reviewer.trim() && approvalNote.trim()) {
+    if (mode.status === "candidate_unapproved" || mode.status === "missing") {
+      if (basis === "engineer_approved" && reviewer.trim() && approvalNote.trim() && mode.value !== null) {
         mode.status = "engineer_approved";
         mode.approvedBy = reviewer.trim();
         mode.approvedAt = now;
