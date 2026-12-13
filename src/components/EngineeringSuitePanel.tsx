@@ -168,7 +168,7 @@ export const EngineeringSuitePanel: React.FC<EngineeringSuitePanelProps> = ({
 
   // Toggle any chamber as a custom Joint Box directly in the calculator table
   const handleToggleChamberJoint = (nodeId: string, currentlyJoint: boolean) => {
-    setConfig((prev) => {
+    setConfigState((prev) => {
       // Seed manual joints from the current live plan if switching from auto mode
       const currentJointIds =
         prev.jointPlacementMode === 'manual'
@@ -190,7 +190,7 @@ export const EngineeringSuitePanel: React.FC<EngineeringSuitePanelProps> = ({
 
   // Override slack coil on an individual chamber
   const handleUpdateChamberSlack = (nodeId: string, valueStr: string) => {
-    setConfig((prev) => {
+    setConfigState((prev) => {
       const nextSlacks = { ...(prev.customNodeSlacks ?? {}) };
       if (valueStr.trim() === '') {
         delete nextSlacks[nodeId];
@@ -527,7 +527,7 @@ export const EngineeringSuitePanel: React.FC<EngineeringSuitePanelProps> = ({
                       Flexible Cable Length, Chamber Slack &amp; Joint Placement Calculator
                     </h3>
                     <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                      No fixed rules — enter any manhole distance, custom cable drum length, reserve, or individual chamber slack, and choose automatic drum-cutoff joints or pin your own Joint Boxes below.
+                      Uses the project's approved rule profile. Local numeric values are read-only; engineer-selected joint locations and chamber-specific slack remain explicit project edits.
                     </p>
                   </div>
                   <button
@@ -536,82 +536,15 @@ export const EngineeringSuitePanel: React.FC<EngineeringSuitePanelProps> = ({
                     className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-blue-600 rounded-lg hover:bg-blue-500 transition-colors whitespace-nowrap"
                   >
                     <CheckCircle2 className="w-3.5 h-3.5" />
-                    Apply Plan to Drawings &amp; Training Data
+                    Apply Plan to Drawings
                   </button>
                 </div>
 
-                {/* Joint Placement Mode + Optional Quick-Fill Spacing Bar */}
-                <div className="flex flex-wrap items-center justify-between gap-3 pt-1 pb-2 border-b border-slate-100 dark:border-slate-800">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-400">
-                      Joint Placement:
-                    </span>
-                    <div className="inline-flex p-0.5 rounded-md bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setConfig((prev) => ({
-                            ...prev,
-                            jointPlacementMode: 'auto',
-                            manualJointNodeIds: [],
-                          }))
-                        }
-                        className={`px-2.5 py-1 rounded text-[11px] font-semibold transition-colors ${
-                          (config.jointPlacementMode ?? 'auto') === 'auto'
-                            ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
-                            : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                        }`}
-                      >
-                        Auto at Drum Limit
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setConfig((prev) => ({
-                            ...prev,
-                            jointPlacementMode: 'manual',
-                            manualJointNodeIds:
-                              prev.manualJointNodeIds && prev.manualJointNodeIds.length > 0
-                                ? prev.manualJointNodeIds
-                                : drumPlan.nodeAllocations
-                                    .filter((a) => a.isJointBox)
-                                    .map((a) => a.nodeId),
-                          }))
-                        }
-                        className={`px-2.5 py-1 rounded text-[11px] font-semibold transition-colors ${
-                          config.jointPlacementMode === 'manual'
-                            ? 'bg-white dark:bg-slate-800 text-amber-700 dark:text-amber-300 shadow-xs'
-                            : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                        }`}
-                      >
-                        Manual Custom Joints
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                      Quick-fill spacing:
-                    </span>
-                    {FIELD_SPACING_PRESETS.map((preset) => (
-                      <button
-                        key={preset.id}
-                        type="button"
-                        onClick={() => handleQuickFillPreset(preset.id)}
-                        className={`px-2 py-1 rounded border text-[11px] font-mono transition-colors ${
-                          config.presetId === preset.id
-                            ? 'border-blue-500 bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-sky-300 font-semibold'
-                            : 'border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                        }`}
-                        title={preset.description}
-                      >
-                        {preset.shortLabel}
-                      </button>
-                    ))}
-                  </div>
+                <div className="rounded-md border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/40 p-3 text-[11px] text-slate-600 dark:text-slate-300">
+                  Joint placement mode and all numeric engineering values are controlled by the approved project rule profile. To change them, create and approve a new profile revision above; this calculator cannot override the profile with unsourced local values.
                 </div>
 
-                {/* All-Free Numeric Parameter Inputs (Zero Fixed Dropdowns!) */}
+                {/* Approved Rule Profile Parameters (Read-only in Calculator) */}
                 <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-9 gap-3">
                   <div>
                     <label className="block text-[10.5px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
@@ -622,14 +555,14 @@ export const EngineeringSuitePanel: React.FC<EngineeringSuitePanelProps> = ({
                       min={1}
                       value={config.effectiveTrenchSpacingMeters}
                       onChange={(e) =>
-                        setConfig((prev) => ({
+                        setConfigState((prev) => ({
                           ...prev,
                           presetId: 'CUSTOM',
                           effectiveTrenchSpacingMeters: Math.max(1, Number(e.target.value) || 0),
                         }))
                       }
                       className="w-full px-2.5 py-1.5 text-xs font-mono bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-blue-500"
-                    />
+                     readOnly/>
                   </div>
                   <div>
                     <label className="block text-[10.5px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
@@ -640,14 +573,14 @@ export const EngineeringSuitePanel: React.FC<EngineeringSuitePanelProps> = ({
                       min={1}
                       value={config.nominalSpanMeters}
                       onChange={(e) =>
-                        setConfig((prev) => ({
+                        setConfigState((prev) => ({
                           ...prev,
                           presetId: 'CUSTOM',
                           nominalSpanMeters: Math.max(1, Number(e.target.value) || 0),
                         }))
                       }
                       className="w-full px-2.5 py-1.5 text-xs font-mono bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-blue-500"
-                    />
+                     readOnly/>
                   </div>
                   <div>
                     <label className="block text-[10.5px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
@@ -659,14 +592,14 @@ export const EngineeringSuitePanel: React.FC<EngineeringSuitePanelProps> = ({
                       step={50}
                       value={config.drumLengthMeters}
                       onChange={(e) =>
-                        setConfig((prev) => ({
+                        setConfigState((prev) => ({
                           ...prev,
                           presetId: 'CUSTOM',
                           drumLengthMeters: Math.max(100, Number(e.target.value) || 100),
                         }))
                       }
                       className="w-full px-2.5 py-1.5 text-xs font-mono bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-blue-500"
-                    />
+                     readOnly/>
                   </div>
                   <div>
                     <label className="block text-[10.5px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
@@ -677,14 +610,14 @@ export const EngineeringSuitePanel: React.FC<EngineeringSuitePanelProps> = ({
                       min={0}
                       value={config.drumSafetyReserveMeters}
                       onChange={(e) =>
-                        setConfig((prev) => ({
+                        setConfigState((prev) => ({
                           ...prev,
                           presetId: 'CUSTOM',
                           drumSafetyReserveMeters: Math.max(0, Number(e.target.value) || 0),
                         }))
                       }
                       className="w-full px-2.5 py-1.5 text-xs font-mono bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-blue-500"
-                    />
+                     readOnly/>
                   </div>
                   <div>
                     <label className="block text-[10.5px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
@@ -695,14 +628,14 @@ export const EngineeringSuitePanel: React.FC<EngineeringSuitePanelProps> = ({
                       min={0}
                       value={config.chamberSlackMeters}
                       onChange={(e) =>
-                        setConfig((prev) => ({
+                        setConfigState((prev) => ({
                           ...prev,
                           presetId: 'CUSTOM',
                           chamberSlackMeters: Math.max(0, Number(e.target.value) || 0),
                         }))
                       }
                       className="w-full px-2.5 py-1.5 text-xs font-mono bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-blue-500"
-                    />
+                     readOnly/>
                   </div>
                   <div>
                     <label className="block text-[10.5px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
@@ -713,14 +646,14 @@ export const EngineeringSuitePanel: React.FC<EngineeringSuitePanelProps> = ({
                       min={1}
                       value={config.slackEveryNChambers}
                       onChange={(e) =>
-                        setConfig((prev) => ({
+                        setConfigState((prev) => ({
                           ...prev,
                           presetId: 'CUSTOM',
                           slackEveryNChambers: Math.max(1, Number(e.target.value) || 1),
                         }))
                       }
                       className="w-full px-2.5 py-1.5 text-xs font-mono bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-blue-500"
-                    />
+                     readOnly/>
                   </div>
                   <div>
                     <label className="block text-[10.5px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
@@ -731,14 +664,14 @@ export const EngineeringSuitePanel: React.FC<EngineeringSuitePanelProps> = ({
                       min={0}
                       value={config.jointSpliceSlackMeters}
                       onChange={(e) =>
-                        setConfig((prev) => ({
+                        setConfigState((prev) => ({
                           ...prev,
                           presetId: 'CUSTOM',
                           jointSpliceSlackMeters: Math.max(0, Number(e.target.value) || 0),
                         }))
                       }
                       className="w-full px-2.5 py-1.5 text-xs font-mono bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-blue-500"
-                    />
+                     readOnly/>
                   </div>
                   <div>
                     <label className="block text-[10.5px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
@@ -749,14 +682,14 @@ export const EngineeringSuitePanel: React.FC<EngineeringSuitePanelProps> = ({
                       min={0}
                       value={config.odfSiteSlackMeters}
                       onChange={(e) =>
-                        setConfig((prev) => ({
+                        setConfigState((prev) => ({
                           ...prev,
                           presetId: 'CUSTOM',
                           odfSiteSlackMeters: Math.max(0, Number(e.target.value) || 0),
                         }))
                       }
                       className="w-full px-2.5 py-1.5 text-xs font-mono bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-blue-500"
-                    />
+                     readOnly/>
                   </div>
                   <div>
                     <label className="block text-[10.5px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
@@ -768,14 +701,14 @@ export const EngineeringSuitePanel: React.FC<EngineeringSuitePanelProps> = ({
                       min={0}
                       value={config.trenchSagPercent}
                       onChange={(e) =>
-                        setConfig((prev) => ({
+                        setConfigState((prev) => ({
                           ...prev,
                           presetId: 'CUSTOM',
                           trenchSagPercent: Math.max(0, Number(e.target.value) || 0),
                         }))
                       }
                       className="w-full px-2.5 py-1.5 text-xs font-mono bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-blue-500"
-                    />
+                     readOnly/>
                   </div>
                 </div>
 
@@ -928,7 +861,7 @@ export const EngineeringSuitePanel: React.FC<EngineeringSuitePanelProps> = ({
                     <button
                       type="button"
                       onClick={() =>
-                        setConfig((prev) => ({ ...prev, customNodeSlacks: {} }))
+                        setConfigState((prev) => ({ ...prev, customNodeSlacks: {} }))
                       }
                       className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
                     >
@@ -1801,7 +1734,20 @@ export const EngineeringSuitePanel: React.FC<EngineeringSuitePanelProps> = ({
                           node.verificationHistory && node.verificationHistory.length > 0
                             ? node.verificationHistory[node.verificationHistory.length - 1]
                             : null;
-                        return (
+                        if (!calculation.plan || !calculation.topology || !calculation.boq) {
+    return (
+      <section className="space-y-4 rounded-xl border border-amber-300/70 bg-amber-50/50 p-4">
+        <div>
+          <h2 className="text-sm font-bold text-slate-900">Engineering calculations are blocked</h2>
+          <p className="mt-1 text-xs leading-relaxed text-slate-700">{calculation.error || "A valid project engineering rule profile is required before calculation or drawing application."}</p>
+        </div>
+        <EngineeringRuleProfileEditor pkg={pkg} onUpdatePackage={onUpdatePackage} />
+        <p className="text-[10px] text-slate-600">No cable, optical or BoQ output has been generated from fallback constants. Once the profile is complete, the deterministic calculators will run with that exact version.</p>
+      </section>
+    );
+  }
+
+  return (
                           <tr
                             key={node.id}
                             className="hover:bg-slate-50 dark:hover:bg-slate-800/40"
