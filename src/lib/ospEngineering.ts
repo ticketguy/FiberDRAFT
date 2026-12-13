@@ -493,6 +493,21 @@ export function buildNetworkTopologyAndLossBudget(
   if (rules.optical.minimumFibersPerSiteDrop > rules.optical.maximumFibersPerSiteDrop) {
     throw new Error('Rule profile minimum fibre drop cannot exceed maximum fibre drop.');
   }
+  if (pkg.routes.length === 0) throw new Error('Optical topology analysis requires approved route records.');
+  const siteById = new Map(pkg.sites.map((site) => [site.siteId, site]));
+  for (const route of pkg.routes) {
+    if (!route.routeGeometryId || !pkg.routeGeometries?.some((geometry) => geometry.id === route.routeGeometryId)) {
+      throw new Error('Route ' + route.routeId + ' has no explicit route geometry association.');
+    }
+    if (!Number.isFinite(route.lengthMeters) || route.lengthMeters <= 0) {
+      throw new Error('Route ' + route.routeId + ' has no positive measured length.');
+    }
+    const aSite = siteById.get(route.aEndSiteId);
+    const bSite = siteById.get(route.bEndSiteId);
+    if (!aSite || !bSite || !aSite.hasOdf || !bSite.hasOdf) {
+      throw new Error('Route ' + route.routeId + ' requires explicit A-end and B-end ODF/site associations.');
+    }
+  }
   const tubeCount = Math.ceil(fiberCount / rules.optical.fibersPerTube);
 
   const routeGeos = pkg.routeGeometries || [];
@@ -605,8 +620,8 @@ export function buildNetworkTopologyAndLossBudget(
     const tubeColor = TIA_598_COLORS[tubeIdx % TIA_598_COLORS.length].name;
     const fiberStart = tubeIdx * rules.optical.fibersPerTube + 1;
     const fiberEnd = Math.min(fiberCount, fiberStart + dropFibersPerSite - 1);
-    const startColor = TIA_598_COLORS[(fiberStart - 1) % 12].name;
-    const endColor = TIA_598_COLORS[(fiberEnd - 1) % 12].name;
+    const startColor = TIA_598_COLORS[(fiberStart - 1) % TIA_598_COLORS.length].name;
+    const endColor = TIA_598_COLORS[(fiberEnd - 1) % TIA_598_COLORS.length].name;
 
     spliceSchedule.push({
       locationId: site.siteId,
@@ -639,24 +654,28 @@ export function buildNetworkTopologyAndLossBudget(
   });
 
   // 3. Optical link budgets use only the approved project profile.
-  const totalRouteTrench = pkg.routes.reduce((sum, route) => sum + Math.max(1, route.lengthMeters), 0);
-  if (totalRouteTrench <= 0) throw new Error('Optical link budget requires at least one route with a positive length.');
+  const routeGeometryTrenchTotals = new Map<string, number>();
+  for (const route of pkg.routes) {
+    const geometryId = route.routeGeometryId!;
+    routeGeometryTrenchTotals.set(
+      geometryId,
+      (routeGeometryTrenchTotals.get(geometryId) ?? 0) + route.lengthMeters
+    );
+  }
 
   const linkBudgets: OpticalLinkBudget[] = pkg.routes.map((r) => {
     const legJoints = pkg.nodes.filter(
-      (n) =>
-        n.isJointBox &&
-        (!r.routeGeometryId || !n.routeGeometryId || n.routeGeometryId === r.routeGeometryId)
+      (node) => node.isJointBox && node.routeGeometryId === r.routeGeometryId
     ).length;
-    const proportionalJoints =
-      pkg.routes.length > 1 && !r.routeGeometryId
-        ? Math.max(0, Math.round((r.lengthMeters / totalRouteTrench) * jointNodes.length))
-        : legJoints;
-
-    const cableMeters =
-      r.cableLengthMeters && r.cableLengthMeters >= r.lengthMeters
-        ? r.cableLengthMeters
-        : Math.round(r.lengthMeters * (1 + plan.slackOverheadPercent / 100));
+    const geometryCableMeters = plan.routeCableLengths[r.routeGeometryId!];
+    const geometryTrenchMeters = routeGeometryTrenchTotals.get(r.routeGeometryId!);
+    if (geometryCableMeters === undefined || geometryTrenchMeters === undefined || geometryTrenchMeters <= 0) {
+      throw new Error('Optical budget cannot resolve deterministic cable allocation for route ' + r.routeId + '.');
+    }
+    const cableMeters = r.cableLengthMeters;
+    if (cableMeters === undefined || !Number.isFinite(cableMeters) || cableMeters < r.lengthMeters) {
+      throw new Error('Optical budget requires a calculated cable length for route ' + r.routeId + '. Apply the profile-backed cable/drum plan first.');
+    }
     const cableKm = cableMeters / 1000;
     const connectorPairs = rules.optical.connectorPairsPerLink;
 
