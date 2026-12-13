@@ -112,7 +112,6 @@ export const EngineeringSuitePanel: React.FC<EngineeringSuitePanelProps> = ({
         drumSafetyReserveMeters: rules.cable.drumSafetyReserveMeters,
         jointPlacementMode: mode,
         manualJointNodeIds: target.cableConfig?.manualJointNodeIds ?? [],
-        customNodeSlacks: target.cableConfig?.customNodeSlacks ?? {},
       };
     } catch {
       return null;
@@ -352,7 +351,6 @@ export const EngineeringSuitePanel: React.FC<EngineeringSuitePanelProps> = ({
   }, [filteredBoqItems]);
 
   const boqOverrideCount = Object.keys(pkg.boqOverrides ?? {}).length;
-  const customSlackCount = 0;
   const verifiedCount = pkg.nodes.filter((n) => n.verified).length;
   const surveyedCount = pkg.nodes.filter(
     (n) => n.assetStatus === 'surveyed' || n.assetStatus === 'installed' || n.verified
@@ -853,21 +851,9 @@ export const EngineeringSuitePanel: React.FC<EngineeringSuitePanelProps> = ({
                       Chamber-by-Chamber Cable, Slack &amp; Joint Control ({drumPlan.nodeAllocations.length} Chambers)
                     </span>
                     <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                      Click any chamber&apos;s Joint toggle to pin/unpin a Joint Box, or type any custom slack (m) directly.
+                      Slack values are calculated from the approved rule profile. Joint locations can be selected only when manual placement is approved.
                     </p>
                   </div>
-                  {customSlackCount > 0 && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setConfigState((prev) => ({ ...prev, customNodeSlacks: {} }))
-                      }
-                      className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
-                    >
-                      <RotateCcw className="w-3 h-3" />
-                      Clear {customSlackCount} custom slack{customSlackCount === 1 ? '' : 's'}
-                    </button>
-                  )}
                 </div>
                 <div className="overflow-x-auto max-h-[420px]">
                   <table className="w-full text-left border-collapse text-xs">
@@ -886,8 +872,6 @@ export const EngineeringSuitePanel: React.FC<EngineeringSuitePanelProps> = ({
                     </thead>
                     <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
                       {drumPlan.nodeAllocations.map((a) => {
-                        const hasCustomSlack =
-                          config.customNodeSlacks?.[a.nodeId] !== undefined;
                         return (
                           <tr
                             key={a.nodeId}
