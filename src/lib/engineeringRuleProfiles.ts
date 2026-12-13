@@ -98,6 +98,19 @@ export function validateEngineeringRuleProfile(
     add("createdBy/createdAt", "Rule-profile creator and creation timestamp are required.");
   }
 
+  const jointPlacementMode = profile.parameters.cable.jointPlacementMode;
+  if (!jointPlacementMode || (jointPlacementMode.value !== "auto" && jointPlacementMode.value !== "manual")) {
+    add("cable.jointPlacementMode", "Choose and approve either automatic drum-boundary placement or engineer-selected manual placement.");
+  } else if (jointPlacementMode.status === "source_explicit") {
+    if (!jointPlacementMode.sourceEvidence.length) add("cable.jointPlacementMode", "Source-explicit mode needs a source reference.");
+  } else if (jointPlacementMode.status === "engineer_approved") {
+    if (!jointPlacementMode.approvedBy?.trim() || !jointPlacementMode.approvedAt?.trim()) {
+      add("cable.jointPlacementMode", "Engineer-approved mode needs approver identity and timestamp.");
+    }
+  } else {
+    add("cable.jointPlacementMode", "Joint placement mode is not approved.");
+  }
+
   for (const path of REQUIRED_PARAMETER_PATHS) {
     const parameter = getPathValue(profile, path);
     if (!parameter) {
@@ -213,6 +226,12 @@ export function createEmptyEngineeringRuleProfile(args: {
         fiberCount: p("fibres"),
       },
       cable: {
+        jointPlacementMode: {
+          value: null,
+          unit: "mode",
+          status: "missing",
+          sourceEvidence: [],
+        },
         nominalSpanMeters: p("m"),
         effectiveTrenchSpacingMeters: p("m"),
         drumLengthMeters: p("m"),
