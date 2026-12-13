@@ -120,9 +120,6 @@ export interface EngineeringRuleProfile {
       maximumLoss1310Db: EngineeringRuleParameter<number>;
       maximumLoss1550Db: EngineeringRuleParameter<number>;
       fibersPerTube: EngineeringRuleParameter<number>;
-      minimumFibersPerSiteDrop: EngineeringRuleParameter<number>;
-      maximumFibersPerSiteDrop: EngineeringRuleParameter<number>;
-      endpointOdfSplicesPerLink: EngineeringRuleParameter<number>;
       routeConnectionToleranceMeters: EngineeringRuleParameter<number>;
       ringClosureToleranceMeters: EngineeringRuleParameter<number>;
     };
@@ -134,13 +131,76 @@ export interface EngineeringRuleProfile {
       routeMarkerSpacingMeters: EngineeringRuleParameter<number>;
       routeMarkersPerCrossing: EngineeringRuleParameter<number>;
       minimumRouteMarkers: EngineeringRuleParameter<number>;
-      urbanReinstatementRatio: EngineeringRuleParameter<number>;
-      highwayReinstatementRatio: EngineeringRuleParameter<number>;
       sandBeddingDepthMeters: EngineeringRuleParameter<number>;
-      spliceSleeveAllowancePercent: EngineeringRuleParameter<number>;
-      maximumPigtailsPerSite: EngineeringRuleParameter<number>;
     };
   };
+}
+
+export interface FiberCoreRange {
+  start: number;
+  end: number;
+}
+
+export type FiberAllocationReviewStatus = "candidate" | "engineer_approved";
+export type FiberAllocationRole = "ODF_TERMINATION" | "BRANCH_DROP" | "PASS_THROUGH";
+export type FiberSpliceOperation = "ODF_TERMINATION" | "JOINT_STRAIGHT" | "BRANCH_DROP" | "REPAIR";
+
+export interface FiberSiteAllocation {
+  id: string;
+  routeId: string;
+  siteId: string;
+  role: FiberAllocationRole;
+  portLabel: string;
+  fiberRanges: FiberCoreRange[];
+  note?: string;
+}
+
+export interface FiberSpliceEvent {
+  id: string;
+  routeId: string;
+  locationId: string;
+  locationType: "ODF_SITE" | "JOINT_BOX";
+  operation: FiberSpliceOperation;
+  fiberRanges: FiberCoreRange[];
+  spliceCount: number;
+  sleeveCount: number;
+  pigtailCount: number;
+  note?: string;
+}
+
+export interface FiberAllocationPlan {
+  version: number;
+  fiberCount: number;
+  allocations: FiberSiteAllocation[];
+  spliceEvents: FiberSpliceEvent[];
+  status: FiberAllocationReviewStatus;
+  approvedBy?: string;
+  approvedAt?: string;
+  approvalNote?: string;
+}
+
+export type RoadSurfaceType =
+  | "asphalt"
+  | "concrete"
+  | "block_paving"
+  | "gravel"
+  | "earth"
+  | "grass"
+  | "other";
+
+export interface RoadSurfaceSection {
+  id: string;
+  routeId: string;
+  chainageStartMeters: number;
+  chainageEndMeters: number;
+  surfaceType: RoadSurfaceType;
+  reinstatementWidthMm: number;
+  specification: string;
+  status: FiberAllocationReviewStatus;
+  sourceEvidence: EngineeringRuleEvidenceRef[];
+  approvedBy?: string;
+  approvedAt?: string;
+  approvalNote?: string;
 }
 
 export interface EngineeringRuleProfileIssue {
@@ -491,6 +551,8 @@ export interface EngineeringPackage {
   engineeringRuleProfile?: EngineeringRuleProfile;
   engineeringRuleProfileHistory?: EngineeringRuleProfile[];
   manualJointPlacementDecision?: ManualJointPlacementDecision;
+  fiberAllocationPlan?: FiberAllocationPlan;
+  roadSurfaceSections?: RoadSurfaceSection[];
   boqCurrency?: string;
   boqOverrides?: Record<
     string,
@@ -705,6 +767,7 @@ export interface TopologyJunction {
 }
 
 export interface SpliceScheduleEntry {
+  routeId: string;
   locationId: string;
   locationType: 'ODF_SITE' | 'JOINT_BOX';
   label: string;
@@ -771,6 +834,7 @@ export interface BoqLineItem {
   totalCost?: number;
   isCustom?: boolean;
   isModified?: boolean;
+  sourceArtifactRefs?: string[];
 }
 
 export interface BoqCategorySummary {
