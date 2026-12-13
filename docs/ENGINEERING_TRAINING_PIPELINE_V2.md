@@ -369,3 +369,14 @@ A v2 dataset export must fail when:
 10. A model acceptance report contains only structural JSON metrics without engineering checks.
 
 **Primary principle:** FiberDraft learns how engineers interpret evidence, make design decisions, choose operations, compose drawings, and handle revisions. Deterministic, traceable engineering code produces and verifies the numbers and geometry. Human engineers approve the source truth and final deliverables.
+
+
+## Deterministic engineering rule profiles
+
+FiberDraft's LLM is a planner/interpreter, not the calculator of record. All construction, cable/drum, optical, topology and BoQ calculations must consume a versioned project `EngineeringRuleProfile`. Every required parameter has a unit and either source-artifact provenance or an explicit named-engineer approval record. Missing or candidate parameters block calculations; no silent default is permitted.
+
+Manual joint placement is separately approved as an exact set of chamber IDs. Changing the set invalidates its prior approval. Calculation reports carry the rule profile ID/version and deterministic algorithm ID/version.
+
+KMZ intake preserves supplied geometry and explicit assets. It does not auto-create chambers, infer joint-box spacing, assume ODFs at route endpoints, choose construction dimensions, or apply a fixed cable-length uplift. Route geometry, reviewed chambers, chainage, ODF associations, measured crossing lengths and approved profile values must be present before the relevant deterministic operations run.
+
+The current source-reference entry in the profile editor is engineer-entered; it is not yet automatically resolved against the Training Studio artifact registry. That integration remains an explicit data-provenance task.
