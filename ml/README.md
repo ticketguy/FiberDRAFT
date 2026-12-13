@@ -71,14 +71,14 @@ The final drawing for a project must never be copied into that same project's mo
 
 ## 6. Train with Little Fig
 
-FiberDraft exports chat `messages` JSONL. Little Fig's FigTrainer can consume the text-only format and applies assistant-only loss masking.
+FiberDraft exports chat `messages` JSONL. Text-only examples can be sent to Little Fig's FigTrainer. Multimodal examples contain ordered image blocks and must use the local Transformers/PEFT trainer described below; do not send image-block JSONL to a text-only trainer.
 
 1. Extract the complete dataset ZIP.
 2. Select only `train.jsonl` as the training file.
 3. Keep `validation.jsonl` and `test.jsonl` separate.
 4. Evaluate the model on complete held-out projects, task family by task family.
 
-This is a file handoff. FiberDraft prepares the dataset; Little Fig runs the training. The current export and SFT runner serialize structured evidence as text/JSON. They do not yet send PDF page images, Visio image crops or Google Earth screenshot sequences as multimodal training payloads.
+This is a file handoff. FiberDraft prepares the dataset; the selected training runtime runs the training. The export preserves source-side Google Earth screenshots and PDF page renders as image assets, and the local SFT runner passes image tensors to the multimodal processor. Little Fig remains the text-only option for text-only subsets.
 
 ## 7. Alternative local Transformers/PEFT runner
 
@@ -122,6 +122,21 @@ A separate engineering evaluation must compare route/topology decisions, asset i
 - Do not merge legacy v1 numeric-calculation targets into v2 SFT.
 - Do not deploy an adapter solely because it produces valid JSON.
 
-## 10. Current multimodal boundary
+## 10. Multimodal source sequence and drawing-page alignment
 
-The Training Studio extracts Visio/PDF text and structured KMZ/KML geometry, and preserves original files in the ZIP. The current SFT trainer is text-only. Learning the user's Google Earth screenshot sequence, page crops, symbol artwork and complete visual drafting style needs a separate multimodal dataset and evaluation path; it is not accomplished merely by placing PDFs or images in the ZIP.
+The Training Studio accepts PNG/JPG/WEBP screenshots and renders each PDF page to a PNG asset. Each screenshot can be assigned:
+- a sequence group ID;
+- an explicit order index;
+- a view kind (Google Earth overview, successive close-up, ground-level/street view, or other);
+- a related approved drawing-output artifact and page number.
+
+The source media binaries are persisted in the browser's IndexedDB archive and included under `media/<project_id>/` in the exported ZIP. PDF pages retain their original page number, dimensions, source artifact ID, and SHA-256. The ZIP includes:
+- `visual_sequence_manifest.json`: all sequence and page-render metadata;
+- `visual_pairs.jsonl`: ordered source screenshot groups paired with their related approved drawing output page when that page render is available;
+- image references in model-planning JSONL: only source-role images appear in the prompt.
+
+**No target leakage:** approved drawing pages remain target/evaluation material. They are not attached to the same project's model prompt. The source screenshot sequence is passed as ordered image blocks to the local multimodal SFT processor. The paired output page in `visual_pairs.jsonl` is reserved for visual alignment/evaluation and a separate image-to-image or design-quality training path; it is not treated as a language-model answer image.
+
+The local trainer resolves image paths relative to the extracted ZIP root, validates that every image exists, decodes it with Pillow, and passes processor-generated image tensors/grid metadata through the Trainer data collator. It fails closed if the selected processor does not support multimodal chat-template output. Use a compatible multimodal base model and matching Transformers/PEFT versions. Little Fig's existing message SFT interface remains a text-only handoff.
+
+The current release does not yet render native VSDX pages to image assets or crop the 64-symbol legend into individual symbol exemplars. PDF-rendered pages can serve as visual targets for approved drawing outputs. Native Visio semantic shape-graph ingestion and symbol-level visual alignment remain follow-on work.
