@@ -1,4 +1,4 @@
-import type { ExtractedSourceDocument, ScheduleFragment, SourceArtifactRole, SourceFormat } from "./routeSourceIngestion";
+import type { ExtractedSourceDocument, ScheduleFragment, SourceArtifactRole, SourceFormat, SourceVisualAsset } from "./routeSourceIngestion";
 import type { EngineeringPackage } from "../types/engineering";
 import type { RouteTopologyRow, RouteTopologySplit } from "./routeTopologyPipeline";
 
@@ -24,7 +24,9 @@ export interface StoredSourceProject {
   engineering_observations: string;
   length_review_tolerance_m: string;
   manual_evidence: ScheduleFragment[];
-  source_documents: Array<Omit<ExtractedSourceDocument, "original_file">>;
+  source_documents: Array<Omit<ExtractedSourceDocument, "original_file" | "visualAssets"> & {
+    visualAssets?: Array<Omit<SourceVisualAsset, "blob">>;
+  }>;
   segments: RouteSegmentDraft[];
   approved_examples: RouteTopologyRow[];
   created_at: string;
@@ -130,7 +132,7 @@ export async function saveSourceProject(
   const tx = db.transaction(["projects", "sources"], "readwrite");
   tx.objectStore("projects").put(project);
   const sourceStore = tx.objectStore("sources");
-  const keep = new Set(documents.map((item) => item.id));
+  const keep = new Set(documents.flatMap((item) => [item.id, ...(item.visualAssets ?? []).map((asset) => asset.id)]));
   const existing = await requestResult(sourceStore.index("project_id").getAll(project.project_id)) as StoredSourceBlob[];
   for (const item of existing) if (!keep.has(item.id)) sourceStore.delete(item.id);
   for (const document of documents) {
@@ -141,6 +143,15 @@ export async function saveSourceProject(
       type: document.original_file.type || "application/octet-stream",
       blob: document.original_file,
     } satisfies StoredSourceBlob);
+    for (const asset of document.visualAssets ?? []) {
+      sourceStore.put({
+        id: asset.id,
+        project_id: project.project_id,
+        name: asset.name,
+        type: asset.mediaType,
+        blob: asset.blob,
+      } satisfies StoredSourceBlob);
+    }
   }
   await transactionDone(tx);
 }
