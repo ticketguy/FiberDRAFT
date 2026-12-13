@@ -118,6 +118,12 @@ export interface EngineeringRuleProfile {
       safetyMarginDb: EngineeringRuleParameter<number>;
       maximumLoss1310Db: EngineeringRuleParameter<number>;
       maximumLoss1550Db: EngineeringRuleParameter<number>;
+      fibersPerTube: EngineeringRuleParameter<number>;
+      minimumFibersPerSiteDrop: EngineeringRuleParameter<number>;
+      maximumFibersPerSiteDrop: EngineeringRuleParameter<number>;
+      endpointOdfSplicesPerLink: EngineeringRuleParameter<number>;
+      routeConnectionToleranceMeters: EngineeringRuleParameter<number>;
+      ringClosureToleranceMeters: EngineeringRuleParameter<number>;
     };
     boq: {
       hdpeAllowancePercent: EngineeringRuleParameter<number>;
@@ -126,6 +132,7 @@ export interface EngineeringRuleProfile {
       ductEntriesPerChamber: EngineeringRuleParameter<number>;
       routeMarkerSpacingMeters: EngineeringRuleParameter<number>;
       routeMarkersPerCrossing: EngineeringRuleParameter<number>;
+      minimumRouteMarkers: EngineeringRuleParameter<number>;
       urbanReinstatementRatio: EngineeringRuleParameter<number>;
       highwayReinstatementRatio: EngineeringRuleParameter<number>;
       sandBeddingDepthMeters: EngineeringRuleParameter<number>;
