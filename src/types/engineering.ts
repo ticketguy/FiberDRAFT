@@ -199,6 +199,8 @@ export interface RoadSurfaceSection {
   id: string;
   routeId: string;
   routeGeometryId: string;
+  ruleProfileId: string;
+  ruleProfileVersion: number;
   chainageStartMeters: number;
   chainageEndMeters: number;
   surfaceType: RoadSurfaceType;
