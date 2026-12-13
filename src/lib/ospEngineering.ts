@@ -772,16 +772,21 @@ export function generateBoqReport(
   pkg: EngineeringPackage,
   existingPlan?: CableDrumPlan
 ): BoqReport {
+  const rules = requireApprovedEngineeringRuleProfile(pkg.engineeringRuleProfile);
+  const profile = pkg.engineeringRuleProfile!;
   const plan = existingPlan || calculateCableAndDrumPlan(pkg);
-  const fiberCount = parseFiberCount(pkg.meta.cableSpec);
+  const fiberCount = rules.construction.fiberCount;
 
   const jointBoxCount = Math.max(
     pkg.nodes.filter((n) => n.isJointBox).length,
     plan.predictedJointCount
   );
-  const standardChamberCount = Math.max(0, pkg.nodes.length - jointBoxCount);
-  const totalChambers = Math.max(pkg.nodes.length, standardChamberCount + jointBoxCount);
-  const odfSiteCount = Math.max(1, pkg.sites.filter((s) => s.hasOdf).length || pkg.sites.length);
+  const totalChambers = pkg.nodes.length;
+  const standardChamberCount = totalChambers - jointBoxCount;
+  const odfSiteCount = pkg.sites.filter((s) => s.hasOdf).length;
+  if (standardChamberCount < 0) throw new Error('Joint-box count cannot exceed the total chamber count.');
+  if (odfSiteCount === 0) throw new Error('BoQ generation requires explicit ODF/site records; no site count will be invented.');
+  if (!pkg.meta.hdpeSpec.trim()) throw new Error('BoQ generation requires the approved HDPE product specification.');
 
   const thrustBoreCrossings = pkg.crossings.filter(
     (c) => c.method !== 'open-cut' && c.crossingKind !== 'CULVERT' && c.crossingKind !== 'DRAINAGE'
@@ -790,31 +795,44 @@ export function generateBoqReport(
     (c) => c.method === 'open-cut' || c.crossingKind === 'CULVERT' || c.crossingKind === 'DRAINAGE'
   );
 
-  const thrustBoreMeters = thrustBoreCrossings.reduce((s, c) => s + (c.boreLengthMeters || 12), 0);
-  const openCutMeters = openCutCrossings.reduce((s, c) => s + (c.boreLengthMeters || 10), 0);
+  const missingCrossingLengths = pkg.crossings.filter((crossing) =>
+    !Number.isFinite(crossing.boreLengthMeters) || crossing.boreLengthMeters <= 0
+  );
+  if (missingCrossingLengths.length) {
+    throw new Error('BoQ generation is blocked until every crossing has a measured or engineer-approved length: ' +
+      missingCrossingLengths.map((crossing) => crossing.id).join(', '));
+  }
+  const thrustBoreMeters = thrustBoreCrossings.reduce((sum, crossing) => sum + crossing.boreLengthMeters, 0);
+  const openCutMeters = openCutCrossings.reduce((sum, crossing) => sum + crossing.boreLengthMeters, 0);
   const totalCrossingMeters = thrustBoreMeters + openCutMeters;
 
-  // Extract duct multiplier from hdpeSpec (e.g. "3X Ø40mm HDPE pipe" -> 3)
-  const ductMultMatch = pkg.meta.hdpeSpec.match(/(\d+)\s*[xX×]/);
-  const hdpeDuctCount = ductMultMatch ? Math.max(1, Number(ductMultMatch[1])) : 2;
-  const totalHdpeMeters = Math.round(plan.totalTrenchMeters * hdpeDuctCount * 1.02); // +2% overlap/coupler allowance
-  const ductCouplers = Math.max(1, Math.ceil(totalHdpeMeters / 100)); // 1 coupler per 100m coil
-  const ductEndSeals = Math.max(2, totalChambers * hdpeDuctCount * 2); // entry + exit per chamber
-  const routeMarkers = Math.max(2, Math.ceil(plan.totalTrenchMeters / 200) + pkg.crossings.length * 2);
+  const hdpeDuctCount = rules.construction.hdpeDuctCount;
+  const totalHdpeMeters = Math.round(plan.totalTrenchMeters * hdpeDuctCount * (1 + rules.boq.hdpeAllowancePercent / 100));
+  const ductCouplers = Math.max(
+    rules.boq.minimumDuctCouplers,
+    Math.ceil(totalHdpeMeters / rules.boq.ductCouplerSpacingMeters)
+  );
+  const ductEndSeals = totalChambers * hdpeDuctCount * rules.boq.ductEntriesPerChamber;
+  const routeMarkers = Math.max(
+    rules.boq.minimumRouteMarkers,
+    Math.ceil(plan.totalTrenchMeters / rules.boq.routeMarkerSpacingMeters) +
+      pkg.crossings.length * rules.boq.routeMarkersPerCrossing
+  );
   const softTrenchMeters = Math.max(0, plan.totalTrenchMeters - totalCrossingMeters);
+  const reinstatementRatio = pkg.meta.draftingStyle === 'VECTOR_URBAN'
+    ? rules.boq.urbanReinstatementRatio
+    : rules.boq.highwayReinstatementRatio;
   const asphaltConcreteReinstatementMeters = Math.round(
-    totalCrossingMeters + (pkg.meta.draftingStyle === 'VECTOR_URBAN' ? softTrenchMeters * 0.15 : softTrenchMeters * 0.04)
+    totalCrossingMeters + softTrenchMeters * reinstatementRatio
   );
   const sandBeddingM3 = Number(
-    ((plan.totalTrenchMeters * (pkg.meta.trenchWidthMm / 1000) * 0.25)).toFixed(1)
+    ((plan.totalTrenchMeters * (rules.construction.trenchWidthMm / 1000) * rules.boq.sandBeddingDepthMeters)).toFixed(1)
   );
-  const slackStorageBrackets = Math.max(
-    1,
-    plan.nodeAllocations.filter((a) => a.slackMeters > 0).length || totalChambers
-  );
-  const totalFusionSplices = jointBoxCount * fiberCount + odfSiteCount * Math.min(fiberCount, 24);
-  const spliceSleeves = Math.ceil(totalFusionSplices * 1.1); // +10% spare sleeves
-  const patchCordsAndPigtails = odfSiteCount * Math.min(fiberCount, 24);
+  const slackStorageBrackets = plan.nodeAllocations.filter((allocation) => allocation.slackMeters > 0).length;
+  const pigtailsPerSite = Math.min(fiberCount, rules.boq.maximumPigtailsPerSite);
+  const totalFusionSplices = jointBoxCount * fiberCount + odfSiteCount * pigtailsPerSite;
+  const spliceSleeves = Math.ceil(totalFusionSplices * (1 + rules.boq.spliceSleeveAllowancePercent / 100));
+  const patchCordsAndPigtails = odfSiteCount * pigtailsPerSite;
   const routeKm = Number((plan.totalTrenchMeters / 1000).toFixed(2));
   const globeNoteCount = pkg.globeNotes?.length || 0;
 
@@ -853,7 +871,7 @@ export function generateBoqReport(
       itemCode: 'OSP-CIV-01',
       category: 'CIVIL',
       description: 'Standard Trench Excavation, Bedding & Backfill',
-      specification: `${pkg.meta.trenchWidthMm}mm W × ≥${pkg.meta.trenchDepthMm}mm D`,
+      specification: `${rules.construction.trenchWidthMm}mm W × ≥${rules.construction.trenchDepthMm}mm D`,
       unit: 'm',
       quantity: plan.totalTrenchMeters,
       notes: 'Sum of independent verified/proposed route geometries (excludes disconnected gaps).',
@@ -889,7 +907,7 @@ export function generateBoqReport(
       itemCode: 'OSP-CIV-05',
       category: 'CIVIL',
       description: 'Concrete Route Marker Posts & Electronic Marker Balls',
-      specification: 'Stamped fiber route markers every 200m + crossing points',
+      specification: `Stamped fibre route markers every ${rules.boq.routeMarkerSpacingMeters}m + crossing points`,
       unit: 'nos',
       quantity: routeMarkers,
       notes: `Includes markers at all ${pkg.crossings.length} crossing(s) and major route bends.`,
@@ -903,7 +921,7 @@ export function generateBoqReport(
       specification: pkg.meta.hdpeSpec,
       unit: 'm',
       quantity: totalHdpeMeters,
-      notes: `${hdpeDuctCount} parallel sub-duct(s) along ${plan.totalTrenchMeters.toLocaleString()}m trench (+2% coil overlap).`,
+      notes: `${hdpeDuctCount} parallel sub-duct(s) along ${plan.totalTrenchMeters.toLocaleString()}m trench (+${rules.boq.hdpeAllowancePercent}% allowance).`,
     },
     {
       itemCode: 'OSP-DCT-02',
@@ -912,7 +930,7 @@ export function generateBoqReport(
       specification: 'Compression / push-fit couplers matching sub-duct OD (16 bar)',
       unit: 'nos',
       quantity: ductCouplers,
-      notes: '1 coupler per 100m HDPE duct coil.',
+      notes: `One coupler per ${rules.boq.ductCouplerSpacingMeters}m of HDPE duct.`,
     },
     {
       itemCode: 'OSP-DCT-03',
@@ -921,7 +939,7 @@ export function generateBoqReport(
       specification: 'Gas/water-tight mechanical duct seals at chamber entries',
       unit: 'nos',
       quantity: ductEndSeals,
-      notes: `${hdpeDuctCount} ducts × 2 entries across ${totalChambers} chamber(s).`,
+      notes: `${hdpeDuctCount} ducts × ${rules.boq.ductEntriesPerChamber} entries across ${totalChambers} chamber(s).`,
     },
     {
       itemCode: 'OSP-DCT-04',
@@ -995,7 +1013,7 @@ export function generateBoqReport(
       itemCode: 'OSP-CAB-01',
       category: 'CABLE',
       description: 'Single-Mode Optical Fiber Cable (Supply)',
-      specification: `${pkg.meta.cableSpec} (${plan.config.drumLengthMeters.toLocaleString()}m drum)`,
+      specification: `${pkg.meta.cableSpec} (${rules.cable.drumLengthMeters.toLocaleString()}m drum)`,
       unit: 'm',
       quantity: plan.totalCableMeters,
       notes: `Trench ${plan.totalTrenchMeters.toLocaleString()}m + ${plan.slackOverheadPercent}% sag & chamber/joint/ODF slack across ${plan.drumsRequired} drum(s).`,
@@ -1004,7 +1022,7 @@ export function generateBoqReport(
       itemCode: 'OSP-CAB-02',
       category: 'CABLE',
       description: 'Optical Fiber Cable Drums Required',
-      specification: `${plan.config.drumLengthMeters.toLocaleString()}m Drum Length`,
+      specification: `${rules.cable.drumLengthMeters.toLocaleString()}m Drum Length`,
       unit: 'drums',
       quantity: plan.drumsRequired,
       notes: `Safety reserve buffer ${plan.config.drumSafetyReserveMeters}m/drum.`,
@@ -1042,10 +1060,10 @@ export function generateBoqReport(
       itemCode: 'OSP-SPL-02',
       category: 'SPLICING',
       description: 'Optical Core Fusion Splicing (Joint Boxes + ODF Pigtails)',
-      specification: 'Low-loss core-alignment fusion splicing (≤0.05 dB/splice)',
+      specification: `Low-loss core-alignment fusion splicing (≤${rules.optical.spliceLossDb} dB/splice)`,
       unit: 'splices',
       quantity: totalFusionSplices,
-      notes: `${jointBoxCount} joint(s) × ${fiberCount}F + ${odfSiteCount} site ODF terminations.`,
+      notes: `${jointBoxCount} joint(s) × ${fiberCount}F + ${odfSiteCount} ODF sites with up to ${rules.boq.maximumPigtailsPerSite} pigtails/site.`,
     },
     {
       itemCode: 'OSP-SPL-03',
@@ -1054,7 +1072,7 @@ export function generateBoqReport(
       specification: '60mm steel-rod reinforced clear heat-shrink sleeves',
       unit: 'nos',
       quantity: spliceSleeves,
-      notes: 'Includes 10% field wastage allowance.',
+      notes: `Includes ${rules.boq.spliceSleeveAllowancePercent}% field allowance.`,
     },
     {
       itemCode: 'OSP-TRM-01',
@@ -1063,7 +1081,7 @@ export function generateBoqReport(
       specification: `${fiberCount}F 19" Rack-Mount ODF Drawer + Cable Management`,
       unit: 'nos',
       quantity: odfSiteCount,
-      notes: `${plan.config.odfSiteSlackMeters}m ODF rack/riser slack budgeted per site.`,
+      notes: `${rules.cable.odfSiteSlackMeters}m ODF rack/riser slack budgeted per site.`,
     },
     {
       itemCode: 'OSP-TRM-02',
@@ -1163,7 +1181,17 @@ export function generateBoqReport(
     }
   }
 
+  const provenance: EngineeringCalculationProvenance = {
+    ruleProfileId: profile.profileId,
+    ruleProfileVersion: profile.version,
+    algorithmId: 'fibredraft.boq-material-takeoff',
+    algorithmVersion: '2.0.0',
+    inputPackageId: pkg.id,
+    inputRevisionLabel: pkg.revisionLabel,
+    acceptedRuleProfile: true,
+  };
   return {
+    provenance,
     projectTitle: pkg.meta.projectTitle,
     stage: pkg.meta.stage,
     generatedAt: new Date().toISOString(),
