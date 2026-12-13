@@ -41,9 +41,6 @@ const RULE_FIELDS: Record<RuleGroup, NumericRulePath[]> = {
     { group: "optical", key: "maximumLoss1310Db", label: "Maximum loss at 1310 nm", unit: "dB" },
     { group: "optical", key: "maximumLoss1550Db", label: "Maximum loss at 1550 nm", unit: "dB" },
     { group: "optical", key: "fibersPerTube", label: "Fibres per tube", unit: "fibres/tube" },
-    { group: "optical", key: "minimumFibersPerSiteDrop", label: "Minimum fibres per site drop", unit: "fibres" },
-    { group: "optical", key: "maximumFibersPerSiteDrop", label: "Maximum fibres per site drop", unit: "fibres" },
-    { group: "optical", key: "endpointOdfSplicesPerLink", label: "Endpoint ODF splices per link", unit: "splices" },
     { group: "optical", key: "routeConnectionToleranceMeters", label: "Route connection tolerance", unit: "m" },
     { group: "optical", key: "ringClosureToleranceMeters", label: "Ring closure tolerance", unit: "m" },
   ],
@@ -55,11 +52,7 @@ const RULE_FIELDS: Record<RuleGroup, NumericRulePath[]> = {
     { group: "boq", key: "routeMarkerSpacingMeters", label: "Route marker spacing", unit: "m" },
     { group: "boq", key: "routeMarkersPerCrossing", label: "Markers per crossing", unit: "markers" },
     { group: "boq", key: "minimumRouteMarkers", label: "Minimum route markers", unit: "markers" },
-    { group: "boq", key: "urbanReinstatementRatio", label: "Urban reinstatement ratio", unit: "0–1" },
-    { group: "boq", key: "highwayReinstatementRatio", label: "Highway reinstatement ratio", unit: "0–1" },
     { group: "boq", key: "sandBeddingDepthMeters", label: "Sand bedding depth", unit: "m" },
-    { group: "boq", key: "spliceSleeveAllowancePercent", label: "Splice sleeve allowance", unit: "%" },
-    { group: "boq", key: "maximumPigtailsPerSite", label: "Maximum pigtails per site", unit: "pigtails" },
   ],
 };
 
