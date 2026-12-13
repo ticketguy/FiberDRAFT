@@ -25,7 +25,7 @@ import {
 import type { SourceArtifactRole } from "../lib/routeSourceIngestion";
 import {
   deleteSourceProject, getProjectSourceFiles, getSourceProject, listSourceProjects,
-  RouteSegmentDraft, saveSourceProject, StoredSourceProject,
+  RouteSegmentDraft, saveSourceProject, StoredSourceProject, sourceProjectIdForPackage,
 } from "../lib/sourceIntakeStore";
 
 type ProjectWorkspace = Omit<StoredSourceProject, "source_documents"> & {
@@ -33,7 +33,7 @@ type ProjectWorkspace = Omit<StoredSourceProject, "source_documents"> & {
 };
 const blankProject = (activePackage?: EngineeringPackage): ProjectWorkspace => {
   const projectName = activePackage?.meta.projectTitle?.trim() || activePackage?.meta.fibreCode?.trim() || "FiberDraft engineering project";
-  const projectId = safeSlug([activePackage?.meta.fibreCode, projectName].filter(Boolean).join("_")) || "fibredraft_engineering_project";
+  const projectId = activePackage ? sourceProjectIdForPackage(activePackage) : safeSlug(projectName) || "fibredraft_engineering_project";
   return ({
   project_id: projectId,
   project_name: projectName,
