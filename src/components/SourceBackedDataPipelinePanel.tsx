@@ -173,9 +173,14 @@ export const SourceBackedDataPipelinePanel: React.FC<SourceBackedDataPipelinePan
   const [uploadInputKey, setUploadInputKey] = useState(0);
   const [confirmActivePackage, setConfirmActivePackage] = useState(false);
   const [fullWorkflowTaskCount, setFullWorkflowTaskCount] = useState(0);
+  const [taskReviewChecks, setTaskReviewChecks] = useState<Record<string, boolean>>({});
 
   const modelInputDocuments = useMemo(() => getModelInputDocuments(project.source_documents), [project.source_documents]);
   const artifactRoleValidation = useMemo(() => validateFullWorkflowArtifactRoles(project.source_documents), [project.source_documents]);
+  const candidateTaskRows = useMemo(
+    () => project.approved_examples.filter((row) => row.metadata.dataset_version === "full_engineering_workflow_v2" && row.metadata.approval_status === "candidate"),
+    [project.approved_examples],
+  );
   const allAlignments = useMemo(() => getAllAlignments(modelInputDocuments), [modelInputDocuments]);
   const allScheduleFragments = useMemo<ScheduleChoice[]>(() => [
     ...modelInputDocuments.flatMap((document) => document.schedules.map((fragment) => ({
@@ -201,6 +206,7 @@ export const SourceBackedDataPipelinePanel: React.FC<SourceBackedDataPipelinePan
   useEffect(() => {
     setConfirmActivePackage(false);
     setFullWorkflowTaskCount(0);
+    setTaskReviewChecks({});
   }, [activePackage.id, activePackage.updatedAt]);
 
   useEffect(() => {
@@ -236,6 +242,7 @@ export const SourceBackedDataPipelinePanel: React.FC<SourceBackedDataPipelinePan
       setSelectedSavedProject(id);
       setConfirmActivePackage(false);
       setFullWorkflowTaskCount(0);
+      setTaskReviewChecks({});
       setPrepared(null); setEvaluation(null);
       setNotice("Loaded " + restored.project_name + " with " + restored.source_documents.length + " source document(s) and " + restored.approved_examples.length + " approved example(s).");
     } catch (err) { setError(err instanceof Error ? err.message : String(err)); }
@@ -248,6 +255,7 @@ export const SourceBackedDataPipelinePanel: React.FC<SourceBackedDataPipelinePan
     setManualText(""); setManualSource(""); setManualPage("1");
     setConfirmActivePackage(false);
     setFullWorkflowTaskCount(0);
+    setTaskReviewChecks({});
     setPrepared(null); setEvaluation(null); setError(""); setNotice("New project workspace.");
   };
 
@@ -275,7 +283,7 @@ export const SourceBackedDataPipelinePanel: React.FC<SourceBackedDataPipelinePan
   };
 
   const addSuggestedSegments = () => {
-    const suggestions = extractSuggestedDirectedPairs(project.source_documents);
+    const suggestions = extractSuggestedDirectedPairs(modelInputDocuments);
     if (!suggestions.length) {
       setError("No explicit site-to-site TO/arrow pairs were found. Add route segments manually from the reviewed source records.");
       return;
@@ -583,13 +591,65 @@ export const SourceBackedDataPipelinePanel: React.FC<SourceBackedDataPipelinePan
       if (!newRows.length) throw new Error("This active package revision has already been captured. Update the design or start a new source project revision before capturing it again.");
       setProject({ ...project, approved_examples: [...project.approved_examples, ...newRows] });
       setFullWorkflowTaskCount(newRows.length);
+      setTaskReviewChecks({});
       setNotice(
-        "Approved " + newRows.length + " full-workflow examples in the " + project.split +
-        " group: project package, profile, asset schedules, route geometry, CAD sheet layout, cable/drum plan, network topology, BoQ and engineering QA. " +
-        "CAD/geometry examples retain their original coordinates and remain subject to deterministic validation."
+        "Captured " + newRows.length + " candidate planning examples in the " + project.split +
+        " group. Review each task's input/target pair below and approve it individually before dataset export."
       );
     } catch (err) { setError(err instanceof Error ? err.message : String(err)); }
     finally { setBusy(false); }
+  };
+
+  const approveCandidateTask = (pairId: string) => {
+    const row = project.approved_examples.find((item) => item.metadata.pair_id === pairId);
+    if (!row) { setError("Candidate training task was not found."); return; }
+    if (!taskReviewChecks[pairId]) { setError("Review and confirm this task's exact source-to-target mapping before approval."); return; }
+    if (!project.reviewer.trim()) { setError("Enter the engineer/reviewer identity before approving a task."); return; }
+    const sourceIds = row.metadata.source_artifact_ids;
+    const targetIds = row.metadata.target_artifact_ids;
+    if (!Array.isArray(sourceIds) || !sourceIds.length || !Array.isArray(targetIds) || !targetIds.length) {
+      setError("This task is missing its source or design-output artifact manifest.");
+      return;
+    }
+    if (targetIds.some((id: string) => sourceIds.includes(id)) || row.metadata.target_input_leakage_check !== "passed") {
+      setError("This task failed source/target separation and cannot be approved.");
+      return;
+    }
+    const approvedAt = new Date().toISOString();
+    const nextRow: RouteTopologyRow = {
+      ...row,
+      metadata: {
+        ...row.metadata,
+        approval_status: "approved",
+        approved_by: project.reviewer.trim(),
+        approved_at: approvedAt,
+        source_evidence_complete: true,
+        reviewed_task_scope: true,
+        review_status: "engineer_approved",
+        approval_basis: "task_scoped_engineer_review",
+        source_evidence_audit: {
+          schema: "fibredraft.task_scoped_source_target_review.v2",
+          reviewer: project.reviewer.trim(),
+          reviewed_at: approvedAt,
+          task_type: row.metadata.task_type,
+          source_artifact_ids: sourceIds,
+          target_artifact_ids: targetIds,
+          source_target_ids_disjoint: true,
+          reviewer_attested_exact_target_revision: true,
+          engineering_validation: "not_run",
+        },
+      },
+    };
+    setProject((previous) => ({
+      ...previous,
+      approved_examples: previous.approved_examples.map((item) => item.metadata.pair_id === pairId ? nextRow : item),
+      updated_at: approvedAt,
+    }));
+    setTaskReviewChecks((previous) => ({ ...previous, [pairId]: false }));
+    setPrepared(null);
+    setEvaluation(null);
+    setNotice("Engineer-approved " + String(row.metadata.task_type).replaceAll("_", " ") + ". Deterministic engineering validation remains a separate execution gate.");
+    setError("");
   };
 
   const collectAllRows = async () => {
@@ -1002,8 +1062,48 @@ export const SourceBackedDataPipelinePanel: React.FC<SourceBackedDataPipelinePan
           </button>
           <p className="text-[10px] leading-relaxed text-slate-500">Creates examples for the full engineering workflow. It does not train the model.</p>
         </div>
-        {fullWorkflowTaskCount > 0 && <p className="text-[11px] font-semibold text-emerald-800">{fullWorkflowTaskCount} learning examples created from this project revision.</p>}
+        {fullWorkflowTaskCount > 0 && <p className="text-[11px] font-semibold text-slate-700">{fullWorkflowTaskCount} candidate planning records captured. They are not training-approved until each task is reviewed.</p>}
       </div>
+
+      {candidateTaskRows.length > 0 && (
+        <div className="rounded-lg border border-amber-200 bg-amber-50/50 p-4 space-y-3">
+          <div>
+            <h4 className="text-xs font-bold text-slate-900">Engineer review — candidate planning tasks</h4>
+            <p className="mt-1 text-[11px] leading-relaxed text-slate-600">Inspect each task's source-input and approved-output relationship. Approving one task does not approve the others and does not certify a deterministic calculation or final drawing.</p>
+          </div>
+          {candidateTaskRows.map((row) => {
+            const pairId = String(row.metadata.pair_id);
+            const promptText = row.messages.find((message) => message.role === "user")?.content ?? "";
+            const targetText = row.messages.find((message) => message.role === "assistant")?.content ?? "";
+            const sourceNames = Array.isArray(row.metadata.source_artifact_manifest) ? row.metadata.source_artifact_manifest.map((item: any) => item.filename).join(", ") : "";
+            const targetNames = Array.isArray(row.metadata.target_artifact_manifest) ? row.metadata.target_artifact_manifest.map((item: any) => item.filename).join(", ") : "";
+            return (
+              <div key={pairId} className="rounded-md border border-slate-200 bg-white p-3 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="text-xs font-semibold text-slate-900">{String(row.metadata.task_type).replaceAll("_", " ")}</div>
+                  <span className="rounded bg-amber-100 px-2 py-1 text-[10px] text-amber-900">Candidate</span>
+                </div>
+                <div className="grid grid-cols-1 gap-2 md:grid-cols-2 text-[10px] text-slate-600">
+                  <div><strong>Model inputs:</strong> {sourceNames || "Missing"}</div>
+                  <div><strong>Design target:</strong> {targetNames || "Missing"}</div>
+                </div>
+                <details className="rounded border border-slate-200 px-2 py-1">
+                  <summary className="cursor-pointer text-[10px] font-semibold text-slate-600">Inspect task prompt and proposed target</summary>
+                  <div className="mt-2 space-y-2">
+                    <div><div className="text-[10px] font-semibold text-slate-600">Prompt / source evidence</div><pre className="max-h-48 overflow-auto whitespace-pre-wrap break-all rounded bg-slate-50 p-2 text-[9px]">{promptText}</pre></div>
+                    <div><div className="text-[10px] font-semibold text-slate-600">Approved output-derived target</div><pre className="max-h-48 overflow-auto whitespace-pre-wrap break-all rounded bg-slate-50 p-2 text-[9px]">{targetText}</pre></div>
+                  </div>
+                </details>
+                <label className="flex items-start gap-2 text-[10px] leading-relaxed text-slate-700">
+                  <input type="checkbox" checked={Boolean(taskReviewChecks[pairId])} onChange={(event) => setTaskReviewChecks((previous) => ({ ...previous, [pairId]: event.target.checked }))} />
+                  I compared this task's prompt, target and listed source/output files, confirmed they belong to the same project revision, and approve this specific learning target.
+                </label>
+                <button type="button" disabled={!taskReviewChecks[pairId] || !project.reviewer.trim()} onClick={() => approveCandidateTask(pairId)} className="rounded-md bg-slate-900 px-3 py-2 text-[10px] font-semibold text-white disabled:opacity-40">Approve this task</button>
+              </div>
+            );
+          })}
+        </div>
+      )}
 
       {error && <div className="flex items-start gap-2 rounded-md border border-red-200 bg-red-50 p-3 text-xs text-red-800"><XCircle className="h-4 w-4 shrink-0" /><span className="whitespace-pre-wrap">{error}</span></div>}
       {notice && <div className="flex items-start gap-2 rounded-md border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700"><CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" /><span>{notice}</span></div>}
