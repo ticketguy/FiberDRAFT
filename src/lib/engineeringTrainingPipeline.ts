@@ -1,7 +1,7 @@
 import type { EngineeringPackage, SheetDescriptor } from "../types/engineering";
 import { summariseDrawingProcess } from "./drawingProcessEngine";
 import { buildSheetIndex } from "./kmzParser";
-import type { ExtractedSourceDocument, ScheduleFragment } from "./routeSourceIngestion";
+import type { ExtractedSourceDocument, KmzSourceInventory, ScheduleFragment } from "./routeSourceIngestion";
 import {
   buildArtifactEvidenceManifest,
   getArtifactRole,
@@ -55,10 +55,25 @@ function cleanSourceDocument(document: ExtractedSourceDocument): Record<string, 
     original_file: _originalFile,
     visualAssets,
     visualSequence,
+    kmz_inventory,
     ...metadata
   } = document;
   return {
     ...metadata,
+    kmz_inventory_summary: kmz_inventory ? {
+      document_name: kmz_inventory.document_name,
+      folder_summary: kmz_inventory.folder_summary,
+      total_length_m: kmz_inventory.total_length_m,
+      disconnected_route_count: kmz_inventory.disconnected_route_count,
+      coordinate_system: kmz_inventory.coordinate_system,
+      diagnostic_count: kmz_inventory.parse_diagnostics.length,
+      route_count: kmz_inventory.routes.length,
+      traced_road_count: kmz_inventory.roads.length,
+      site_count: kmz_inventory.sites.length,
+      manhole_count: kmz_inventory.manholes.length,
+      landmark_count: kmz_inventory.landmarks.length,
+      crossing_count: kmz_inventory.crossings.length,
+    } : undefined,
     // The visual order is part of the task; the target drawing/page relation is
     // evaluation metadata only and must not leak into the user prompt.
     visualSequence: visualSequence ? {
@@ -72,6 +87,40 @@ function cleanSourceDocument(document: ExtractedSourceDocument): Record<string, 
       relatedOutputPage: _relatedOutputPage,
       ...asset
     }) => asset),
+  };
+}
+
+
+/**
+ * Prompt-safe KMZ projection. The full road vertices remain in the saved local
+ * inventory; model tasks receive route continuity, road endpoints and all
+ * source-backed point assets with explicit evidence references.
+ */
+function kmzInventoryForModel(inventory: KmzSourceInventory) {
+  return {
+    file_name: inventory.file_name,
+    document_name: inventory.document_name,
+    folder_summary: inventory.folder_summary,
+    total_length_m: inventory.total_length_m,
+    disconnected_route_count: inventory.disconnected_route_count,
+    bounds: inventory.bounds,
+    coordinate_system: inventory.coordinate_system,
+    parse_diagnostics: inventory.parse_diagnostics,
+    routes: inventory.routes,
+    traced_roads: inventory.roads.map((road) => ({
+      id: road.id,
+      source_ref: road.source_ref,
+      name: road.name,
+      description: road.description,
+      folder_path: road.folder_path,
+      vertex_count: road.vertex_count,
+      start: road.coordinates_lon_lat[0] ?? null,
+      end: road.coordinates_lon_lat[road.coordinates_lon_lat.length - 1] ?? null,
+    })),
+    sites: inventory.sites,
+    manholes: inventory.manholes,
+    landmarks: inventory.landmarks,
+    crossings: inventory.crossings,
   };
 }
 
@@ -166,7 +215,9 @@ function createTaskRow(args: {
     ),
     engineering_observations: input.engineeringObservations ?? [],
     input: sourceInput,
-    response_format: "Return one JSON object matching the task contract. Use the ordered source images as visual evidence. Do not invent coordinates, measurements, chainage, cable quantities, optical-loss values, material quantities, or CAD geometry. Select or describe engineering intent only.",
+    response_format: modelInputDocuments.some((document) => Boolean(document.kmz_inventory?.routes.length))
+      ? "Return one JSON object matching the task contract. Prefer the native KMZ/KML route geometries and typed feature inventory as the geographic source of truth. Use images only as supplementary context; never reconstruct or replace source geometry from screenshots when native route geometry exists. Preserve independent/disconnected route parts and every source reference. Do not invent coordinates, measurements, chainage, cable quantities, optical-loss values, material quantities, or CAD geometry. Select or describe engineering intent only."
+      : "Return one JSON object matching the task contract. Use ordered source images only as supplementary visual evidence where available. Do not invent coordinates, measurements, chainage, cable quantities, optical-loss values, material quantities, or CAD geometry. Select or describe engineering intent only.",
   };
   const userText = JSON.stringify(prompt);
   const userContent: string | Array<Record<string, unknown>> = visualAssets.length
@@ -427,6 +478,13 @@ export function buildFullEngineeringTaskRows(input: FullEngineeringTaskInput): F
     source_alignment_records: modelInputDocuments.flatMap((document) => document.alignments),
     source_site_identifiers: [...new Set(modelInputDocuments.flatMap((document) => document.named_site_ids))],
     source_schedule_fragments: modelInputDocuments.flatMap((document) => document.schedules),
+    source_kmz_inventories: modelInputDocuments.flatMap((document) => document.kmz_inventory
+      ? [{
+          source_file: document.name,
+          source_sha256: document.sha256,
+          inventory: kmzInventoryForModel(document.kmz_inventory),
+        }]
+      : []),
   };
   const base = { ...input, approvedAt: input.approvedAt || new Date().toISOString() };
   const sheetIndex = buildSheetIndex(pkg);
