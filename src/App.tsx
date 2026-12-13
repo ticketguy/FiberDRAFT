@@ -592,9 +592,9 @@ export default function App() {
   };
 
   // --- Milestone 2 & 3 Deterministic Engineering Handlers ---
-  const handleApplyCableDrumPlan = (config: CableCalculatorConfig) => {
+  const handleApplyCableDrumPlan = () => {
     try {
-      const { pkg: nextPkg, plan } = applyCableDrumPlanToPackage(pkg, config);
+      const { pkg: nextPkg, plan } = applyCableDrumPlanToPackage(pkg);
       commitPackageChange(
         nextPkg,
         `Applied profile-backed cable & drum plan: ${plan.totalCableMeters.toLocaleString()}m cable across ${plan.drumsRequired} drum(s) with ${plan.predictedJointCount} Joint Box(es).`
