@@ -7,10 +7,6 @@ import type {
   BoqLineItem,
 } from "../types/engineering";
 
-function rangeCount(ranges: FiberCoreRange[]): number {
-  return ranges.reduce((sum, range) => sum + range.end - range.start + 1, 0);
-}
-
 function validateRanges(
   ranges: FiberCoreRange[],
   fiberCount: number,
@@ -179,6 +175,10 @@ export function validateRoadSurfaceSections(
     }
     if (!route.routeGeometryId || section.routeGeometryId !== route.routeGeometryId) {
       errors.push("Surface section " + section.id + " is not bound to the route's current geometry.");
+    }
+    const profile = pkg.engineeringRuleProfile;
+    if (!profile || section.ruleProfileId !== profile.profileId || section.ruleProfileVersion !== profile.version) {
+      errors.push("Surface section " + section.id + " was approved under a different engineering rule-profile revision. Re-review it against the current profile.");
     }
     if (!Number.isFinite(section.chainageStartMeters) || !Number.isFinite(section.chainageEndMeters) ||
         section.chainageStartMeters < 0 || section.chainageEndMeters <= section.chainageStartMeters) {
