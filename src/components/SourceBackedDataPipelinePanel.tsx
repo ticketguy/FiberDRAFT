@@ -817,6 +817,17 @@ export const SourceBackedDataPipelinePanel: React.FC<SourceBackedDataPipelinePan
             };
           });
           if (visualAssetEntries.length || document.visualSequence) {
+            const relatedOutputArtifactId = document.visualSequence?.relatedOutputArtifactId ?? null;
+            const relatedOutputPage = document.visualSequence?.relatedOutputPage ?? null;
+            const targetDocument = relatedOutputArtifactId
+              ? saved.source_documents.find((item) => item.id === relatedOutputArtifactId)
+              : undefined;
+            const targetPageAsset = targetDocument?.visualAssets?.find((asset) =>
+              asset.kind === "drawing_page_render" && asset.pageNumber === relatedOutputPage
+            );
+            const targetPagePath = targetDocument && targetPageAsset
+              ? "media/" + saved.project_id + "/" + targetPageAsset.sha256.slice(0, 12) + "_" + targetPageAsset.name.replace(/[^a-zA-Z0-9._-]/g, "_")
+              : null;
             const sequenceRecord = {
               project_id: saved.project_id,
               split: saved.split,
@@ -824,23 +835,70 @@ export const SourceBackedDataPipelinePanel: React.FC<SourceBackedDataPipelinePan
               source_file: document.name,
               artifact_role: document.artifactRole ?? "unassigned",
               sequence: document.visualSequence ?? null,
-              related_output_artifact_id: document.visualSequence?.relatedOutputArtifactId ?? null,
-              related_output_page: document.visualSequence?.relatedOutputPage ?? null,
+              related_output_artifact_id: relatedOutputArtifactId,
+              related_output_page: relatedOutputPage,
+              target_drawing_page: targetPageAsset ? {
+                artifact_id: relatedOutputArtifactId,
+                artifact_role: targetDocument?.artifactRole ?? "unknown",
+                page_number: relatedOutputPage,
+                bundle_path: targetPagePath,
+                included: Boolean(targetPageAsset && files.has(targetPageAsset.id)),
+              } : null,
               visual_assets: visualAssetEntries,
             };
             visualSequenceManifest.push(sequenceRecord);
           }
         }
       }
+      const visualPairGroups = new Map<string, any>();
+      for (const record of visualSequenceManifest) {
+        if (!["design_input", "change_request", "survey_evidence"].includes(record.artifact_role) ||
+            !record.sequence?.groupId || !record.related_output_artifact_id ||
+            !record.target_drawing_page?.included || !record.target_drawing_page?.bundle_path) continue;
+        const key = [
+          record.project_id,
+          record.sequence.groupId,
+          record.related_output_artifact_id,
+          record.related_output_page,
+        ].join("::");
+        const group = visualPairGroups.get(key) ?? {
+          schema: "fibredraft.visual_sequence_to_drawing_page_pair.v1",
+          project_id: record.project_id,
+          split: record.split,
+          sequence_group_id: record.sequence.groupId,
+          source_sequence: [],
+          target_drawing_page: record.target_drawing_page,
+        };
+        for (const asset of record.visual_assets ?? []) {
+          if (asset.bundle_path) group.source_sequence.push({
+            artifact_id: record.source_artifact_id,
+            asset_id: asset.id,
+            filename: asset.name,
+            media_path: asset.bundle_path,
+            view_kind: record.sequence.viewKind ?? asset.kind,
+            sequence_index: record.sequence.index ?? asset.sequenceIndex ?? 1,
+            width: asset.width,
+            height: asset.height,
+          });
+        }
+        visualPairGroups.set(key, group);
+      }
+      const visualPairs = [...visualPairGroups.values()]
+        .map((group) => ({
+          ...group,
+          source_sequence: group.source_sequence.sort((a: any, b: any) => a.sequence_index - b.sequence_index),
+        }))
+        .filter((group) => group.source_sequence.length > 0);
       zip.file("source_manifest.json", JSON.stringify(sourceManifest, null, 2) + "\n");
       zip.file("visual_sequence_manifest.json", JSON.stringify(visualSequenceManifest, null, 2) + "\n");
+      zip.file("visual_pairs.jsonl", visualPairs.map((pair) => JSON.stringify(pair)).join("\n") + (visualPairs.length ? "\n" : ""));
       zip.file("README.txt",
         "FiberDraft Model Planning Workflow v2 dataset\n\n" +
         "LITTLE FIG: Extract this ZIP, then select train.jsonl as the local JSONL training file in Little Fig Fine-tuning Studio. Do not combine validation.jsonl or test.jsonl with train.jsonl.\n\n" +
         "The model-supervised tasks are project-profile interpretation, route-topology planning, asset-design planning, sheet-composition planning, and source-backed HLD-to-LLD topology interpretation. Each full-workflow task starts as a candidate and is exported only after task-scoped engineer approval.\n\n" +
         "The model is not the calculator of record. Coordinates, CRS transforms, chainage, cable and drum calculations, splice allocation, optical budgets, BoQ quantities, CAD compilation and engineering QA are deterministic FiberDraft operations, not assistant-generated calculation targets.\n\n" +
         "Source artifacts have explicit roles. Only design inputs, change requests, survey evidence and approved reference standards are allowed into model prompts. Approved LLD/As-Built outputs are retained as target evidence and are excluded from prompt content. Candidate rows are excluded from JSONL exports.\n\n" +
-        "The ZIP contains approved train/validation/test JSONL splits, a task-coverage manifest, source-evidence audit, extracted artifact metadata and original uploaded source files. Keep all revisions of a project in one split. This bundle prepares data only; it does not start training. The current SFT trainer still consumes text/JSON messages rather than image payloads.\n"
+        "The ZIP contains approved train/validation/test JSONL splits, source files, rendered PDF page images, ordered screenshot media, a visual sequence manifest and visual_pairs.jsonl. The local Transformers/PEFT SFT runner accepts text plus image content blocks and loads media paths relative to the extracted ZIP. Little Fig's current chat fine-tuning handoff is text-only; use the local SFT runner for screenshot/PDF multimodal examples.\n"
       );
       const blob = await zip.generateAsync({ type: "blob", compression: "DEFLATE" });
       download(blob, "fibredraft_full_engineering_training_dataset.zip");
