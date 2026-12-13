@@ -71,6 +71,15 @@ export function calculateCableAndDrumPlan(
   if (!pkg.routeGeometries?.length) {
     throw new Error('Cable/drum planning requires explicit independent route geometries. A KMZ route alone does not establish cable intervals.');
   }
+  if (!pkg.routes.length) throw new Error('Cable/drum planning requires route schedule records.');
+  for (const route of pkg.routes) {
+    if (!route.routeGeometryId || !pkg.routeGeometries.some((geometry) => geometry.id === route.routeGeometryId)) {
+      throw new Error('Route schedule ' + route.routeId + ' is not linked to an explicit route geometry.');
+    }
+    if (!Number.isFinite(route.lengthMeters) || route.lengthMeters <= 0) {
+      throw new Error('Route schedule ' + route.routeId + ' requires a positive measured length.');
+    }
+  }
   const geometryIds = new Set<string>();
   for (const geometry of pkg.routeGeometries) {
     if (!geometry.id || geometryIds.has(geometry.id)) {
@@ -129,9 +138,15 @@ export function calculateCableAndDrumPlan(
     throw new Error('Manual joint placement is approved but no chamber locations have been selected.');
   }
 
-  const siteNodeIds = new Set(
-    pkg.sites.filter((s) => s.hasOdf && s.nearNodeId).map((s) => s.nearNodeId!)
+  const odfSites = pkg.sites.filter((site) => site.hasOdf);
+  const unresolvedOdfSites = odfSites.filter((site) =>
+    !site.nearNodeId || !pkg.nodes.some((node) => node.id === site.nearNodeId)
   );
+  if (unresolvedOdfSites.length) {
+    throw new Error('ODF sites need explicit chamber associations before slack calculation: ' +
+      unresolvedOdfSites.map((site) => site.siteId).join(', '));
+  }
+  const siteNodeIds = new Set(odfSites.map((site) => site.nearNodeId!));
 
   // Partition nodes by independent RouteGeometry so disconnected legs never share one continuous drum pull
   const routeGroups: Array<{ routeGeometryId: string; nodes: HandholeNode[] }> = [];
@@ -231,7 +246,7 @@ export function calculateCableAndDrumPlan(
 
       const mustPlaceJointHere = jointMode === 'manual'
         ? !isFirst && !isLast && manualJointSet.has(cur.node.id)
-        : autoNeedsJoint;
+        : !isFirst && !isLast && (autoNeedsJoint || cur.node.isJointBox);
 
       if (cur.withSag + cur.baseSlack > drumCap) {
         throw new Error(
