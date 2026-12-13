@@ -123,6 +123,8 @@ function makeSurfaceSection(): RoadSurfaceSection {
     id: "surface-1",
     routeId: "R1",
     routeGeometryId: "G1",
+    ruleProfileId: "rules-v1",
+    ruleProfileVersion: 1,
     chainageStartMeters: 0,
     chainageEndMeters: 100,
     surfaceType: "asphalt",
