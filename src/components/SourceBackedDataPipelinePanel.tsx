@@ -662,11 +662,15 @@ export const SourceBackedDataPipelinePanel: React.FC<SourceBackedDataPipelinePan
       const stored = await getSourceProject(saved.project_id);
       if (!stored) continue;
       for (const row of stored.approved_examples ?? []) {
-        rows[stored.split].push(row);
+        if (row.metadata.approval_status === "approved" && row.metadata.source_evidence_complete === true) {
+          rows[stored.split].push(row);
+        }
       }
     }
     for (const split of ["train", "validation", "test"] as const) {
       rows[split].push(...project.approved_examples.filter((row) =>
+        row.metadata.approval_status === "approved" &&
+        row.metadata.source_evidence_complete === true &&
         !rows[split].some((existing) => existing.metadata.pair_id === row.metadata.pair_id)
       ));
     }
@@ -707,7 +711,10 @@ export const SourceBackedDataPipelinePanel: React.FC<SourceBackedDataPipelinePan
       const evidenceFolder = zip.folder("extracted_evidence");
       for (const saved of projects) {
         const stored = await getSourceProject(saved.project_id);
-        if (!stored || !(stored.approved_examples ?? []).length) continue;
+        const approvedExamples = (stored.approved_examples ?? []).filter((row) =>
+          row.metadata.approval_status === "approved" && row.metadata.source_evidence_complete === true
+        );
+        if (!stored || !approvedExamples.length) continue;
         const files = await getProjectSourceFiles(saved.project_id);
         const projectEvidence = {
           project_id: saved.project_id,
@@ -715,7 +722,8 @@ export const SourceBackedDataPipelinePanel: React.FC<SourceBackedDataPipelinePan
           split: saved.split,
           manual_evidence: saved.manual_evidence ?? [],
           source_documents: saved.source_documents,
-          approved_example_ids: saved.approved_examples.map((row) => row.metadata.pair_id),
+          approved_example_ids: approvedExamples.map((row) => row.metadata.pair_id),
+          excluded_candidate_example_ids: (stored.approved_examples ?? []).filter((row) => row.metadata.approval_status !== "approved").map((row) => row.metadata.pair_id),
         };
         evidenceFolder?.file(saved.project_id + ".json", JSON.stringify(projectEvidence, null, 2));
         for (const document of saved.source_documents) {
@@ -725,6 +733,7 @@ export const SourceBackedDataPipelinePanel: React.FC<SourceBackedDataPipelinePan
             split: saved.split,
             source_file: document.name,
             source_format: document.format,
+            artifact_role: document.artifactRole ?? "unassigned",
             size_bytes: document.size_bytes,
             sha256: document.sha256,
             original_file_in_bundle: blob ? "source_files/" + saved.project_id + "/" + document.sha256.slice(0, 12) + "_" + document.name.replace(/[^a-zA-Z0-9._-]/g, "_") : null,
@@ -737,11 +746,12 @@ export const SourceBackedDataPipelinePanel: React.FC<SourceBackedDataPipelinePan
       }
       zip.file("source_manifest.json", JSON.stringify(sourceManifest, null, 2) + "\n");
       zip.file("README.txt",
-        "FiberDraft full engineering workflow dataset\n\n" +
-        "LITTLE FIG: Extract this ZIP, then select train.jsonl as the local JSONL training file in Little Fig Fine-tuning Studio. Little Fig FigTrainer supports chat messages JSONL and supervises assistant replies. Do not combine validation.jsonl or test.jsonl with train.jsonl.\n\n" +
-        "The mixed-task dataset covers complete FiberDraft project packages, project profiles, asset schedules, route geometry, CAD sheet descriptors and strip-map scene graphs, cable/drum planning, network topology and optical loss budgets, BoQ/material take-off generation, engineering QA, and source-backed HLD-to-LLD route topology.\n\n" +
-        "Geometry is included in engineer-reviewed targets. Model-generated coordinates, chainage, route geometry and CAD layouts must still pass FiberDraft's deterministic engineering validation before use in deliverables.\n\n" +
-        "The bundle contains approved train/validation/test JSONL splits, a task-coverage manifest, source-evidence audit, extracted source metadata and original uploaded source documents. Every example has a named reviewer and approval record. Keep all projects in their assigned split to prevent leakage. This bundle prepares data only; it does not start a training run.\n"
+        "FiberDraft Model Planning Workflow v2 dataset\n\n" +
+        "LITTLE FIG: Extract this ZIP, then select train.jsonl as the local JSONL training file in Little Fig Fine-tuning Studio. Do not combine validation.jsonl or test.jsonl with train.jsonl.\n\n" +
+        "The model-supervised tasks are project-profile interpretation, route-topology planning, asset-design planning, sheet-composition planning, and source-backed HLD-to-LLD topology interpretation. Each full-workflow task starts as a candidate and is exported only after task-scoped engineer approval.\n\n" +
+        "The model is not the calculator of record. Coordinates, CRS transforms, chainage, cable and drum calculations, splice allocation, optical budgets, BoQ quantities, CAD compilation and engineering QA are deterministic FiberDraft operations, not assistant-generated calculation targets.\n\n" +
+        "Source artifacts have explicit roles. Only design inputs, change requests, survey evidence and approved reference standards are allowed into model prompts. Approved LLD/As-Built outputs are retained as target evidence and are excluded from prompt content. Candidate rows are excluded from JSONL exports.\n\n" +
+        "The ZIP contains approved train/validation/test JSONL splits, a task-coverage manifest, source-evidence audit, extracted artifact metadata and original uploaded source files. Keep all revisions of a project in one split. This bundle prepares data only; it does not start training. The current SFT trainer still consumes text/JSON messages rather than image payloads.\n"
       );
       const blob = await zip.generateAsync({ type: "blob", compression: "DEFLATE" });
       download(blob, "fibredraft_full_engineering_training_dataset.zip");
