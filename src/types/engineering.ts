@@ -489,6 +489,7 @@ export interface EngineeringPackage {
   qaIssues: QaIssue[];
   cableConfig?: CableCalculatorConfig; // Legacy editable candidate; never sufficient to authorize engineering calculations.
   engineeringRuleProfile?: EngineeringRuleProfile;
+  engineeringRuleProfileHistory?: EngineeringRuleProfile[];
   boqCurrency?: string;
   boqOverrides?: Record<
     string,
