@@ -81,6 +81,9 @@ const kmzInventory: KmzSourceInventory = {
     length_m: 12,
     method: "thrust-bore",
     sleeve: "Ø110mm PVC 14m",
+    method_basis: "explicit_in_source",
+    length_basis: "explicit_in_source",
+    sleeve_basis: "explicit_in_source",
     extended_data: { status: "surveyed" },
   }],
 };
