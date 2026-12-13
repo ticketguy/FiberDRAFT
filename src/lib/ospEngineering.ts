@@ -668,12 +668,15 @@ export function buildNetworkTopologyAndLossBudget(
         : event.locationId;
     const firstCore = Math.min(...event.fiberRanges.map((range) => range.start));
     const lastCore = Math.max(...event.fiberRanges.map((range) => range.end));
-    const firstTube = Math.floor((firstCore - 1) / rules.optical.fibersPerTube) + 1;
-    const lastTube = Math.floor((lastCore - 1) / rules.optical.fibersPerTube) + 1;
-    const tubeColors = [...new Set(Array.from(
-      { length: lastTube - firstTube + 1 },
-      (_, index) => TIA_598_COLORS[(firstTube + index - 1) % TIA_598_COLORS.length].name
-    ))];
+    const tubeNumbers = [...new Set(event.fiberRanges.flatMap((range) => {
+      const first = Math.floor((range.start - 1) / rules.optical.fibersPerTube) + 1;
+      const last = Math.floor((range.end - 1) / rules.optical.fibersPerTube) + 1;
+      return Array.from({ length: last - first + 1 }, (_, index) => first + index);
+    }))].sort((left, right) => left - right);
+    const firstTube = tubeNumbers[0];
+    const tubeColors = tubeNumbers.map((tubeNumber) =>
+      TIA_598_COLORS[(tubeNumber - 1) % TIA_598_COLORS.length].name
+    );
     const action: SpliceScheduleEntry['action'] =
       event.operation === 'ODF_TERMINATION' ? 'TERMINATE_ODF' :
       event.operation === 'BRANCH_DROP' ? 'BRANCH_DROP' : 'STRAIGHT_SPLICE';
