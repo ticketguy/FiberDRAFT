@@ -117,13 +117,12 @@ test("engineering rule profile gate", async (t) => {
   await t.test("rejects impossible and inconsistent numeric parameters", () => {
     const profile = approvedFixture();
     profile.parameters.construction.trenchDepthMm.value = -10;
-    profile.parameters.optical.minimumFibersPerSiteDrop.value = 20;
-    profile.parameters.optical.maximumFibersPerSiteDrop.value = 12;
+    profile.parameters.optical.fibersPerTube.value = 24;
     profile.parameters.cable.drumSafetyReserveMeters.value = 4000;
     const result = validateEngineeringRuleProfile(profile);
     assert.equal(result.valid, false);
     assert.equal(result.issues.some((issue) => issue.parameterPath === "construction.trenchDepthMm"), true);
-    assert.equal(result.issues.some((issue) => issue.parameterPath === "optical.minimumFibersPerSiteDrop"), true);
+    assert.equal(result.issues.some((issue) => issue.parameterPath === "optical.fibersPerTube"), true);
     assert.equal(result.issues.some((issue) => issue.parameterPath === "cable.drumSafetyReserveMeters"), true);
   });
 
