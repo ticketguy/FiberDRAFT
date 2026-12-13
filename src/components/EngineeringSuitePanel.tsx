@@ -111,18 +111,24 @@ export const EngineeringSuitePanel: React.FC<EngineeringSuitePanelProps> = ({
         trenchSagPercent: rules.cable.trenchSagPercent,
         drumSafetyReserveMeters: rules.cable.drumSafetyReserveMeters,
         jointPlacementMode: mode,
-        manualJointNodeIds: target.cableConfig?.manualJointNodeIds ?? [],
       };
     } catch {
       return null;
     }
   };
-  const [configState, setConfigState] = useState<CableCalculatorConfig | null>(() => buildApprovedCableConfig(pkg));
-  const config = (configState ?? {}) as CableCalculatorConfig;
-
-  useEffect(() => {
-    setConfigState(buildApprovedCableConfig(pkg));
-  }, [pkg.id, pkg.engineeringRuleProfile?.version]);
+  const config = buildApprovedCableConfig(pkg) ?? {
+    presetId: 'CUSTOM' as const,
+    nominalSpanMeters: 0,
+    effectiveTrenchSpacingMeters: 0,
+    drumLengthMeters: 0,
+    chamberSlackMeters: 0,
+    slackEveryNChambers: 0,
+    jointSpliceSlackMeters: 0,
+    odfSiteSlackMeters: 0,
+    trenchSagPercent: 0,
+    drumSafetyReserveMeters: 0,
+    jointPlacementMode: 'auto' as const,
+  };
 
   // Rich BoQ View filters & custom item form
   const [boqCategoryFilter, setBoqCategoryFilter] = useState<BoqCategory | 'ALL'>('ALL');
@@ -148,7 +154,7 @@ export const EngineeringSuitePanel: React.FC<EngineeringSuitePanelProps> = ({
       return { plan: null, topology: null, boq: null, error: "No complete approved project engineering rule profile is available." };
     }
     try {
-      const plan = calculateCableAndDrumPlan(pkg, configState);
+      const plan = calculateCableAndDrumPlan(pkg);
       const topology = buildNetworkTopologyAndLossBudget(pkg, plan);
       const boq = generateBoqReport(pkg, plan);
       return { plan, topology, boq, error: null };
@@ -160,29 +166,10 @@ export const EngineeringSuitePanel: React.FC<EngineeringSuitePanelProps> = ({
         error: error instanceof Error ? error.message : String(error),
       };
     }
-  }, [pkg, configState]);
+  }, [pkg]);
   const drumPlan = calculation.plan;
   const topology = calculation.topology;
   const boq = calculation.boq;
-
-  // Manual joint selection is a project design decision, enabled only when the
-  // project rule profile has an engineer-approved manual placement mode.
-  const handleToggleChamberJoint = (nodeId: string, currentlyJoint: boolean) => {
-    if (!drumPlan || pkg.engineeringRuleProfile?.parameters.cable.jointPlacementMode.value !== 'manual') return;
-    const selected = new Set(pkg.cableConfig?.manualJointNodeIds ?? []);
-    if (currentlyJoint) selected.delete(nodeId);
-    else selected.add(nodeId);
-    const nextConfig: CableCalculatorConfig = {
-      ...configState!,
-      manualJointNodeIds: [...selected],
-    };
-    setConfigState(nextConfig);
-    onUpdatePackage({
-      ...pkg,
-      cableConfig: nextConfig,
-      updatedAt: new Date().toISOString(),
-    }, 'Updated engineer-selected joint-box locations using the approved manual-placement rule.');
-  };
 
   // --- Rich Interactive BoQ Persistence Handlers ---
   const handleUpdateBoqItem = (
@@ -319,7 +306,7 @@ export const EngineeringSuitePanel: React.FC<EngineeringSuitePanelProps> = ({
 
   const filteredBoqItems = useMemo(() => {
     const q = boqSearch.trim().toLowerCase();
-    return boq.items.filter((item) => {
+    return (boq?.items ?? []).filter((item) => {
       if (boqCategoryFilter !== 'ALL' && item.category !== boqCategoryFilter) return false;
       if (!q) return true;
       return (
@@ -329,7 +316,7 @@ export const EngineeringSuitePanel: React.FC<EngineeringSuitePanelProps> = ({
         item.notes.toLowerCase().includes(q)
       );
     });
-  }, [boq.items, boqCategoryFilter, boqSearch]);
+  }, [boq?.items, boqCategoryFilter, boqSearch]);
 
   const groupedBoqSections = useMemo(() => {
     const byCat = new Map<BoqCategory, BoqLineItem[]>();
@@ -541,172 +528,8 @@ export const EngineeringSuitePanel: React.FC<EngineeringSuitePanelProps> = ({
                   Joint placement mode and all numeric engineering values are controlled by the approved project rule profile. To change them, create and approve a new profile revision above; this calculator cannot override the profile with unsourced local values.
                 </div>
 
-                {/* Approved Rule Profile Parameters (Read-only in Calculator) */}
-                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-9 gap-3">
-                  <div>
-                    <label className="block text-[10.5px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
-                      Chamber Dist (m)
-                    </label>
-                    <input
-                      type="number"
-                      min={1}
-                      value={config.effectiveTrenchSpacingMeters}
-                      onChange={(e) =>
-                        setConfigState((prev) => ({
-                          ...prev,
-                          presetId: 'CUSTOM',
-                          effectiveTrenchSpacingMeters: Math.max(1, Number(e.target.value) || 0),
-                        }))
-                      }
-                      className="w-full px-2.5 py-1.5 text-xs font-mono bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-blue-500"
-                     readOnly/>
-                  </div>
-                  <div>
-                    <label className="block text-[10.5px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
-                      Nominal Span (m)
-                    </label>
-                    <input
-                      type="number"
-                      min={1}
-                      value={config.nominalSpanMeters}
-                      onChange={(e) =>
-                        setConfigState((prev) => ({
-                          ...prev,
-                          presetId: 'CUSTOM',
-                          nominalSpanMeters: Math.max(1, Number(e.target.value) || 0),
-                        }))
-                      }
-                      className="w-full px-2.5 py-1.5 text-xs font-mono bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-blue-500"
-                     readOnly/>
-                  </div>
-                  <div>
-                    <label className="block text-[10.5px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
-                      Drum Length (m)
-                    </label>
-                    <input
-                      type="number"
-                      min={100}
-                      step={50}
-                      value={config.drumLengthMeters}
-                      onChange={(e) =>
-                        setConfigState((prev) => ({
-                          ...prev,
-                          presetId: 'CUSTOM',
-                          drumLengthMeters: Math.max(100, Number(e.target.value) || 100),
-                        }))
-                      }
-                      className="w-full px-2.5 py-1.5 text-xs font-mono bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-blue-500"
-                     readOnly/>
-                  </div>
-                  <div>
-                    <label className="block text-[10.5px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
-                      Drum Reserve (m)
-                    </label>
-                    <input
-                      type="number"
-                      min={0}
-                      value={config.drumSafetyReserveMeters}
-                      onChange={(e) =>
-                        setConfigState((prev) => ({
-                          ...prev,
-                          presetId: 'CUSTOM',
-                          drumSafetyReserveMeters: Math.max(0, Number(e.target.value) || 0),
-                        }))
-                      }
-                      className="w-full px-2.5 py-1.5 text-xs font-mono bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-blue-500"
-                     readOnly/>
-                  </div>
-                  <div>
-                    <label className="block text-[10.5px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
-                      Default Slack (m)
-                    </label>
-                    <input
-                      type="number"
-                      min={0}
-                      value={config.chamberSlackMeters}
-                      onChange={(e) =>
-                        setConfigState((prev) => ({
-                          ...prev,
-                          presetId: 'CUSTOM',
-                          chamberSlackMeters: Math.max(0, Number(e.target.value) || 0),
-                        }))
-                      }
-                      className="w-full px-2.5 py-1.5 text-xs font-mono bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-blue-500"
-                     readOnly/>
-                  </div>
-                  <div>
-                    <label className="block text-[10.5px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
-                      Slack Every N
-                    </label>
-                    <input
-                      type="number"
-                      min={1}
-                      value={config.slackEveryNChambers}
-                      onChange={(e) =>
-                        setConfigState((prev) => ({
-                          ...prev,
-                          presetId: 'CUSTOM',
-                          slackEveryNChambers: Math.max(1, Number(e.target.value) || 1),
-                        }))
-                      }
-                      className="w-full px-2.5 py-1.5 text-xs font-mono bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-blue-500"
-                     readOnly/>
-                  </div>
-                  <div>
-                    <label className="block text-[10.5px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
-                      Joint Slack (m)
-                    </label>
-                    <input
-                      type="number"
-                      min={0}
-                      value={config.jointSpliceSlackMeters}
-                      onChange={(e) =>
-                        setConfigState((prev) => ({
-                          ...prev,
-                          presetId: 'CUSTOM',
-                          jointSpliceSlackMeters: Math.max(0, Number(e.target.value) || 0),
-                        }))
-                      }
-                      className="w-full px-2.5 py-1.5 text-xs font-mono bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-blue-500"
-                     readOnly/>
-                  </div>
-                  <div>
-                    <label className="block text-[10.5px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
-                      Site ODF (m)
-                    </label>
-                    <input
-                      type="number"
-                      min={0}
-                      value={config.odfSiteSlackMeters}
-                      onChange={(e) =>
-                        setConfigState((prev) => ({
-                          ...prev,
-                          presetId: 'CUSTOM',
-                          odfSiteSlackMeters: Math.max(0, Number(e.target.value) || 0),
-                        }))
-                      }
-                      className="w-full px-2.5 py-1.5 text-xs font-mono bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-blue-500"
-                     readOnly/>
-                  </div>
-                  <div>
-                    <label className="block text-[10.5px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
-                      Sag (%)
-                    </label>
-                    <input
-                      type="number"
-                      step={0.5}
-                      min={0}
-                      value={config.trenchSagPercent}
-                      onChange={(e) =>
-                        setConfigState((prev) => ({
-                          ...prev,
-                          presetId: 'CUSTOM',
-                          trenchSagPercent: Math.max(0, Number(e.target.value) || 0),
-                        }))
-                      }
-                      className="w-full px-2.5 py-1.5 text-xs font-mono bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-blue-500"
-                     readOnly/>
-                  </div>
+                <div className="rounded-md border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-3 text-[11px] text-slate-600 dark:text-slate-300">
+                  The calculator reads the approved project rule profile directly. Parameter edits and evidence records are maintained in the profile editor above.
                 </div>
 
                 {/* Summary Metric Strip */}
@@ -885,23 +708,13 @@ export const EngineeringSuitePanel: React.FC<EngineeringSuitePanelProps> = ({
                               {a.nodeId}
                             </td>
                             <td className="py-2 px-3">
-                              <button
-                                type="button"
-                                disabled={pkg.engineeringRuleProfile?.parameters.cable.jointPlacementMode.value !== 'manual'}
-                                onClick={() => handleToggleChamberJoint(a.nodeId, a.isJointBox)}
-                                className={`px-2 py-0.5 rounded border text-[11px] font-mono font-semibold transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${
-                                  a.isJointBox
-                                    ? 'border-amber-500/60 bg-amber-100 dark:bg-amber-900/50 text-amber-900 dark:text-amber-200'
-                                    : 'border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400 hover:border-slate-400 dark:hover:border-slate-500 hover:text-slate-900 dark:hover:text-white'
-                                }`}
-                                title={pkg.engineeringRuleProfile?.parameters.cable.jointPlacementMode.value === 'manual' ? "Toggle this engineer-selected joint location" : "Joint locations are calculated automatically under the approved rule profile"}
-                              >
-                                {a.isJointBox
-                                  ? `JOINT · ${a.jointCode || 'JO'}`
-                                  : a.isNearOdfSite
-                                    ? 'ODF Entry'
-                                    : 'Set Joint'}
-                              </button>
+                              <span className={`inline-block px-2 py-0.5 rounded border text-[11px] font-mono font-semibold ${
+                                a.isJointBox
+                                  ? 'border-amber-500/60 bg-amber-100 dark:bg-amber-900/50 text-amber-900 dark:text-amber-200'
+                                  : 'border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400'
+                              }`}>
+                                {a.isJointBox ? 'JOINT' : 'STANDARD'}
+                              </span>
                             </td>
                             <td className="py-2 px-3 text-right font-mono tabular-nums text-slate-700 dark:text-slate-300">
                               {a.trenchIntervalMeters}
