@@ -1,4 +1,5 @@
 import type {
+  DrawingGestureEvent,
   DrawingLayer,
   DrawingOperation,
   DrawingProcessTrace,
@@ -301,7 +302,10 @@ export function buildDrawingProcessTrace(
   };
 }
 
-export function summariseDrawingProcess(trace: DrawingProcessTrace) {
+export function summariseDrawingProcess(
+  trace: DrawingProcessTrace,
+  gestureEvents: DrawingGestureEvent[] = [],
+) {
   return {
     id: trace.id,
     sheetGroup: trace.sheetGroup,
@@ -326,5 +330,17 @@ export function summariseDrawingProcess(trace: DrawingProcessTrace) {
       symbolKind: operation.symbolKind,
       text: operation.text,
     })),
+    engineerRecordedActions: gestureEvents
+      .filter((event) => event.sheetGroup === trace.sheetGroup)
+      .sort((a, b) => a.sequence - b.sequence)
+      .map((event) => ({
+        sequence: event.sequence,
+        action: event.kind,
+        objectType: event.objectType,
+        symbolKind: event.symbolKind,
+        label: event.label,
+        hasPositionChange: event.toX !== undefined || event.toY !== undefined,
+        hasRoadGeometry: Boolean(event.points?.length),
+      })),
   };
 }
