@@ -9,6 +9,7 @@ import {
   createEmptyEngineeringRuleProfile,
   validateEngineeringRuleProfile,
 } from "../lib/engineeringRuleProfiles";
+import { getSourceProject, sourceProjectIdForPackage, type SourceArtifactRegistryEntry } from "../lib/sourceIntakeStore";
 
 type RuleGroup = keyof EngineeringRuleProfile["parameters"];
 type NumericRulePath = { group: RuleGroup; key: string; label: string; unit: string };
@@ -107,9 +108,8 @@ export const EngineeringRuleProfileEditor: React.FC<EngineeringRuleProfileEditor
   const [basis, setBasis] = useState<"source_explicit" | "engineer_approved">("engineer_approved");
   const [reviewer, setReviewer] = useState("");
   const [approvalNote, setApprovalNote] = useState("");
-  const [artifactId, setArtifactId] = useState("");
-  const [sourceFile, setSourceFile] = useState("");
-  const [sourceSha256, setSourceSha256] = useState("");
+  const [sourceArtifacts, setSourceArtifacts] = useState<SourceArtifactRegistryEntry[]>([]);
+  const [sourceArtifactId, setSourceArtifactId] = useState("");
   const [sourceRefs, setSourceRefs] = useState<Record<string, string>>({});
   const [manualJointSelection, setManualJointSelection] = useState<string[]>(
     pkg.manualJointPlacementDecision?.nodeIds ?? pkg.nodes.filter((node) => node.isJointBox).map((node) => node.id)
@@ -121,6 +121,29 @@ export const EngineeringRuleProfileEditor: React.FC<EngineeringRuleProfileEditor
       pkg.manualJointPlacementDecision?.nodeIds ?? pkg.nodes.filter((node) => node.isJointBox).map((node) => node.id)
     );
   }, [initialProfile, pkg.manualJointPlacementDecision?.nodeIds, pkg.nodes]);
+
+  useEffect(() => {
+    let cancelled = false;
+    const loadArtifacts = async () => {
+      const record = await getSourceProject(sourceProjectIdForPackage(pkg));
+      if (!cancelled) {
+        const items = (record?.source_documents ?? [])
+          .filter((document) => document.artifactRole && document.artifactRole !== "unassigned")
+          .map((document) => ({
+            id: document.id,
+            name: document.name,
+            format: document.format,
+            size_bytes: document.size_bytes,
+            sha256: document.sha256,
+            artifactRole: document.artifactRole,
+          }));
+        setSourceArtifacts(items);
+        if (sourceArtifactId && !items.some((item) => item.id === sourceArtifactId)) setSourceArtifactId("");
+      }
+    };
+    void loadArtifacts().catch(() => { if (!cancelled) setSourceArtifacts([]); });
+    return () => { cancelled = true; };
+  }, [pkg.id, pkg.meta.fibreCode, pkg.meta.projectTitle, sourceArtifactId]);
 
   const validation = useMemo(() => validateEngineeringRuleProfile(draft), [draft]);
   const missingCount = validation.issues.length;
@@ -212,13 +235,14 @@ export const EngineeringRuleProfileEditor: React.FC<EngineeringRuleProfileEditor
         if (parameter.status !== "candidate_unapproved" && parameter.status !== "missing") continue;
         if (basis === "source_explicit") {
           const sourceRef = sourceRefs[fieldPath]?.trim();
-          if (artifactId.trim() && sourceFile.trim() && sourceSha256.trim() && sourceRef) {
+          const sourceArtifact = sourceArtifacts.find((item) => item.id === sourceArtifactId);
+          if (sourceArtifact && sourceRef) {
             parameter.status = "source_explicit";
             parameter.sourceEvidence = [{
-              artifactId: artifactId.trim(),
-              sourceFile: sourceFile.trim(),
+              artifactId: sourceArtifact.id,
+              sourceFile: sourceArtifact.name,
               sourceRef,
-              sha256: sourceSha256.trim(),
+              sha256: sourceArtifact.sha256,
               note: approvalNote.trim() || undefined,
             }];
           } else {
@@ -305,20 +329,27 @@ export const EngineeringRuleProfileEditor: React.FC<EngineeringRuleProfileEditor
           <input className="mt-1 w-full rounded-md border border-slate-300 bg-white px-2 py-2" value={reviewer} onChange={(event) => setReviewer(event.target.value)} placeholder="Reviewer identity" />
         </label>
         {basis === "source_explicit" && (
-          <>
-            <label className="text-xs text-slate-700">
-              Source artifact ID
-              <input className="mt-1 w-full rounded-md border border-slate-300 bg-white px-2 py-2" value={artifactId} onChange={(event) => setArtifactId(event.target.value)} placeholder="Artifact ID from source manifest" />
+          <div className="md:col-span-2 space-y-2 rounded-md border border-slate-200 bg-white p-3">
+            <label className="block text-xs text-slate-700">
+              Select a source from this project's uploaded-artifact registry
+              <select className="mt-1 w-full rounded-md border border-slate-300 bg-white px-2 py-2" value={sourceArtifactId} onChange={(event) => setSourceArtifactId(event.target.value)}>
+                <option value="">Choose an uploaded source…</option>
+                {sourceArtifacts.map((artifact) => (
+                  <option key={artifact.id} value={artifact.id}>
+                    {artifact.name} · {artifact.format.toUpperCase()} · {artifact.artifactRole}
+                  </option>
+                ))}
+              </select>
             </label>
-            <label className="text-xs text-slate-700">
-              Source file name
-              <input className="mt-1 w-full rounded-md border border-slate-300 bg-white px-2 py-2" value={sourceFile} onChange={(event) => setSourceFile(event.target.value)} placeholder="e.g. operator specification.pdf" />
-            </label>
-            <label className="text-xs text-slate-700 md:col-span-2">
-              Source SHA-256
-              <input className="mt-1 w-full rounded-md border border-slate-300 bg-white px-2 py-2 font-mono text-[10px]" value={sourceSha256} onChange={(event) => setSourceSha256(event.target.value)} placeholder="SHA-256 fingerprint of the cited source file" />
-            </label>
-          </>
+            {sourceArtifacts.length === 0 && (
+              <p className="text-[10px] text-amber-800">No classified source artifacts are registered for this project yet. Upload and classify the operator/project source files in Training Studio first.</p>
+            )}
+            {sourceArtifactId && (
+              <p className="break-all text-[10px] text-slate-500">
+                Registry ID: {sourceArtifacts.find((item) => item.id === sourceArtifactId)?.id} · SHA-256: {sourceArtifacts.find((item) => item.id === sourceArtifactId)?.sha256}
+              </p>
+            )}
+          </div>
         )}
         {basis === "engineer_approved" && (
           <label className="text-xs text-slate-700 md:col-span-2">
