@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import type {
+  DrawingLayer,
   DrawingOperation,
   DrawingProcessTrace,
   EngineeringPackage,
@@ -119,6 +120,162 @@ function LayerPreview({
   );
 }
 
+function paintCanvasOperation(ctx: CanvasRenderingContext2D, operation: DrawingOperation): void {
+  ctx.save();
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  ctx.strokeStyle = operation.stroke ?? "#475569";
+  ctx.fillStyle = operation.fill ?? "none";
+  ctx.lineWidth = operation.strokeWidth ?? 1;
+
+  if (operation.kind === "draw-sheet-frame") {
+    ctx.fillStyle = operation.fill ?? "transparent";
+    ctx.strokeStyle = operation.stroke ?? "#0f172a";
+    ctx.lineWidth = operation.strokeWidth ?? 1;
+    ctx.fillRect(operation.x ?? 0, operation.y ?? 0, operation.width ?? 0, operation.height ?? 0);
+    ctx.strokeRect(operation.x ?? 0, operation.y ?? 0, operation.width ?? 0, operation.height ?? 0);
+  } else if (operation.kind === "draw-road" || operation.kind === "draw-route" || operation.kind === "draw-leader") {
+    const points = operation.points ?? [];
+    if (points.length > 1) {
+      ctx.beginPath();
+      ctx.moveTo(points[0].x, points[0].y);
+      for (const point of points.slice(1)) ctx.lineTo(point.x, point.y);
+      ctx.stroke();
+    }
+  } else if (operation.kind === "draw-symbol") {
+    const x = operation.x ?? 0;
+    const y = operation.y ?? 0;
+    const radius = operation.radius ?? 7;
+    ctx.beginPath();
+    if (operation.targetObjectType === "handhole" || operation.targetObjectType === "site") {
+      ctx.rect(x - radius, y - radius, radius * 2, radius * 2);
+    } else if (operation.targetObjectType === "crossing") {
+      ctx.moveTo(x, y - radius - 2);
+      ctx.lineTo(x + radius + 2, y);
+      ctx.lineTo(x, y + radius + 2);
+      ctx.lineTo(x - radius - 2, y);
+      ctx.closePath();
+    } else {
+      ctx.arc(x, y, radius, 0, Math.PI * 2);
+    }
+    if (operation.fill && operation.fill !== "none") ctx.fill();
+    ctx.stroke();
+  } else if (operation.kind === "draw-label" || operation.kind === "draw-annotation") {
+    ctx.translate(operation.x ?? 0, operation.y ?? 0);
+    if (operation.rotation) ctx.rotate((operation.rotation * Math.PI) / 180);
+    ctx.fillStyle = operation.fill ?? "#0f172a";
+    ctx.font = `${operation.fontSize ?? 11}px Arial, sans-serif`;
+    ctx.fillText(operation.text ?? "", 0, 0);
+  }
+  ctx.restore();
+}
+
+function drawVideoLayerPanel(
+  ctx: CanvasRenderingContext2D,
+  layers: DrawingLayer[],
+  activeLayerId: string | undefined,
+  progress: number,
+  total: number,
+  finalFrame = false,
+): void {
+  ctx.fillStyle = "#0f172a";
+  ctx.fillRect(1350, 0, 570, 1080);
+  ctx.fillStyle = "#e2e8f0";
+  ctx.font = "bold 30px Arial, sans-serif";
+  ctx.fillText(finalFrame ? "FINAL LAYER STACK" : "DRAWING LAYERS", 1390, 82);
+  ctx.fillStyle = "#94a3b8";
+  ctx.font = "18px Arial, sans-serif";
+  ctx.fillText(finalFrame ? "Separated in 3D space" : "Layer order · English labels", 1390, 118);
+  layers.forEach((layer, index) => {
+    const y = 190 + index * 105;
+    const active = !finalFrame && layer.id === activeLayerId;
+    ctx.fillStyle = active ? "#1d4ed8" : "#1e293b";
+    ctx.fillRect(1380, y - 34, 500, 78);
+    ctx.fillStyle = layer.color;
+    ctx.fillRect(1400, y - 10, 22, 22);
+    ctx.fillStyle = "#f8fafc";
+    ctx.font = "bold 18px Arial, sans-serif";
+    ctx.fillText(layer.name, 1440, y);
+    ctx.fillStyle = "#cbd5e1";
+    ctx.font = "14px Arial, sans-serif";
+    ctx.fillText(layer.description.slice(0, 52), 1440, y + 24);
+  });
+  if (!finalFrame) {
+    ctx.fillStyle = "#f8fafc";
+    ctx.font = "bold 19px Arial, sans-serif";
+    ctx.fillText("TIMELAPSE", 1390, 1000);
+    ctx.font = "18px Arial, sans-serif";
+    ctx.fillStyle = "#cbd5e1";
+    ctx.fillText(`Operation ${progress} / ${total}`, 1390, 1035);
+  }
+}
+
+function drawVideoFrame(
+  canvas: HTMLCanvasElement,
+  trace: DrawingProcessTrace,
+  operationCount: number,
+): void {
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("Canvas 2D is unavailable for video export.");
+  ctx.fillStyle = "#f1f5f9";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.save();
+  ctx.setTransform(0.92, 0, 0, 0.92, 16, 58);
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(0, 0, trace.viewBox.width, trace.viewBox.height);
+  trace.operations.slice(0, operationCount).forEach((operation) => paintCanvasOperation(ctx, operation));
+  ctx.restore();
+  const active = trace.operations[Math.min(operationCount, Math.max(0, trace.operations.length - 1))];
+  drawVideoLayerPanel(
+    ctx,
+    trace.layers,
+    active?.layerId,
+    operationCount,
+    trace.operations.length,
+  );
+}
+
+function drawExplodedVideoFrame(canvas: HTMLCanvasElement, trace: DrawingProcessTrace): void {
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("Canvas 2D is unavailable for video export.");
+  ctx.fillStyle = "#e2e8f0";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.fillStyle = "#0f172a";
+  ctx.font = "bold 38px Arial, sans-serif";
+  ctx.fillText("How the drawing layers combine", 64, 70);
+
+  trace.layers.forEach((layer, index) => {
+    const layerCanvas = document.createElement("canvas");
+    layerCanvas.width = 720;
+    layerCanvas.height = 510;
+    const layerCtx = layerCanvas.getContext("2d");
+    if (!layerCtx) return;
+    layerCtx.fillStyle = "#ffffff";
+    layerCtx.fillRect(0, 0, layerCanvas.width, layerCanvas.height);
+    layerCtx.save();
+    layerCtx.scale(0.5, 0.5);
+    trace.operations.filter((operation) => operation.layerId === layer.id)
+      .forEach((operation) => paintCanvasOperation(layerCtx, operation));
+    layerCtx.restore();
+
+    const x = 110 + index * 42;
+    const y = 135 + index * 55;
+    ctx.save();
+    ctx.shadowColor = "rgba(15, 23, 42, 0.28)";
+    ctx.shadowBlur = 20;
+    ctx.shadowOffsetX = 8;
+    ctx.shadowOffsetY = 12;
+    ctx.transform(1, 0.08, -0.18, 0.82, x, y);
+    ctx.drawImage(layerCanvas, 0, 0, 650, 460);
+    ctx.restore();
+    ctx.fillStyle = "#0f172a";
+    ctx.font = "bold 17px Arial, sans-serif";
+    ctx.fillText(layer.name, 1040, 185 + index * 100);
+  });
+
+  drawVideoLayerPanel(ctx, trace.layers, undefined, trace.operations.length, trace.operations.length, true);
+}
+
 export const DrawingProcessStudio: React.FC<Props> = ({ pkg, sheetGroup, sheetNumber, onSaveTrace }) => {
   const generatedTrace = useMemo(() => buildDrawingProcessTrace(pkg, sheetGroup, { sheetNumber }), [pkg, sheetGroup, sheetNumber]);
   const savedTrace = pkg.drawingProcessTraces?.find((item) =>
@@ -132,6 +289,8 @@ export const DrawingProcessStudio: React.FC<Props> = ({ pkg, sheetGroup, sheetNu
   const [showExploded, setShowExploded] = useState(false);
   const [reviewer, setReviewer] = useState("");
   const [approvalNote, setApprovalNote] = useState("");
+  const [exportingVideo, setExportingVideo] = useState(false);
+  const [exportNotice, setExportNotice] = useState<string | null>(null);
 
   useEffect(() => {
     setProgress(0);
@@ -190,6 +349,57 @@ export const DrawingProcessStudio: React.FC<Props> = ({ pkg, sheetGroup, sheetNu
     });
   };
 
+  const exportTimelapseVideo = async () => {
+    if (typeof MediaRecorder === "undefined" || !HTMLCanvasElement.prototype.captureStream) {
+      setExportNotice("This browser does not support WebM recording. Use the in-app replay or export the operation JSON.");
+      return;
+    }
+    setExportingVideo(true);
+    setExportNotice(null);
+    const canvas = document.createElement("canvas");
+    canvas.width = 1920;
+    canvas.height = 1080;
+    const stream = canvas.captureStream(12);
+    const mimeType = [
+      "video/webm;codecs=vp9",
+      "video/webm;codecs=vp8",
+      "video/webm",
+    ].find((candidate) => MediaRecorder.isTypeSupported(candidate));
+    const recorder = mimeType
+      ? new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 3_000_000 })
+      : new MediaRecorder(stream);
+    const chunks: BlobPart[] = [];
+    const recording = new Promise<Blob>((resolve, reject) => {
+      recorder.ondataavailable = (event) => { if (event.data.size > 0) chunks.push(event.data); };
+      recorder.onerror = () => reject(new Error("Browser video recording failed."));
+      recorder.onstop = () => resolve(new Blob(chunks, { type: recorder.mimeType || "video/webm" }));
+    });
+    try {
+      recorder.start();
+      for (let index = 0; index <= trace.operations.length; index++) {
+        drawVideoFrame(canvas, trace, index);
+        await new Promise((resolve) => window.setTimeout(resolve, 95));
+      }
+      drawExplodedVideoFrame(canvas, trace);
+      await new Promise((resolve) => window.setTimeout(resolve, 1800));
+      recorder.stop();
+      const video = await recording;
+      const url = URL.createObjectURL(video);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = `fibredraft-sheet-${trace.sheetNumber}-drawing-timelapse.webm`;
+      anchor.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 2000);
+      setExportNotice("Timelapse video exported with the layer list and final exploded stack.");
+    } catch (error) {
+      if (recorder.state !== "inactive") recorder.stop();
+      setExportNotice(error instanceof Error ? error.message : String(error));
+    } finally {
+      stream.getTracks().forEach((track) => track.stop());
+      setExportingVideo(false);
+    }
+  };
+
   const downloadTrace = () => {
     const blob = new Blob([JSON.stringify(trace, null, 2)], { type: "application/json" });
     const url = URL.createObjectURL(blob);
@@ -217,6 +427,9 @@ export const DrawingProcessStudio: React.FC<Props> = ({ pkg, sheetGroup, sheetNu
             {approved ? "Engineer approved" : "Candidate trace"}
           </span>
           <button type="button" onClick={downloadTrace} className="rounded-md border border-slate-300 dark:border-slate-700 px-3 py-2 text-[11px] font-semibold">Export operation JSON</button>
+          <button type="button" disabled={exportingVideo} onClick={() => void exportTimelapseVideo()} className="rounded-md bg-violet-700 px-3 py-2 text-[11px] font-semibold text-white disabled:opacity-50">
+            {exportingVideo ? "Rendering video…" : "Export timelapse video"}
+          </button>
           <button type="button" onClick={() => setShowExploded((value) => !value)} className="rounded-md bg-slate-900 dark:bg-blue-600 px-3 py-2 text-[11px] font-semibold text-white">
             {showExploded ? "Hide 3D layer stack" : "Explode layers in 3D"}
           </button>
@@ -299,6 +512,12 @@ export const DrawingProcessStudio: React.FC<Props> = ({ pkg, sheetGroup, sheetNu
                   </div>
                 ))}
               </div>
+            </div>
+          )}
+
+          {exportNotice && (
+            <div className="rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-[10px] text-slate-700 dark:text-slate-300">
+              {exportNotice}
             </div>
           )}
 
