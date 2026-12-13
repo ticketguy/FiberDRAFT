@@ -49,8 +49,44 @@ export interface FullEngineeringTaskBuild {
 }
 
 function cleanSourceDocument(document: ExtractedSourceDocument): Record<string, unknown> {
-  const { original_file: _originalFile, ...metadata } = document;
-  return metadata;
+  const { original_file: _originalFile, visualAssets, ...metadata } = document;
+  return {
+    ...metadata,
+    visualAssets: visualAssets?.map(({ blob: _blob, ...asset }) => asset),
+  };
+}
+
+function safeMediaName(value: string): string {
+  return value.replace(/[^a-zA-Z0-9._-]/g, "_");
+}
+
+function getPromptVisualAssets(documents: ExtractedSourceDocument[], projectId: string) {
+  return documents.flatMap((document) => (document.visualAssets ?? [])
+    .filter((asset) => asset.blob.size > 0)
+    .map((asset) => {
+      const sequence = document.visualSequence;
+      const group = sequence?.groupId || asset.sequenceGroupId || document.id;
+      const index = sequence?.index ?? asset.sequenceIndex ?? asset.pageNumber ?? 1;
+      const viewKind = sequence?.viewKind ?? (asset.kind === "drawing_page_render" ? "drawing_page" : "google_earth_overview");
+      const mediaPath = "media/" + projectId + "/" + asset.sha256.slice(0, 12) + "_" + safeMediaName(asset.name);
+      return {
+        document,
+        asset,
+        mediaPath,
+        group,
+        index,
+        viewKind,
+      };
+    }))
+    .sort((a, b) => a.group.localeCompare(b.group) || a.index - b.index || a.asset.name.localeCompare(b.asset.name));
+}
+
+function messageTextContent(content: string | Array<Record<string, unknown>>): string {
+  if (typeof content === "string") return content;
+  return content
+    .filter((block) => block.type === "text" && typeof block.text === "string")
+    .map((block) => String(block.text))
+    .join("\n");
 }
 
 function ensureObject(value: unknown, label: string): Record<string, unknown> {
@@ -91,22 +127,47 @@ function createTaskRow(args: {
 
   // Only source-side artifacts enter messages. Output drawings are kept as
   // target evidence in metadata and in the portable source bundle.
+  const visualAssets = getPromptVisualAssets(modelInputDocuments, input.projectId);
   const prompt = {
-    schema: "fibredraft.full_engineering_task_prompt.v2",
+    schema: "fibredraft.full_engineering_task_prompt.v3_multimodal",
     task_type: taskType,
     instruction,
     source_artifacts: modelInputDocuments.map(cleanSourceDocument),
+    visual_sequence_instructions: visualAssets.map((item) => ({
+      asset_id: item.asset.id,
+      sequence_group: item.group,
+      sequence_index: item.index,
+      view_kind: item.viewKind,
+      media_path: item.mediaPath,
+      source_artifact_id: item.document.id,
+      source_reference: item.asset.pageNumber ? "page " + item.asset.pageNumber : item.document.name,
+    })),
     manual_source_transcriptions: input.manualEvidence.filter((fragment) =>
       modelInputDocuments.some((document) => document.name === fragment.source_file)
     ),
     engineering_observations: input.engineeringObservations ?? [],
     input: sourceInput,
-    response_format: "Return one JSON object matching the task contract. Do not invent coordinates, measurements, chainage, cable quantities, optical-loss values, material quantities, or CAD geometry. Select or describe engineering intent only.",
+    response_format: "Return one JSON object matching the task contract. Use the ordered source images as visual evidence. Do not invent coordinates, measurements, chainage, cable quantities, optical-loss values, material quantities, or CAD geometry. Select or describe engineering intent only.",
   };
+  const userText = JSON.stringify(prompt);
+  const userContent: string | Array<Record<string, unknown>> = visualAssets.length
+    ? [
+        { type: "text", text: userText },
+        ...visualAssets.map((item) => ({
+          type: "image",
+          image: item.mediaPath,
+          alt: item.asset.name,
+          sequence_group: item.group,
+          sequence_index: item.index,
+          view_kind: item.viewKind,
+          source_artifact_id: item.document.id,
+        })),
+      ]
+    : userText;
 
   return {
     messages: [
-      { role: "user", content: JSON.stringify(prompt) },
+      { role: "user", content: userContent },
       { role: "assistant", content: JSON.stringify(target) },
     ],
     metadata: {
@@ -130,6 +191,21 @@ function createTaskRow(args: {
       target_artifact_ids: targetArtifactIds,
       source_artifact_roles: modelInputDocuments.map((document) => getArtifactRole(document)),
       target_artifact_roles: targetDocuments.map((document) => getArtifactRole(document)),
+      visual_sequence_manifest: modelInputDocuments.filter((document) => (document.visualAssets ?? []).length > 0).map((document) => ({
+        source_artifact_id: document.id,
+        sequence: document.visualSequence ?? null,
+        assets: (document.visualAssets ?? []).map(({ blob: _blob, ...asset }) => asset),
+        related_output_artifact_id: document.visualSequence?.relatedOutputArtifactId ?? null,
+        related_output_page: document.visualSequence?.relatedOutputPage ?? null,
+      })),
+      model_visual_assets: visualAssets.map((item) => ({
+        media_path: item.mediaPath,
+        source_artifact_id: item.document.id,
+        asset_id: item.asset.id,
+        sequence_group: item.group,
+        sequence_index: item.index,
+        view_kind: item.viewKind,
+      })),
       target_input_leakage_check: targetInputLeakageCheck ? "passed" : "failed",
       source_evidence_complete: false,
       reviewed_task_scope: false,
@@ -186,11 +262,11 @@ function validatePlanningTarget(
 
 function parseTaskPayload(row: RouteTopologyRow, role: "user" | "assistant"): Record<string, unknown> {
   const message = row.messages?.find((item) => item.role === role);
-  if (!message || typeof message.content !== "string") {
-    throw new Error(String(row.metadata?.pair_id ?? "Unknown row") + ": missing " + role + " message.");
-  }
+  if (!message) throw new Error(String(row.metadata?.pair_id ?? "Unknown row") + ": missing " + role + " message.");
+  const text = messageTextContent(message.content);
+  if (!text) throw new Error(String(row.metadata?.pair_id ?? "Unknown row") + ": " + role + " message has no text payload.");
   let value: unknown;
-  try { value = JSON.parse(message.content); } catch {
+  try { value = JSON.parse(text); } catch {
     throw new Error(String(row.metadata?.pair_id ?? "Unknown row") + ": " + role + " message is not valid JSON.");
   }
   return ensureObject(value, role + " payload");
@@ -251,7 +327,8 @@ export function validateFullEngineeringTaskContract(row: RouteTopologyRow): void
   if (row.metadata.target_input_leakage_check !== "passed") {
     throw new Error(pairId + ": target/input leakage check has not passed.");
   }
-  const promptText = row.messages.find((message) => message.role === "user")?.content ?? "";
+  const promptContent = row.messages.find((message) => message.role === "user")?.content ?? "";
+  const promptText = messageTextContent(promptContent);
   const targetManifest = Array.isArray(row.metadata.target_artifact_manifest) ? row.metadata.target_artifact_manifest as Array<Record<string, unknown>> : [];
   for (const artifact of targetManifest) {
     for (const sensitiveRef of [artifact.artifact_id, artifact.sha256, artifact.filename]) {
