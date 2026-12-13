@@ -1518,7 +1518,7 @@ export default function App() {
             </button>
             <button
               type="button"
-              onClick={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))
+              onClick={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
               className="p-1.5 rounded-md border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/70 text-slate-600 dark:text-amber-300 hover:bg-slate-50 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-amber-200 transition-colors"
               title={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
               aria-label={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
@@ -1845,7 +1845,7 @@ export default function App() {
                 <div className="flex items-center gap-1.5 shrink-0 border-l border-slate-200 pl-2 dark:border-slate-800">
                   <button
                     type="button"
-                    onClick={() => setZoom((z) => Math.max(0.5, Number((z - 0.15).toFixed(2))))
+                    onClick={() => setZoom((z) => Math.max(0.5, Number((z - 0.15).toFixed(2))))}
                     className="p-1.5 rounded text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
                     aria-label="Zoom out"
                   >
