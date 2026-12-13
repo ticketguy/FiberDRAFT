@@ -457,7 +457,7 @@ export function computeScheduledGeographicQa(
 }
 
 export async function extractSourceDocument(file: File): Promise<ExtractedSourceDocument> {
-  const extension = file.name.split(".").pop()?.toLowerCase() as SourceFormat | undefined;
+  const extension = file.name.split(".").pop()?.toLowerCase();
   const isVisualImage = ["png", "jpg", "jpeg", "webp"].includes(extension ?? "");
   const normalizedExtension: SourceFormat | undefined = isVisualImage ? "image" : extension;
   if (!["vsdx", "pdf", "kmz", "kml", "image"].includes(normalizedExtension ?? "")) {
