@@ -272,7 +272,7 @@ class LocalDatasetTests(unittest.TestCase):
                 },
             ]
             path = root / "train.jsonl"
-            path.write_text(json.dumps(row) + "\\n", encoding="utf-8")
+            path.write_text(json.dumps(row) + "\n", encoding="utf-8")
             loaded = read_messages_jsonl(path)
             self.assertEqual(len(loaded), 1)
             self.assertEqual(loaded[0]["messages"][0]["content"][1]["sequence_index"], 1)
@@ -287,7 +287,7 @@ class LocalDatasetTests(unittest.TestCase):
                 {"type": "image", "image": "media/missing/page-1.png"},
             ]
             path = root / "train.jsonl"
-            path.write_text(json.dumps(row) + "\\n", encoding="utf-8")
+            path.write_text(json.dumps(row) + "\n", encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "referenced image is missing"):
                 read_messages_jsonl(path)
 
@@ -301,7 +301,7 @@ class LocalDatasetTests(unittest.TestCase):
                 {"type": "image", "image": "../outside.png"},
             ]
             path = root / "train.jsonl"
-            path.write_text(json.dumps(row) + "\\n", encoding="utf-8")
+            path.write_text(json.dumps(row) + "\n", encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "unsafe media path"):
                 read_messages_jsonl(path)
 
