@@ -652,8 +652,19 @@ export interface DrumSection {
   exceedsDrumCapacity: boolean;
 }
 
+export interface EngineeringCalculationProvenance {
+  ruleProfileId: string;
+  ruleProfileVersion: number;
+  algorithmId: string;
+  algorithmVersion: string;
+  inputPackageId: string;
+  inputRevisionLabel?: string;
+  acceptedRuleProfile: true;
+}
+
 export interface CableDrumPlan {
   config: CableCalculatorConfig;
+  provenance: EngineeringCalculationProvenance;
   totalTrenchMeters: number;
   totalSagAllowanceMeters: number;
   totalChamberSlackMeters: number;
@@ -717,6 +728,7 @@ export interface OpticalLinkBudget {
 
 export interface NetworkTopologyReport {
   topologyType: 'LINEAR' | 'BRANCHED_TREE' | 'RING' | 'MULTI_SEGMENT';
+  provenance: EngineeringCalculationProvenance;
   fiberCount: number;
   tubeCount: number;
   junctions: TopologyJunction[];
@@ -758,6 +770,7 @@ export interface BoqCategorySummary {
 }
 
 export interface BoqReport {
+  provenance: EngineeringCalculationProvenance;
   projectTitle: string;
   stage: DesignStage;
   generatedAt: string;
