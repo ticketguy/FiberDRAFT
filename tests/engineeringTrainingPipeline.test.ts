@@ -69,6 +69,7 @@ const kmzInventory: KmzSourceInventory = {
     longitude: 7.02,
     lifecycle_status: "supplied",
   }],
+  duplicate_asset_groups: [],
   crossings: [{
     id: "kmz-crossing-1",
     source_ref: "T1001_T1002.kmz#crossing=1",
