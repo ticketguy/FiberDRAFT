@@ -533,6 +533,7 @@ export interface DrawingProcessTrace {
   sheetTitle: string;
   viewBox: { width: number; height: number };
   compilerVersion: string;
+  sourcePackageUpdatedAt: string;
   origin: "compiler_reconstruction" | "engineer_recorded";
   approvalStatus: "candidate" | "engineer_approved";
   layers: DrawingLayer[];
