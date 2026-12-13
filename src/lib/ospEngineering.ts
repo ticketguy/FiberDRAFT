@@ -8,6 +8,7 @@ import {
   DrumSection,
   EngineeringPackage,
   HandholeNode,
+  TowerSite,
   NetworkTopologyReport,
   NodeCableAllocation,
   OpticalLinkBudget,
@@ -54,10 +55,7 @@ export function parseFiberCount(cableSpec: string): number | null {
  * - Predicted Joint Box (JO1, JO2, ...) placement at the last feasible chamber
  *   before cumulative cable consumption exceeds `drumLengthMeters - drumSafetyReserveMeters`.
  */
-export function calculateCableAndDrumPlan(
-  pkg: EngineeringPackage,
-  inputConfig?: Pick<CableCalculatorConfig, 'manualJointNodeIds'>
-): CableDrumPlan {
+export function calculateCableAndDrumPlan(pkg: EngineeringPackage): CableDrumPlan {
   const rules = requireApprovedEngineeringRuleProfile(pkg.engineeringRuleProfile);
   const profile = pkg.engineeringRuleProfile!;
   const modeParameter = profile.parameters.cable.jointPlacementMode;
@@ -114,8 +112,6 @@ export function calculateCableAndDrumPlan(
     trenchSagPercent: rules.cable.trenchSagPercent,
     drumSafetyReserveMeters: rules.cable.drumSafetyReserveMeters,
     jointPlacementMode: jointMode,
-    manualJointNodeIds: inputConfig?.manualJointNodeIds ?? pkg.cableConfig?.manualJointNodeIds ?? [],
-    customNodeSlacks: {},
   };
 
   const drumCap = Math.round(config.drumLengthMeters);
@@ -128,14 +124,26 @@ export function calculateCableAndDrumPlan(
   const jointSlack = Math.round(config.jointSpliceSlackMeters);
   const halfJointSlack = Math.round(jointSlack / 2);
   const odfSlack = Math.round(config.odfSiteSlackMeters);
-  const manualJointSet = new Set(config.manualJointNodeIds || []);
-  const knownNodeIds = new Set(pkg.nodes.map((node) => node.id));
-  const unknownManualJoints = [...manualJointSet].filter((nodeId) => !knownNodeIds.has(nodeId));
-  if (unknownManualJoints.length) {
-    throw new Error('Manual joint placement references unknown chamber IDs: ' + unknownManualJoints.join(', '));
-  }
-  if (jointMode === 'manual' && manualJointSet.size === 0) {
-    throw new Error('Manual joint placement is approved but no chamber locations have been selected.');
+  const manualJointSet = new Set<string>();
+  if (jointMode === 'manual') {
+    const decision = pkg.manualJointPlacementDecision;
+    if (
+      !decision ||
+      decision.status !== 'engineer_approved' ||
+      !decision.approvedBy?.trim() ||
+      !decision.approvedAt?.trim() ||
+      !decision.note?.trim() ||
+      !Array.isArray(decision.nodeIds) ||
+      decision.nodeIds.length === 0
+    ) {
+      throw new Error('Manual joint placement requires a separately engineer-approved list of chamber IDs and an approval note.');
+    }
+    for (const nodeId of decision.nodeIds) manualJointSet.add(nodeId);
+    const knownNodeIds = new Set(pkg.nodes.map((node) => node.id));
+    const unknownManualJoints = [...manualJointSet].filter((nodeId) => !knownNodeIds.has(nodeId));
+    if (unknownManualJoints.length) {
+      throw new Error('Manual joint placement references unknown chamber IDs: ' + unknownManualJoints.join(', '));
+    }
   }
 
   const odfSites = pkg.sites.filter((site) => site.hasOdf);
@@ -418,10 +426,9 @@ export function calculateCableAndDrumPlan(
  * - Preserves `verified: false` on proposed / auto-generated chambers!
  */
 export function applyCableDrumPlanToPackage(
-  pkg: EngineeringPackage,
-  inputConfig?: Pick<CableCalculatorConfig, "manualJointNodeIds">
+  pkg: EngineeringPackage
 ): { pkg: EngineeringPackage; plan: CableDrumPlan } {
-  const plan = calculateCableAndDrumPlan(pkg, inputConfig);
+  const plan = calculateCableAndDrumPlan(pkg);
   const allocMap = new Map<string, NodeCableAllocation>();
   for (const a of plan.nodeAllocations) {
     allocMap.set(a.nodeId, a);
