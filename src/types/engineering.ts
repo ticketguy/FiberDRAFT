@@ -148,6 +148,7 @@ export type FiberSpliceOperation = "ODF_TERMINATION" | "JOINT_STRAIGHT" | "BRANC
 export interface FiberSiteAllocation {
   id: string;
   routeId: string;
+  routeGeometryId: string;
   siteId: string;
   role: FiberAllocationRole;
   portLabel: string;
@@ -159,6 +160,7 @@ export interface FiberSiteAllocation {
 export interface FiberSpliceEvent {
   id: string;
   routeId: string;
+  routeGeometryId: string;
   locationId: string;
   locationType: "ODF_SITE" | "JOINT_BOX";
   operation: FiberSpliceOperation;
@@ -172,6 +174,8 @@ export interface FiberSpliceEvent {
 
 export interface FiberAllocationPlan {
   version: number;
+  ruleProfileId: string;
+  ruleProfileVersion: number;
   fiberCount: number;
   allocations: FiberSiteAllocation[];
   spliceEvents: FiberSpliceEvent[];
@@ -194,6 +198,7 @@ export type RoadSurfaceType =
 export interface RoadSurfaceSection {
   id: string;
   routeId: string;
+  routeGeometryId: string;
   chainageStartMeters: number;
   chainageEndMeters: number;
   surfaceType: RoadSurfaceType;
