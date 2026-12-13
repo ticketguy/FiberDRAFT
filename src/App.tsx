@@ -1724,7 +1724,7 @@ export default function App() {
                   `Current chainage: ${object.chainage} metres.`,
                   `Engineer instruction: ${instruction}`,
                   'Apply the smallest valid engineering change to the selected object and only the directly dependent elements required by that change. Preserve all unrelated geometry, approved user edits, route topology, and source provenance. Do not invent field-verified information. If the requested correction cannot be safely represented by the current refinement tools, explain the limitation instead of guessing.',
-                ].join('\\n');
+                ].join('\n');
                 void handleRefineWithPrompt(correctionPrompt).finally(() => {
                   setPkg((previous) => appendDrawingGesture({
                     ...previous,
