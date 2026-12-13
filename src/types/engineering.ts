@@ -526,6 +526,31 @@ export interface DrawingOperation {
   durationMs: number;
 }
 
+export type DrawingGestureKind =
+  | "move-object"
+  | "place-symbol"
+  | "add-landmark"
+  | "edit-label"
+  | "delete-object"
+  | "draw-road";
+
+export interface DrawingGestureEvent {
+  id: string;
+  sequence: number;
+  sheetGroup: number;
+  kind: DrawingGestureKind;
+  objectId?: string;
+  objectType?: SceneObject["type"];
+  symbolKind?: AssetSymbolKind;
+  fromX?: number;
+  fromY?: number;
+  toX?: number;
+  toY?: number;
+  label?: string;
+  points?: Array<{ x: number; y: number }>;
+  createdAt: string;
+}
+
 export interface DrawingProcessTrace {
   id: string;
   sheetGroup: number;
@@ -625,6 +650,7 @@ export interface EngineeringPackage {
   fiberAllocationPlan?: FiberAllocationPlan;
   roadSurfaceSections?: RoadSurfaceSection[];
   drawingProcessTraces?: DrawingProcessTrace[];
+  drawingGestureEvents?: DrawingGestureEvent[];
   boqCurrency?: string;
   boqOverrides?: Record<
     string,
