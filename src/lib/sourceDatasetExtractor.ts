@@ -93,6 +93,12 @@ function uniqueStrings(values: string[], limit = 120): string[] {
   return out;
 }
 
+function messageText(content: string | Array<Record<string, unknown>>): string {
+  if (typeof content === 'string') return content;
+  return content.filter((block) => block.type === 'text' && typeof block.text === 'string')
+    .map((block) => String(block.text)).join("\\n");
+}
+
 function formatSourceRowRecord(
   format: TrainingExportFormat,
   promptPayload: Record<string, unknown>,
@@ -349,7 +355,7 @@ export function buildExtractedSourceProjectRows(
   const insight = summarizeSourceProject(project);
   const normalizedEvidence = buildNormalizedEvidenceForProject(project) as Record<string, any>;
 
-  const drawingDocs = project.source_documents.filter((d) => d.format === 'vsdx' || d.format === 'pdf');
+  const drawingDocs = project.source_documents.filter((d) => d.format === 'vsdx' || d.format === 'pdf') as unknown as Array<Omit<ExtractedSourceDocument, 'original_file'>>;
   const kmzDocs = project.source_documents.filter((d) => d.format === 'kmz' || d.format === 'kml');
   const pageBreakdown = groupFragmentsByPage(drawingDocs, project.manual_evidence);
 
@@ -520,8 +526,8 @@ export function buildExtractedSourceProjectRows(
     const assistantMsg = approved.messages?.find((m) => m.role === 'assistant')?.content;
     if (!userMsg || !assistantMsg) continue;
     try {
-      const parsedPrompt = JSON.parse(userMsg) as Record<string, unknown>;
-      const parsedTarget = JSON.parse(assistantMsg) as Record<string, unknown>;
+      const parsedPrompt = JSON.parse(messageText(userMsg)) as Record<string, unknown>;
+      const parsedTarget = JSON.parse(messageText(assistantMsg)) as Record<string, unknown>;
       const pairId = String(approved.metadata?.pair_id || `src_${projectSlug}__approved_route`);
       const taskType = String(approved.metadata?.task_type || 'approved_route_topology');
       rows.push({
