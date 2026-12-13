@@ -154,7 +154,8 @@ function validatePlanningTarget(
   } else if (taskType === "route_topology_plan") {
     const routes = target.routes;
     if (!Array.isArray(routes) || routes.length === 0) fail("routes must be a non-empty array.");
-    for (const [index, route] of routes.entries()) {
+    const routeRows = routes as unknown[];
+    for (const [index, route] of routeRows.entries()) {
       if (!route || typeof route !== "object" ||
           !String((route as Record<string, unknown>).routeId ?? "").trim() ||
           !String((route as Record<string, unknown>).aEndSiteId ?? "").trim() ||
@@ -172,8 +173,9 @@ function validatePlanningTarget(
   } else if (taskType === "sheet_composition_plan") {
     const sheets = target.sheetDescriptors;
     if (!Array.isArray(sheets) || sheets.length < 2) fail("sheetDescriptors must contain the cover/legend/map or other project sheet sequence.");
+    const sheetRows = sheets as unknown[];
     const seen = new Set<number>();
-    for (const [index, sheet] of sheets.entries()) {
+    for (const [index, sheet] of sheetRows.entries()) {
       if (!sheet || typeof sheet !== "object") fail("sheet descriptor " + (index + 1) + " must be an object.");
       const number = Number((sheet as Record<string, unknown>).sheetNumber);
       if (!Number.isInteger(number) || number < 1 || seen.has(number)) fail("sheet descriptors must have unique positive sheet numbers.");
@@ -278,8 +280,8 @@ export function buildFullEngineeringTaskRows(input: FullEngineeringTaskInput): F
   if (!pkg?.meta || !Array.isArray(pkg.routes) || !Array.isArray(pkg.nodes) || !Array.isArray(pkg.sites)) {
     throw new Error("The active FiberDraft package is incomplete and cannot be captured as a planning example.");
   }
-  const modelInputDocuments = roleCheck.modelInputs as ExtractedSourceDocument[];
-  const targetDocuments = roleCheck.designTargets as ExtractedSourceDocument[];
+  const modelInputDocuments = roleCheck.modelInputs;
+  const targetDocuments = roleCheck.designTargets;
   const sourceContext = {
     source_alignment_records: modelInputDocuments.flatMap((document) => document.alignments),
     source_site_identifiers: [...new Set(modelInputDocuments.flatMap((document) => document.named_site_ids))],
