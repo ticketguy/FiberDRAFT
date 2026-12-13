@@ -518,7 +518,14 @@ export const TrainingStudioPanel: React.FC<TrainingStudioPanelProps> = ({
         for (const docMeta of existingProject.source_documents) {
           const blobFile = existingFiles.get(docMeta.id);
           if (blobFile) {
-            existingFullDocs.push({ ...docMeta, original_file: blobFile });
+            existingFullDocs.push({
+              ...docMeta,
+              visualAssets: (docMeta.visualAssets ?? []).map((asset) => ({
+                ...asset,
+                blob: existingFiles.get(asset.id) ?? new Blob([], { type: asset.mediaType }),
+              })),
+              original_file: blobFile,
+            });
           }
         }
         const mergedDocs = [...existingFullDocs, ...extractedDocs];
@@ -580,7 +587,14 @@ export const TrainingStudioPanel: React.FC<TrainingStudioPanelProps> = ({
       const existingFiles = await getProjectSourceFiles(project.project_id);
       const docs: ExtractedSourceDocument[] = project.source_documents.flatMap((doc) => {
         const file = existingFiles.get(doc.id);
-        return file ? [{ ...doc, original_file: file }] : [];
+        return file ? [{
+          ...doc,
+          visualAssets: (doc.visualAssets ?? []).map((asset) => ({
+            ...asset,
+            blob: existingFiles.get(asset.id) ?? new Blob([], { type: asset.mediaType }),
+          })),
+          original_file: file,
+        }] : [];
       });
       const updated: StoredSourceProject = {
         ...project,
@@ -600,7 +614,14 @@ export const TrainingStudioPanel: React.FC<TrainingStudioPanelProps> = ({
       const remainingMeta = project.source_documents.filter((d) => d.id !== docId);
       const remainingDocs: ExtractedSourceDocument[] = remainingMeta.flatMap((doc) => {
         const file = existingFiles.get(doc.id);
-        return file ? [{ ...doc, original_file: file }] : [];
+        return file ? [{
+          ...doc,
+          visualAssets: (doc.visualAssets ?? []).map((asset) => ({
+            ...asset,
+            blob: existingFiles.get(asset.id) ?? new Blob([], { type: asset.mediaType }),
+          })),
+          original_file: file,
+        }] : [];
       });
       const updated: StoredSourceProject = {
         ...project,
