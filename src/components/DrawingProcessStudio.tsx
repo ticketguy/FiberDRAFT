@@ -439,6 +439,23 @@ export const DrawingProcessStudio: React.FC<Props> = ({ pkg, sheetGroup, sheetNu
     setPlaying(false);
   };
 
+  const groupSelect = (
+    <select
+      aria-label="Strip map group"
+      value={activeSheetGroup}
+      onChange={(event) => {
+        setPlaying(false);
+        setProgress(0);
+        setSelectedSheetGroup(Number(event.target.value));
+      }}
+      className="rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-2 text-[11px] font-semibold"
+    >
+      {availableSheetGroups.map((group) => (
+        <option key={group} value={group}>Strip {group}</option>
+      ))}
+    </select>
+  );
+
   return (
     <div className="h-full min-h-0 flex flex-col bg-slate-50 dark:bg-[#070b14] text-slate-900 dark:text-slate-100">
       <div className="shrink-0 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0d1322] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
