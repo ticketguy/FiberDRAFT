@@ -13,6 +13,7 @@ import json
 from pathlib import Path
 from typing import Any
 
+from PIL import Image
 import torch
 from peft import PeftModel
 from local_dataset import (
@@ -52,18 +53,36 @@ def _read_jsonl(path: Path) -> list[dict[str, Any]]:
     return read_messages_jsonl(path)
 
 
-def _to_text_content(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def _to_processor_content(messages: list[dict[str, Any]], dataset_root: Path) -> list[dict[str, Any]]:
     result: list[dict[str, Any]] = []
     for message in messages:
         content = message.get("content", "")
         if isinstance(content, str):
             content = [{"type": "text", "text": content}]
-        elif isinstance(content, list):
-            if any(not isinstance(block, dict) or block.get("type") != "text" for block in content):
-                raise ValueError("The first FiberDraft model benchmark accepts text-only inputs.")
-        else:
-            raise ValueError("Message content must be text.")
-        result.append({"role": message["role"], "content": content})
+        if not isinstance(content, list):
+            raise ValueError("Message content must be text or multimodal blocks.")
+        blocks = []
+        for block in content:
+            if not isinstance(block, dict):
+                raise ValueError("Every multimodal content block must be an object.")
+            if block.get("type") == "text" and isinstance(block.get("text"), str):
+                blocks.append({"type": "text", "text": block["text"]})
+            elif block.get("type") == "image" and isinstance(block.get("image"), str):
+                relative = Path(block["image"])
+                if relative.is_absolute() or ".." in relative.parts:
+                    raise ValueError("Unsafe image reference in test split.")
+                image_path = (dataset_root / relative).resolve()
+                try:
+                    image_path.relative_to(dataset_root.resolve())
+                except ValueError as exc:
+                    raise ValueError("Image reference escapes test dataset bundle.") from exc
+                if not image_path.is_file():
+                    raise FileNotFoundError("Missing test visual asset: " + str(image_path))
+                with Image.open(image_path) as image:
+                    blocks.append({"type": "image", "image": image.convert("RGB").copy()})
+            else:
+                raise ValueError("Unsupported multimodal content block.")
+        result.append({"role": message["role"], "content": blocks})
     return result
 
 
@@ -149,7 +168,7 @@ def main() -> int:
         task_type = row.get("metadata", {}).get("task_type", "unknown")
         per_task.setdefault(task_type, {"examples": 0, "json_valid": 0, "contract_valid": 0, "exact_match": 0})
         per_task[task_type]["examples"] += 1
-        prompt = _to_text_content(messages[:-1])
+        prompt = _to_processor_content(messages[:-1], test_path.parent)
         encoded = processor.apply_chat_template(
             prompt,
             tokenize=True,
