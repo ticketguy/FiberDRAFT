@@ -186,7 +186,7 @@ export const AiDirectorPanel: React.FC<AiDirectorPanelProps> = ({
   const currentDraftingStyle: DraftingStyle = pkg.meta.draftingStyle || 'VECTOR_URBAN';
 
   return (
-    <aside className="w-[368px] sm:w-[392px] max-w-[92vw] shrink-0 bg-slate-50 dark:bg-[#0a101c] border-l border-slate-200 dark:border-slate-800/90 flex flex-col h-full overflow-hidden no-print shadow-2xl shadow-slate-950/10 dark:shadow-black/40">
+    <aside className="workspace-drawer-panel w-[368px] sm:w-[392px] max-w-[92vw] shrink-0 bg-[#f8fafc] dark:bg-[#0a101c] border-l border-slate-200/90 dark:border-slate-800/90 flex flex-col h-full overflow-hidden no-print shadow-2xl shadow-slate-950/10 dark:shadow-black/40">
       {/* Mode Switch Header */}
       <div className="p-3.5 border-b border-slate-200 dark:border-slate-800/90 shrink-0 flex items-center gap-2 bg-white/90 dark:bg-[#0d1422]">
         <div className="grid grid-cols-2 flex-1 p-0.5 bg-slate-100 dark:bg-slate-950 rounded-md border border-slate-200 dark:border-slate-800">

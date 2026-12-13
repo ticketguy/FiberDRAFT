@@ -22,6 +22,7 @@ import {
   Sun,
   ZoomIn,
   ZoomOut,
+  Undo2,
 } from 'lucide-react';
 import {
   AssetLifecycleStatus,
@@ -1682,10 +1683,18 @@ export default function App() {
 
         {showLeftSidebar && (
           <div
-            className="fixed inset-y-0 left-0 z-40 flex h-full shadow-2xl lg:absolute lg:inset-y-0 lg:shadow-[18px_0_50px_-28px_rgba(0,0,0,0.55)]"
+            className="workspace-drawer workspace-drawer-left fixed inset-y-0 left-0 z-40 flex h-full shadow-2xl lg:absolute lg:inset-y-0 lg:shadow-[18px_0_50px_-28px_rgba(0,0,0,0.55)]"
             onMouseEnter={() => setShowLeftSidebar(true)}
             onMouseLeave={() => {
-              if (autoHidePanels && activeTool !== 'correct' && window.matchMedia('(min-width: 1024px)').matches) setShowLeftSidebar(false);
+              const inspectorNeedsPanel = editMode && Boolean(selectedObject);
+              if (
+                autoHidePanels &&
+                activeTool !== 'correct' &&
+                !inspectorNeedsPanel &&
+                window.matchMedia('(min-width: 1024px)').matches
+              ) {
+                setShowLeftSidebar(false);
+              }
             }}
           >
             <CadToolsSidebar
@@ -1807,25 +1816,27 @@ export default function App() {
                   </span>
                 </div>
 
-                <div className="flex items-center gap-2 shrink-0">
+                <div className="flex items-center gap-1.5 shrink-0 rounded-xl border border-slate-200/90 bg-slate-50/90 p-1 shadow-sm dark:border-slate-700/80 dark:bg-slate-900/80">
                   <button
                     type="button"
                     disabled={!isStripSheet}
                     onClick={() => {
-                      if (!editMode) setEditMode(true);
+                      setEditMode((wasEditing) => !wasEditing);
                       setActiveTool('select');
                       setSelectedObject(null);
+                      setDraftRoadPoints([]);
                     }}
-                    className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-[11px] font-bold transition ${
-                      editMode && activeTool === 'select'
-                        ? 'border-blue-500 bg-blue-600 text-white shadow-sm shadow-blue-600/20'
-                        : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-blue-300 hover:bg-blue-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:border-blue-700 dark:hover:bg-blue-950/40'
-                    }`}
-                    title="Select and move drawing objects"
+                    className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-[11px] font-bold transition ${
+                      editMode
+                        ? 'bg-blue-600 text-white shadow-sm shadow-blue-950/20'
+                        : 'text-slate-700 hover:bg-white hover:text-blue-700 dark:text-slate-200 dark:hover:bg-slate-800 dark:hover:text-sky-300'
+                    } disabled:cursor-not-allowed disabled:opacity-40`}
+                    title={editMode ? 'Exit drawing edit mode' : 'Enter drawing edit mode'}
                   >
                     <MousePointer2 className="h-3.5 w-3.5" />
-                    <span className="hidden sm:inline">Edit</span>
+                    <span className="hidden sm:inline">{editMode ? 'Exit edit' : 'Edit'}</span>
                   </button>
+                  <span className="h-5 w-px bg-slate-200 dark:bg-slate-700" />
                   <button
                     type="button"
                     disabled={!isStripSheet}
@@ -1835,19 +1846,28 @@ export default function App() {
                       setSelectedObject(null);
                       setShowLeftSidebar(true);
                     }}
-                    className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-[11px] font-bold transition ${
+                    className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-[11px] font-bold transition ${
                       editMode && activeTool === 'correct'
-                        ? 'border-violet-500 bg-violet-600 text-white shadow-sm shadow-violet-600/20'
-                        : 'border-violet-200 bg-violet-50 text-violet-800 hover:border-violet-400 hover:bg-violet-100 dark:border-violet-900 dark:bg-violet-950/40 dark:text-violet-200 dark:hover:border-violet-700'
-                    }`}
-                    title="Highlight an object and ask the AI for a focused correction"
+                        ? 'bg-violet-600 text-white shadow-sm shadow-violet-950/20'
+                        : 'text-violet-700 hover:bg-violet-50 dark:text-violet-300 dark:hover:bg-violet-950/50'
+                    } disabled:cursor-not-allowed disabled:opacity-40`}
+                    title="Highlight a drawing object and send a focused AI correction"
                   >
                     <Crosshair className="h-3.5 w-3.5" />
                     <span className="hidden sm:inline">AI Correct</span>
                   </button>
-                  <span className="hidden md:inline text-[10px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
-                    {editMode ? (activeTool === 'correct' ? 'Select an object to correct' : 'Edit mode') : 'Preview'}
-                  </span>
+                  <span className="h-5 w-px bg-slate-200 dark:bg-slate-700" />
+                  <button
+                    type="button"
+                    disabled={undoStack.length === 0}
+                    onClick={handleUndo}
+                    className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-2 text-[11px] font-semibold text-slate-600 transition hover:bg-white hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-35 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white"
+                    title="Undo last package change"
+                    aria-label="Undo last package change"
+                  >
+                    <Undo2 className="h-3.5 w-3.5" />
+                    <span className="hidden xl:inline">Undo</span>
+                  </button>
                 </div>
                 <div className="flex items-center gap-1.5 shrink-0 border-l border-slate-200 pl-2 dark:border-slate-800">
                   <button
@@ -1877,6 +1897,21 @@ export default function App() {
               </div>
 
               <div className="relative flex-1 overflow-auto drafting-canvas p-3 sm:p-6 lg:p-8 flex items-start justify-center">
+                {isStripSheet && editMode && (
+                  <div className="pointer-events-none absolute left-4 top-4 z-10 flex max-w-[min(70vw,560px)] items-center gap-2 rounded-xl border border-violet-300/70 bg-white/90 px-3 py-2 text-[11px] font-semibold text-slate-700 shadow-lg shadow-slate-900/10 backdrop-blur-md dark:border-violet-700/60 dark:bg-[#111827]/90 dark:text-slate-200">
+                    <span className="h-2 w-2 shrink-0 rounded-full bg-violet-500 shadow-[0_0_0_4px_rgba(139,92,246,0.14)]" />
+                    <span className="shrink-0 uppercase tracking-[0.12em] text-violet-700 dark:text-violet-300">
+                      {activeTool === 'correct' ? 'Correction target' : 'Edit mode'}
+                    </span>
+                    <span className="truncate font-normal text-slate-500 dark:text-slate-400">
+                      {selectedObject
+                        ? `${selectedObject.label} · ${selectedObject.type} · CH ${selectedObject.chainage.toLocaleString()}m`
+                        : activeTool === 'correct'
+                          ? 'Click a drawing object to highlight it for AI correction'
+                          : 'Select and move objects, place symbols, or trace roads'}
+                    </span>
+                  </div>
+                )}
                 <div
                   ref={activeSheetContainerRef}
                   style={{
@@ -2009,10 +2044,17 @@ export default function App() {
         {/* RIGHT RAIL: Hover-to-open AI Director and project panel */}
         {showRightSidebar && (
           <div
-            className="fixed inset-y-0 right-0 z-40 flex h-full shadow-2xl lg:absolute lg:inset-y-0 lg:shadow-[-18px_0_50px_-28px_rgba(0,0,0,0.55)]"
+            className="workspace-drawer workspace-drawer-right fixed inset-y-0 right-0 z-40 flex h-full shadow-2xl lg:absolute lg:inset-y-0 lg:shadow-[-18px_0_50px_-28px_rgba(0,0,0,0.55)]"
             onMouseEnter={() => setShowRightSidebar(true)}
             onMouseLeave={() => {
-              if (autoHidePanels && window.matchMedia('(min-width: 1024px)').matches) setShowRightSidebar(false);
+              if (
+                autoHidePanels &&
+                !isGenerating &&
+                !isRefining &&
+                window.matchMedia('(min-width: 1024px)').matches
+              ) {
+                setShowRightSidebar(false);
+              }
             }}
           >
             <AiDirectorPanel
