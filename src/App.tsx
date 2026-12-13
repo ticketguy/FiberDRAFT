@@ -1574,7 +1574,7 @@ export default function App() {
           </button>
           <button
             type="button"
-            onClick={() => setActiveTab('engineering')
+            onClick={() => setActiveTab('engineering')}
             className={`py-2.5 inline-flex items-center gap-1 text-xs font-semibold border-b-2 transition-colors whitespace-nowrap shrink-0 ${
               activeTab === 'engineering'
                 ? 'border-blue-600 dark:border-sky-400 text-slate-900 dark:text-white'
