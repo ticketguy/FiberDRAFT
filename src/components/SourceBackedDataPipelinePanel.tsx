@@ -289,7 +289,7 @@ export const SourceBackedDataPipelinePanel: React.FC<SourceBackedDataPipelinePan
       return;
     }
     const next = suggestions.map((suggestion) => {
-      const document = project.source_documents.find((item) => item.name === suggestion.source_ref.split("#")[0]);
+      const document = modelInputDocuments.find((item) => item.name === suggestion.source_ref.split("#")[0]);
       const pageMatch = /#page=(\\d+)/.exec(suggestion.source_ref);
       const page = pageMatch ? Number(pageMatch[1]) : undefined;
       const fragment = document?.schedules.find((item) =>
@@ -538,7 +538,15 @@ export const SourceBackedDataPipelinePanel: React.FC<SourceBackedDataPipelinePan
         approved_by: project.reviewer.trim(),
         approved_at: approvedAt,
         source_files: sourceFiles,
-        source_artifact_roles: modelInputDocuments.map((document) => ({ id: document.id, name: document.name, role: getArtifactRole(document), sha256: document.sha256 })),
+        source_artifact_roles: modelInputDocuments.map((document) => getArtifactRole(document)),
+        source_artifact_manifest: modelInputDocuments.map((document) => ({
+          artifact_id: document.id,
+          filename: document.name,
+          format: document.format,
+          role: getArtifactRole(document),
+          sha256: document.sha256,
+          size_bytes: document.size_bytes,
+        })),
         source_evidence_links: sourceEvidenceLinks,
         source_evidence_audit: audit,
         source_evidence_complete: true,
