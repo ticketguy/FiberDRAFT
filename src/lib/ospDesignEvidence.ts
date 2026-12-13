@@ -62,17 +62,31 @@ export function validateFiberAllocationPlan(
     errors.push("The fibre allocation plan needs a source artifact reference or a named engineer approval record.");
   }
   if (!Number.isInteger(plan.version) || plan.version < 1) errors.push("Fibre allocation plan version must be a positive integer.");
+  const profile = pkg.engineeringRuleProfile;
+  if (!profile) {
+    errors.push("The current project has no engineering rule profile.");
+  } else {
+    if (plan.ruleProfileId !== profile.profileId || plan.ruleProfileVersion !== profile.version) {
+      errors.push("The fibre/splice plan was reviewed against a different engineering rule-profile revision. Re-review it against the current profile.");
+    }
+  }
   if (plan.fiberCount !== approvedFiberCount) {
     errors.push("Fibre allocation plan count (" + plan.fiberCount + ") does not match the approved project fibre count (" + approvedFiberCount + ").");
   }
   const siteIds = new Set(pkg.sites.map((site) => site.siteId));
-  const routeIds = new Set(pkg.routes.map((route) => route.routeId));
-  const nodeIds = new Set(pkg.nodes.map((node) => node.id));
+  const routeById = new Map(pkg.routes.map((route) => [route.routeId, route]));
+  const routeIds = new Set(routeById.keys());
+  const nodeById = new Map(pkg.nodes.map((node) => [node.id, node]));
+  const nodeIds = new Set(nodeById.keys());
   const allocationKeys = new Set<string>();
 
   for (const allocation of plan.allocations) {
     const key = allocation.routeId + "::" + allocation.siteId;
-    if (!routeIds.has(allocation.routeId)) errors.push("Fibre allocation " + allocation.id + " references an unknown route.");
+    const route = routeById.get(allocation.routeId);
+    if (!route) errors.push("Fibre allocation " + allocation.id + " references an unknown route.");
+    else if (!route.routeGeometryId || allocation.routeGeometryId !== route.routeGeometryId) {
+      errors.push("Fibre allocation " + allocation.id + " is not bound to the route's current geometry.");
+    }
     if (!siteIds.has(allocation.siteId)) errors.push("Fibre allocation " + allocation.id + " references an unknown site.");
     if (allocationKeys.has(key)) errors.push("Duplicate fibre allocation for route/site " + key + ".");
     allocationKeys.add(key);
@@ -100,12 +114,30 @@ export function validateFiberAllocationPlan(
   for (const event of plan.spliceEvents) {
     if (eventIds.has(event.id)) errors.push("Duplicate splice event ID " + event.id + ".");
     eventIds.add(event.id);
-    if (!routeIds.has(event.routeId)) errors.push("Splice event " + event.id + " references an unknown route.");
-    if (event.locationType === "ODF_SITE" && !siteIds.has(event.locationId)) {
-      errors.push("Splice event " + event.id + " references an unknown ODF site.");
+    const route = routeById.get(event.routeId);
+    if (!route) errors.push("Splice event " + event.id + " references an unknown route.");
+    else if (!route.routeGeometryId || event.routeGeometryId !== route.routeGeometryId) {
+      errors.push("Splice event " + event.id + " is not bound to the route's current geometry.");
     }
-    if (event.locationType === "JOINT_BOX" && !nodeIds.has(event.locationId)) {
-      errors.push("Splice event " + event.id + " references an unknown joint-box/chamber node.");
+    if (event.locationType === "ODF_SITE") {
+      const odfSite = pkg.sites.find((site) => site.siteId === event.locationId);
+      if (!odfSite) errors.push("Splice event " + event.id + " references an unknown ODF site.");
+      else if (!odfSite.hasOdf) errors.push("Splice event " + event.id + " references a site that is not designated as an ODF.");
+      const siteRanges = plan.allocations
+        .filter((allocation) => allocation.routeId === event.routeId && allocation.siteId === event.locationId)
+        .flatMap((allocation) => allocation.fiberRanges);
+      const siteCoversEvent = event.fiberRanges.every((range) => siteRanges.some((allocated) =>
+        range.start >= allocated.start && range.end <= allocated.end
+      ));
+      if (!siteCoversEvent) errors.push("Splice event " + event.id + " includes cores not allocated to this specific ODF site.");
+    }
+    if (event.locationType === "JOINT_BOX") {
+      const joint = nodeById.get(event.locationId);
+      if (!joint) errors.push("Splice event " + event.id + " references an unknown joint-box/chamber node.");
+      else {
+        if (!joint.isJointBox) errors.push("Splice event " + event.id + " references a chamber not approved as a joint box.");
+        if (joint.routeGeometryId !== event.routeGeometryId) errors.push("Splice event " + event.id + " joint box belongs to a different route geometry.");
+      }
     }
     errors.push(...validateRanges(event.fiberRanges, approvedFiberCount, "Splice event " + event.id));
     const expectedSpliceCount = rangeCount(event.fiberRanges);
@@ -119,7 +151,8 @@ export function validateFiberAllocationPlan(
       errors.push("Splice event " + event.id + " needs its own source reference or the plan's named engineer approval.");
     }
     const availableRanges = plan.allocations
-      .filter((allocation) => allocation.routeId === event.routeId)
+      .filter((allocation) => allocation.routeId === event.routeId &&
+        (event.locationType === "JOINT_BOX" || allocation.siteId === event.locationId))
       .flatMap((allocation) => allocation.fiberRanges);
     const covered = event.fiberRanges.every((eventRange) => availableRanges.some((allocationRange) =>
       eventRange.start >= allocationRange.start && eventRange.end <= allocationRange.end
@@ -140,9 +173,13 @@ export function validateRoadSurfaceSections(
   if (!sections?.length) return ["Road-surface sections are required before surface reinstatement quantities can be calculated."];
   const byRoute = new Map<string, RoadSurfaceSection[]>();
   for (const section of sections) {
-    if (!pkg.routes.some((route) => route.routeId === section.routeId)) {
+    const route = pkg.routes.find((item) => item.routeId === section.routeId);
+    if (!route) {
       errors.push("Surface section " + section.id + " references an unknown route.");
       continue;
+    }
+    if (!route.routeGeometryId || section.routeGeometryId !== route.routeGeometryId) {
+      errors.push("Surface section " + section.id + " is not bound to the route's current geometry.");
     }
     if (!Number.isFinite(section.chainageStartMeters) || !Number.isFinite(section.chainageEndMeters) ||
         section.chainageStartMeters < 0 || section.chainageEndMeters <= section.chainageStartMeters) {
