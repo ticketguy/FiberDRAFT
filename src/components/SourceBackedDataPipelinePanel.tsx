@@ -487,11 +487,14 @@ export const SourceBackedDataPipelinePanel: React.FC<SourceBackedDataPipelinePan
       throw new Error("This project already has an approved example with ID " + pairId + ".");
     }
 
+    const manualInputEvidence = project.manual_evidence.filter((fragment) =>
+      modelInputDocuments.some((document) => document.name === fragment.source_file)
+    );
     const prompt = buildRouteTopologyPromptEvidence(
       project.project_id,
       modelInputDocuments,
       alignmentOverlays,
-      project.manual_evidence,
+      manualInputEvidence,
       scheduleOverlays,
     );
     const target: Record<string, any> = {
@@ -1055,7 +1058,7 @@ export const SourceBackedDataPipelinePanel: React.FC<SourceBackedDataPipelinePan
           <p className="text-[11px] leading-relaxed text-slate-700">This uses the open FiberDraft project shown above and creates the learning examples automatically. You do not need to enter each route, asset, BoQ item or drawing sheet again.</p>
           <label className="flex items-start gap-2 border-t border-blue-100 pt-2 text-[11px] text-slate-700">
             <input type="checkbox" checked={confirmActivePackage} onChange={(event) => setConfirmActivePackage(event.target.checked)} />
-            <span>I checked that this is the right project and that its engineering data has been reviewed against the files I uploaded.</span>
+            <span>I confirm the active package, source files and approved output belong to this same project revision. Each learning task will still require separate review below.</span>
           </label>
           <button type="button" onClick={() => void approveFullEngineeringWorkflow()} disabled={busy || !project.project_id || !project.source_documents.length || !project.reviewer.trim() || !confirmActivePackage} className="inline-flex items-center gap-2 rounded-md bg-blue-700 px-3 py-2 text-xs font-semibold text-white disabled:opacity-40">
             <ShieldCheck className="h-3.5 w-3.5" />Capture this project
