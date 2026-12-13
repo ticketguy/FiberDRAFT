@@ -1685,7 +1685,7 @@ export default function App() {
             className="fixed inset-y-0 left-0 z-40 flex h-full shadow-2xl lg:absolute lg:inset-y-0 lg:shadow-[18px_0_50px_-28px_rgba(0,0,0,0.55)]"
             onMouseEnter={() => setShowLeftSidebar(true)}
             onMouseLeave={() => {
-              if (autoHidePanels && window.matchMedia('(min-width: 1024px)').matches) setShowLeftSidebar(false);
+              if (autoHidePanels && activeTool !== 'correct' && window.matchMedia('(min-width: 1024px)').matches) setShowLeftSidebar(false);
             }}
           >
             <CadToolsSidebar
