@@ -177,6 +177,7 @@ export const EngineeringSuitePanel: React.FC<EngineeringSuitePanelProps> = ({
       ...configState!,
       manualJointNodeIds: [...selected],
     };
+    setConfigState(nextConfig);
     onUpdatePackage({
       ...pkg,
       cableConfig: nextConfig,
@@ -894,13 +895,14 @@ export const EngineeringSuitePanel: React.FC<EngineeringSuitePanelProps> = ({
                             <td className="py-2 px-3">
                               <button
                                 type="button"
+                                disabled={pkg.engineeringRuleProfile?.parameters.cable.jointPlacementMode.value !== 'manual'}
                                 onClick={() => handleToggleChamberJoint(a.nodeId, a.isJointBox)}
-                                className={`px-2 py-0.5 rounded border text-[11px] font-mono font-semibold transition-colors ${
+                                className={`px-2 py-0.5 rounded border text-[11px] font-mono font-semibold transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${
                                   a.isJointBox
                                     ? 'border-amber-500/60 bg-amber-100 dark:bg-amber-900/50 text-amber-900 dark:text-amber-200'
                                     : 'border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400 hover:border-slate-400 dark:hover:border-slate-500 hover:text-slate-900 dark:hover:text-white'
                                 }`}
-                                title="Click to toggle Joint Box placement here"
+                                title={pkg.engineeringRuleProfile?.parameters.cable.jointPlacementMode.value === 'manual' ? "Toggle this engineer-selected joint location" : "Joint locations are calculated automatically under the approved rule profile"}
                               >
                                 {a.isJointBox
                                   ? `JOINT · ${a.jointCode || 'JO'}`
@@ -913,31 +915,18 @@ export const EngineeringSuitePanel: React.FC<EngineeringSuitePanelProps> = ({
                               {a.trenchIntervalMeters}
                             </td>
                             <td className="py-2 px-3 text-right">
-                              <input
-                                type="number"
-                                min={0}
-                                value={a.slackMeters}
-                                onChange={(e) =>
-                                  handleUpdateChamberSlack(a.nodeId, e.target.value)
-                                }
-                                aria-label={`Slack meters at ${a.nodeId}`}
-                                className={`w-16 px-1.5 py-0.5 text-right font-mono tabular-nums text-xs rounded border focus:outline-none focus:ring-1 focus:ring-blue-500 ${
-                                  hasCustomSlack
-                                    ? 'border-blue-500 bg-blue-50/70 dark:bg-blue-950/60 text-blue-900 dark:text-sky-200 font-bold'
-                                    : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-white'
-                                }`}
-                              />
+                              <span className="inline-block min-w-12 text-right font-mono tabular-nums text-xs text-slate-700 dark:text-slate-300">
+                                {a.slackMeters}
+                              </span>
                             </td>
                             <td className="py-2 px-3 text-[11px] text-slate-600 dark:text-slate-400">
-                              {hasCustomSlack
-                                ? 'Custom Override'
-                                : a.slackReason === 'JOINT_SPLICE'
-                                  ? 'Drum Splice Loop'
-                                  : a.slackReason === 'ODF_SITE'
-                                    ? 'Site ODF Riser'
-                                    : a.slackReason === 'MAINTENANCE_COIL'
-                                      ? 'Chamber Coil'
-                                      : 'Pass-through'}
+                              {a.slackReason === 'JOINT_SPLICE'
+                                ? 'Drum Splice Loop'
+                                : a.slackReason === 'ODF_SITE'
+                                  ? 'Site ODF Riser'
+                                  : a.slackReason === 'MAINTENANCE_COIL'
+                                    ? 'Chamber Coil'
+                                    : 'Pass-through'}
                             </td>
                             <td className="py-2 px-3 text-right font-mono tabular-nums text-slate-800 dark:text-slate-200">
                               {a.cableIntervalMeters}
