@@ -44,19 +44,36 @@
 
 /* Subtle architectural drafting mat behind A3 CAD sheets (light & pitch-black dark) */
 .drafting-canvas {
-  background-color: #e8eef5;
+  background-color: #e9edf4;
   background-image:
-    linear-gradient(to right, rgba(15, 23, 42, 0.045) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(15, 23, 42, 0.045) 1px, transparent 1px);
-  background-size: 24px 24px;
+    radial-gradient(ellipse at 50% 0%, rgba(255, 255, 255, 0.92), transparent 58%),
+    linear-gradient(to right, rgba(37, 55, 82, 0.055) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(37, 55, 82, 0.055) 1px, transparent 1px);
+  background-size: auto, 24px 24px, 24px 24px;
 }
 
 .dark .drafting-canvas {
-  background-color: #000000;
+  background-color: #080d17;
   background-image:
-    linear-gradient(to right, rgba(255, 255, 255, 0.045) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(255, 255, 255, 0.045) 1px, transparent 1px);
-  background-size: 24px 24px;
+    radial-gradient(ellipse at 50% 0%, rgba(41, 59, 88, 0.22), transparent 62%),
+    linear-gradient(to right, rgba(177, 195, 222, 0.055) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(177, 195, 222, 0.055) 1px, transparent 1px);
+  background-size: auto, 24px 24px, 24px 24px;
+}
+
+/* Consistent keyboard focus for precision drafting controls. */
+:where(button, input, textarea, select, [tabindex]):focus-visible {
+  outline: 2px solid #818cf8;
+  outline-offset: 2px;
+}
+
+.dark :where(button, input, textarea, select, [tabindex]):focus-visible {
+  outline-color: #a5b4fc;
+}
+
+/* Keep dock and floating-panel transitions smooth without animating SVG geometry. */
+.workspace-drawer {
+  transition: box-shadow 180ms ease, opacity 180ms ease;
 }
 
 /* Sleek dark tooltip styling for 3D Earth Globe hover callouts */
