@@ -490,6 +490,7 @@ export interface EngineeringPackage {
   cableConfig?: CableCalculatorConfig; // Legacy editable candidate; never sufficient to authorize engineering calculations.
   engineeringRuleProfile?: EngineeringRuleProfile;
   engineeringRuleProfileHistory?: EngineeringRuleProfile[];
+  manualJointPlacementDecision?: ManualJointPlacementDecision;
   boqCurrency?: string;
   boqOverrides?: Record<
     string,
@@ -601,6 +602,16 @@ export interface ReferenceBlueprintRecord {
 
 export type SpacingPresetId = '480_FOR_500' | '450_FOR_500' | '950_FOR_1000' | 'CUSTOM';
 
+export interface ManualJointPlacementDecision {
+  nodeIds: string[];
+  status: "candidate" | "engineer_approved";
+  proposedBy?: string;
+  proposedAt?: string;
+  approvedBy?: string;
+  approvedAt?: string;
+  note?: string;
+}
+
 export interface CableCalculatorConfig {
   presetId: SpacingPresetId;
   nominalSpanMeters: number; // Flexible project nominal span (e.g., 500, 1000, or custom)
@@ -613,8 +624,6 @@ export interface CableCalculatorConfig {
   trenchSagPercent: number; // Flexible routing undulations/depth drops (%)
   drumSafetyReserveMeters: number; // Flexible safety reserve before cutting drum
   jointPlacementMode?: 'auto' | 'manual'; // Auto at drum limit OR custom engineer-pinned joint chambers
-  manualJointNodeIds?: string[]; // Explicitly pinned/forced Joint Box node IDs
-  customNodeSlacks?: Record<string, number>; // Per-chamber custom slack overrides (m)
 }
 
 export interface NodeCableAllocation {
