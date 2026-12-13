@@ -16,6 +16,14 @@ import {
 } from "../lib/routeTopologyPipeline";
 import { buildEngineeringTrainingDataset, buildFullEngineeringTaskRows } from "../lib/engineeringTrainingPipeline";
 import {
+  SOURCE_ARTIFACT_ROLE_LABELS,
+  SOURCE_ARTIFACT_ROLES,
+  getArtifactRole,
+  getModelInputDocuments,
+  validateFullWorkflowArtifactRoles,
+} from "../lib/trainingDataContract";
+import type { SourceArtifactRole } from "../lib/routeSourceIngestion";
+import {
   deleteSourceProject, getProjectSourceFiles, getSourceProject, listSourceProjects,
   RouteSegmentDraft, saveSourceProject, StoredSourceProject,
 } from "../lib/sourceIntakeStore";
@@ -57,7 +65,7 @@ function download(blob: Blob, filename: string) {
   URL.revokeObjectURL(url);
 }
 function getAllAlignments(documents: ExtractedSourceDocument[]): AlignmentSourceRecord[] {
-  return documents.flatMap((document) => document.alignments);
+  return getModelInputDocuments(documents).flatMap((document) => document.alignments);
 }
 type ScheduleChoice = { id: string; fileName: string; fragment: ScheduleFragment; isManual: boolean };
 function scheduleChoiceId(documentId: string, fragment: ScheduleFragment): string {
@@ -135,6 +143,7 @@ async function restoreProject(project: StoredSourceProject): Promise<ProjectWork
   const fileMap = await getProjectSourceFiles(project.project_id);
   const documents: ExtractedSourceDocument[] = project.source_documents.map((document) => ({
     ...document,
+    artifactRole: document.artifactRole ?? "unassigned",
     original_file: fileMap.get(document.id) ?? new File([], document.name, { type: "application/octet-stream" }),
     warnings: fileMap.has(document.id) ? document.warnings : [...document.warnings, "Original file bytes are missing from this browser's source archive."],
   }));
@@ -165,16 +174,18 @@ export const SourceBackedDataPipelinePanel: React.FC<SourceBackedDataPipelinePan
   const [confirmActivePackage, setConfirmActivePackage] = useState(false);
   const [fullWorkflowTaskCount, setFullWorkflowTaskCount] = useState(0);
 
-  const allAlignments = useMemo(() => getAllAlignments(project.source_documents), [project.source_documents]);
+  const modelInputDocuments = useMemo(() => getModelInputDocuments(project.source_documents), [project.source_documents]);
+  const artifactRoleValidation = useMemo(() => validateFullWorkflowArtifactRoles(project.source_documents), [project.source_documents]);
+  const allAlignments = useMemo(() => getAllAlignments(modelInputDocuments), [modelInputDocuments]);
   const allScheduleFragments = useMemo<ScheduleChoice[]>(() => [
-    ...project.source_documents.flatMap((document) => document.schedules.map((fragment) => ({
+    ...modelInputDocuments.flatMap((document) => document.schedules.map((fragment) => ({
       id: scheduleChoiceId(document.id, fragment), fileName: document.name, fragment, isManual: false,
     }))),
     ...project.manual_evidence.map((fragment, index) => ({
       id: "manual::" + index, fileName: fragment.source_file, fragment, isManual: true,
     })),
-  ], [project.source_documents, project.manual_evidence]);
-  const siteIds = useMemo(() => getAllSiteIds(project.source_documents), [project.source_documents]);
+  ], [modelInputDocuments, project.manual_evidence]);
+  const siteIds = useMemo(() => getAllSiteIds(modelInputDocuments), [modelInputDocuments]);
   const sourceWarnings = useMemo(
     () => project.source_documents.flatMap((document) => document.warnings.map((warning) => document.name + ": " + warning)),
     [project.source_documents],
@@ -329,7 +340,7 @@ export const SourceBackedDataPipelinePanel: React.FC<SourceBackedDataPipelinePan
 
   const buildApprovedRow = async (): Promise<RouteTopologyRow> => {
     if (!project.project_id || !project.project_name) throw new Error("Create or load the project first.");
-    if (!project.source_documents.length) throw new Error("Upload at least one original VSDX, PDF, KMZ or KML source document.");
+    if (!modelInputDocuments.some((document) => ["design_input", "change_request", "survey_evidence"].includes(getArtifactRole(document)))) throw new Error("Assign at least one HLD/design-input, change-request or survey-evidence file before approving this route-topology example.");
     if (!project.reviewer.trim()) throw new Error("Enter the engineer/reviewer identity before approving an example.");
     if (!/^[a-z0-9][a-z0-9._-]{0,119}$/.test(project.project_id)) throw new Error("Invalid project ID.");
     if (!project.segments.length) throw new Error("Add at least one route segment.");
@@ -470,7 +481,7 @@ export const SourceBackedDataPipelinePanel: React.FC<SourceBackedDataPipelinePan
 
     const prompt = buildRouteTopologyPromptEvidence(
       project.project_id,
-      project.source_documents,
+      modelInputDocuments,
       alignmentOverlays,
       project.manual_evidence,
       scheduleOverlays,
@@ -516,6 +527,7 @@ export const SourceBackedDataPipelinePanel: React.FC<SourceBackedDataPipelinePan
         approved_by: project.reviewer.trim(),
         approved_at: approvedAt,
         source_files: sourceFiles,
+        source_artifact_roles: modelInputDocuments.map((document) => ({ id: document.id, name: document.name, role: getArtifactRole(document), sha256: document.sha256 })),
         source_evidence_links: sourceEvidenceLinks,
         source_evidence_audit: audit,
         source_evidence_complete: true,
@@ -551,9 +563,10 @@ export const SourceBackedDataPipelinePanel: React.FC<SourceBackedDataPipelinePan
     setBusy(true); setError(""); setNotice(""); setPrepared(null); setEvaluation(null);
     try {
       if (!project.project_id || !project.project_name) throw new Error("Create or load the source project first.");
-      if (!project.source_documents.length) throw new Error("Import the original VSDX, PDF, KMZ or KML sources first.");
+      const roleCheck = validateFullWorkflowArtifactRoles(project.source_documents);
+      if (roleCheck.errors.length) throw new Error(roleCheck.errors.join("\n"));
       if (!project.reviewer.trim()) throw new Error("Enter the engineer/reviewer identity first.");
-      if (!confirmActivePackage) throw new Error("Confirm that the active FiberDraft package belongs to this source project and has been reviewed against the original sources.");
+      if (!confirmActivePackage) throw new Error("Confirm that the active FiberDraft package is the approved design output for this source project.");
       const built = buildFullEngineeringTaskRows({
         projectId: project.project_id,
         projectName: project.project_name,
@@ -775,10 +788,13 @@ export const SourceBackedDataPipelinePanel: React.FC<SourceBackedDataPipelinePan
       </div>
 
       <div className="border-t border-slate-200 pt-4 space-y-3">
+        <div className="rounded-md border border-slate-200 bg-slate-50 p-3 text-[11px] text-slate-700">
+          <strong>Artifact-role gate:</strong> {artifactRoleValidation.errors.length ? artifactRoleValidation.errors.join(" ") : "Input and target roles are present. Only design inputs, change requests, survey evidence and approved standards enter model prompts; design outputs remain target/evaluation evidence."}
+        </div>
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h4 className="text-xs font-bold text-slate-900">1. Add the original project files</h4>
-            <p className="mt-1 max-w-3xl text-[11px] leading-relaxed text-slate-500">Add the drawings, schedules and route maps used to build the active project. Accepted files: VSDX, PDF, KMZ and KML. FiberDraft keeps the originals with the dataset so each learning example can be traced back to its source.</p>
+            <p className="mt-1 max-w-3xl text-[11px] leading-relaxed text-slate-500">Upload the original HLD/design inputs, change requests, survey evidence, approved standards and the final LLD/As-Built drawings. Assign each file a role below. Finished drawings are target evidence and must never be copied into the model input prompt.</p>
           </div>
           <label className="inline-flex cursor-pointer items-center gap-2 rounded-md bg-blue-700 px-3 py-2 text-xs font-semibold text-white">
             <Upload className="h-3.5 w-3.5" /> Choose project files
@@ -796,6 +812,9 @@ export const SourceBackedDataPipelinePanel: React.FC<SourceBackedDataPipelinePan
                   <span className="flex-1 text-xs font-semibold text-slate-900">{document.name}</span>
                   <span className="rounded bg-slate-100 px-2 py-1 text-[10px] uppercase text-slate-600">{document.format}</span>
                   <span className="text-[10px] text-slate-500">{(document.size_bytes / 1024 / 1024).toFixed(2)} MB</span>
+                  <select aria-label={"Artifact role for " + document.name} className="rounded-md border border-slate-300 bg-white px-2 py-1 text-[10px] text-slate-700" value={getArtifactRole(document)} onChange={(event) => updateProject({ source_documents: project.source_documents.map((item) => item.id === document.id ? { ...item, artifactRole: event.target.value as SourceArtifactRole } : item) })}>
+                    {SOURCE_ARTIFACT_ROLES.map((role) => <option key={role} value={role}>{SOURCE_ARTIFACT_ROLE_LABELS[role]}</option>)}
+                  </select>
                   <button type="button" onClick={() => setExpandedDocument(expandedDocument === document.id ? null : document.id)} className="rounded border border-slate-300 px-2 py-1 text-[10px]">{expandedDocument === document.id ? "Hide" : "Inspect"}</button>
                   <button type="button" onClick={() => updateProject({ source_documents: removeFileFromProject(project, document.id).source_documents, segments: removeFileFromProject(project, document.id).segments })} className="rounded border border-red-200 p-1 text-red-600" title="Remove source file"><Trash2 className="h-3.5 w-3.5" /></button>
                 </div>
@@ -804,6 +823,7 @@ export const SourceBackedDataPipelinePanel: React.FC<SourceBackedDataPipelinePan
                 </div>
                 {expandedDocument === document.id && (
                   <div className="mt-3 space-y-2 border-t border-slate-100 pt-3">
+                    <div className="text-[10px] font-semibold text-slate-700">Artifact role: {SOURCE_ARTIFACT_ROLE_LABELS[getArtifactRole(document)]}</div>
                     <div className="break-all text-[9px] text-slate-400">Source fingerprint: {document.sha256}</div>
                     {document.warnings.map((warning, index) => <p key={index} className="text-[10px] text-amber-800">Warning: {warning}</p>)}
                     {document.alignments.map((alignment) => (
@@ -831,8 +851,8 @@ export const SourceBackedDataPipelinePanel: React.FC<SourceBackedDataPipelinePan
         )}
         {sourceWarnings.length > 0 && <div className="rounded-md border border-amber-200 bg-amber-50 p-3 text-[10px] text-amber-900">{sourceWarnings.map((warning, index) => <div key={index}>{warning}</div>)}</div>}
         <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
-          <div className="rounded-md bg-slate-50 p-3 text-[11px] text-slate-600"><strong>Extracted site identifiers:</strong> {siteIds.length ? siteIds.join(", ") : "None yet."}</div>
-          <div className="rounded-md bg-slate-50 p-3 text-[11px] text-slate-600"><strong>Alignment records:</strong> {allAlignments.length} named LineStrings with source filename, geometry length and nearest-site candidates. Nearest sites are suggestions, not accepted endpoint links.</div>
+          <div className="rounded-md bg-slate-50 p-3 text-[11px] text-slate-600"><strong>Extracted site identifiers (model inputs only):</strong> {siteIds.length ? siteIds.join(", ") : "None yet."}</div>
+          <div className="rounded-md bg-slate-50 p-3 text-[11px] text-slate-600"><strong>Model-input alignments:</strong> {allAlignments.length} named LineStrings from role-approved input files. Output drawings and rendered verification files are excluded.</div>
         </div>
       </div>
 
