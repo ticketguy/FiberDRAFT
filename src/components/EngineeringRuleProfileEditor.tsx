@@ -118,10 +118,16 @@ export const EngineeringRuleProfileEditor: React.FC<EngineeringRuleProfileEditor
   const [sourceFile, setSourceFile] = useState("");
   const [sourceSha256, setSourceSha256] = useState("");
   const [sourceRefs, setSourceRefs] = useState<Record<string, string>>({});
+  const [manualJointSelection, setManualJointSelection] = useState<string[]>(
+    pkg.manualJointPlacementDecision?.nodeIds ?? pkg.nodes.filter((node) => node.isJointBox).map((node) => node.id)
+  );
 
   useEffect(() => {
     setDraft(structuredClone(initialProfile));
-  }, [initialProfile]);
+    setManualJointSelection(
+      pkg.manualJointPlacementDecision?.nodeIds ?? pkg.nodes.filter((node) => node.isJointBox).map((node) => node.id)
+    );
+  }, [initialProfile, pkg.manualJointPlacementDecision?.nodeIds, pkg.nodes]);
 
   const validation = useMemo(() => validateEngineeringRuleProfile(draft), [draft]);
   const missingCount = validation.issues.length;
@@ -151,6 +157,44 @@ export const EngineeringRuleProfileEditor: React.FC<EngineeringRuleProfileEditor
         sourceEvidence: [],
       }));
     }
+  };
+
+  const updateManualJointSelection = (nodeId: string, selected: boolean) => {
+    const nextIds = selected
+      ? [...new Set([...manualJointSelection, nodeId])]
+      : manualJointSelection.filter((id) => id !== nodeId);
+    setManualJointSelection(nextIds);
+    const now = new Date().toISOString();
+    onUpdatePackage({
+      ...pkg,
+      manualJointPlacementDecision: {
+        nodeIds: nextIds,
+        status: "candidate",
+        proposedBy: reviewer.trim() || undefined,
+        proposedAt: now,
+        note: "Selection changed; engineer approval is required before cable/drum calculation.",
+      },
+      updatedAt: now,
+    }, "Manual joint locations changed. Re-approve the exact chamber list before calculation.");
+  };
+
+  const approveManualJointPlacement = () => {
+    if (!reviewer.trim() || !approvalNote.trim()) return;
+    if (!manualJointSelection.length) return;
+    const now = new Date().toISOString();
+    onUpdatePackage({
+      ...pkg,
+      manualJointPlacementDecision: {
+        nodeIds: [...manualJointSelection],
+        status: "engineer_approved",
+        proposedBy: reviewer.trim(),
+        proposedAt: now,
+        approvedBy: reviewer.trim(),
+        approvedAt: now,
+        note: approvalNote.trim(),
+      },
+      updatedAt: now,
+    }, "Manual joint placement approved for " + manualJointSelection.length + " chamber(s).");
   };
 
   const saveProfileRevision = () => {
@@ -218,12 +262,23 @@ export const EngineeringRuleProfileEditor: React.FC<EngineeringRuleProfileEditor
 
     const history = [...(pkg.engineeringRuleProfileHistory ?? [])];
     if (pkg.engineeringRuleProfile) history.push(structuredClone(pkg.engineeringRuleProfile));
+    const jointDecision = next.parameters.cable.jointPlacementMode.value === "manual"
+      ? {
+          ...(pkg.manualJointPlacementDecision ?? { nodeIds: manualJointSelection }),
+          nodeIds: [...manualJointSelection],
+          status: "candidate" as const,
+          approvedBy: undefined,
+          approvedAt: undefined,
+          note: "Rule profile revised; manual joint placement must be reviewed again against this profile version.",
+        }
+      : pkg.manualJointPlacementDecision;
     onUpdatePackage({
       ...pkg,
       engineeringRuleProfile: next,
       engineeringRuleProfileHistory: history,
+      manualJointPlacementDecision: jointDecision,
       updatedAt: now,
-    }, "Saved engineering rule profile revision " + next.version + ". Unapproved parameters remain blocked from calculations.");
+    }, "Saved engineering rule profile revision " + next.version + ". Manual joint locations require a separate approval.");
     setDraft(next);
   };
 
@@ -309,6 +364,46 @@ export const EngineeringRuleProfileEditor: React.FC<EngineeringRuleProfileEditor
           </select>
         </label>
       </div>
+
+      {draft.parameters.cable.jointPlacementMode.value === "manual" && (
+        <div className="rounded-lg border border-slate-200 bg-white p-3 space-y-3">
+          <div>
+            <div className="text-xs font-semibold text-slate-900">Manual joint-box placement</div>
+            <p className="mt-1 text-[10px] text-slate-600">
+              Select the exact chambers to use as joint boxes. Changing the selection returns it to candidate status. The selected IDs must be separately approved before cable/drum calculations can run.
+            </p>
+            <div className="mt-1 text-[10px] text-slate-600">
+              Placement status: <strong>{pkg.manualJointPlacementDecision?.status ?? "not selected"}</strong>
+              {pkg.manualJointPlacementDecision?.approvedBy ? " · approved by " + pkg.manualJointPlacementDecision.approvedBy : ""}
+            </div>
+          </div>
+          {pkg.nodes.length === 0 ? (
+            <p className="text-xs text-amber-800">Import and review the route chambers before selecting joint locations.</p>
+          ) : (
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 max-h-56 overflow-auto">
+              {pkg.nodes.map((node) => (
+                <label key={node.id} className="flex items-center gap-2 rounded border border-slate-100 px-2 py-1.5 text-[11px] text-slate-700">
+                  <input
+                    type="checkbox"
+                    checked={manualJointSelection.includes(node.id)}
+                    onChange={(event) => updateManualJointSelection(node.id, event.target.checked)}
+                  />
+                  <span className="font-mono">{node.id}</span>
+                  <span className="truncate text-slate-500">{node.roadName || node.nodeType}</span>
+                </label>
+              ))}
+            </div>
+          )}
+          <button
+            type="button"
+            disabled={!manualJointSelection.length || !reviewer.trim() || !approvalNote.trim()}
+            onClick={approveManualJointPlacement}
+            className="rounded-md bg-slate-900 px-3 py-2 text-xs font-semibold text-white disabled:opacity-40"
+          >
+            Approve selected joint locations
+          </button>
+        </div>
+      )}
 
       {GROUPS.map((group) => (
         <details key={group} open={group === "construction"} className="rounded-lg border border-slate-200 bg-white px-3 py-2">
