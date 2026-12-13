@@ -42,6 +42,8 @@ export interface AlignmentSourceRecord {
 }
 export interface ExtractedSourceDocument {
   id: string;
+  /** Explicitly assigned by an engineer; absent legacy values are treated as unassigned. */
+  artifactRole?: SourceArtifactRole;
   name: string;
   format: SourceFormat;
   size_bytes: number;
@@ -402,6 +404,7 @@ export async function extractSourceDocument(file: File): Promise<ExtractedSource
   if (file.size > 100 * 1024 * 1024) throw new Error(file.name + " exceeds the 100 MB per-file limit.");
   const common = {
     id: crypto.randomUUID(),
+    artifactRole: "unassigned" as const,
     name: file.name,
     format: extension!,
     size_bytes: file.size,
