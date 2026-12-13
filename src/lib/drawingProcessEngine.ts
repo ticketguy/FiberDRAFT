@@ -195,6 +195,7 @@ export function buildDrawingProcessTrace(
     add(layerId, {
       kind: "draw-symbol",
       targetObjectId: object.id,
+      targetObjectType: object.type,
       x: object.x,
       y: object.y,
       radius: symbol.radius,
@@ -221,6 +222,7 @@ export function buildDrawingProcessTrace(
     add("labels-annotations", {
       kind: "draw-label",
       targetObjectId: object.id,
+      targetObjectType: object.type,
       x: object.x + (object.type === "landmark" ? 11 : 10),
       y: object.y - 8,
       text: labelForObject(object),
@@ -288,6 +290,7 @@ export function buildDrawingProcessTrace(
     sheetTitle: "Strip Map " + sheetGroup + " — " + (pkg.meta.projectTitle || pkg.meta.fibreCode),
     viewBox: { width: 1400, height: 990 },
     compilerVersion: DRAWING_PROCESS_COMPILER_VERSION,
+    sourcePackageUpdatedAt: pkg.updatedAt || "",
     origin: options.origin ?? "compiler_reconstruction",
     approvalStatus: "candidate",
     layers,
