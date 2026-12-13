@@ -755,7 +755,9 @@ export const SourceBackedDataPipelinePanel: React.FC<SourceBackedDataPipelinePan
       const projects = await listSourceProjects();
       const sourceManifest: any[] = [];
       const sourceFolder = zip.folder("source_files");
+      const mediaFolder = zip.folder("media");
       const evidenceFolder = zip.folder("extracted_evidence");
+      const visualSequenceManifest: any[] = [];
       for (const saved of projects) {
         const stored = await getSourceProject(saved.project_id);
         if (!stored) continue;
@@ -772,6 +774,17 @@ export const SourceBackedDataPipelinePanel: React.FC<SourceBackedDataPipelinePan
           source_documents: saved.source_documents,
           approved_example_ids: approvedExamples.map((row) => row.metadata.pair_id),
           excluded_candidate_example_ids: (stored.approved_examples ?? []).filter((row) => row.metadata.approval_status !== "approved").map((row) => row.metadata.pair_id),
+          visual_sequence_metadata: saved.source_documents.filter((document) => document.visualSequence || (document.visualAssets ?? []).length > 0).map((document) => ({
+            source_artifact_id: document.id,
+            source_filename: document.name,
+            artifact_role: document.artifactRole ?? "unassigned",
+            sequence: document.visualSequence ?? null,
+            visual_assets: (document.visualAssets ?? []).map((asset) => ({
+              ...asset,
+              blob: undefined,
+              bundle_path: "media/" + saved.project_id + "/" + asset.sha256.slice(0, 12) + "_" + asset.name.replace(/[^a-zA-Z0-9._-]/g, "_"),
+            })),
+          })),
         };
         evidenceFolder?.file(saved.project_id + ".json", JSON.stringify(projectEvidence, null, 2));
         for (const document of saved.source_documents) {
@@ -779,6 +792,7 @@ export const SourceBackedDataPipelinePanel: React.FC<SourceBackedDataPipelinePan
           sourceManifest.push({
             project_id: saved.project_id,
             split: saved.split,
+            source_artifact_id: document.id,
             source_file: document.name,
             source_format: document.format,
             artifact_role: document.artifactRole ?? "unassigned",
@@ -790,9 +804,36 @@ export const SourceBackedDataPipelinePanel: React.FC<SourceBackedDataPipelinePan
             const folder = sourceFolder?.folder(saved.project_id);
             folder?.file(document.sha256.slice(0, 12) + "_" + document.name.replace(/[^a-zA-Z0-9._-]/g, "_"), blob);
           }
+          const visualAssetEntries = (document.visualAssets ?? []).map((asset) => {
+            const assetBlob = files.get(asset.id);
+            const bundlePath = "media/" + saved.project_id + "/" + asset.sha256.slice(0, 12) + "_" + asset.name.replace(/[^a-zA-Z0-9._-]/g, "_");
+            if (assetBlob) mediaFolder?.file(saved.project_id + "/" + asset.sha256.slice(0, 12) + "_" + asset.name.replace(/[^a-zA-Z0-9._-]/g, "_"), assetBlob);
+            return {
+              ...asset,
+              blob: undefined,
+              bundle_path: assetBlob ? bundlePath : null,
+              source_artifact_id: document.id,
+              artifact_role: document.artifactRole ?? "unassigned",
+            };
+          });
+          if (visualAssetEntries.length || document.visualSequence) {
+            const sequenceRecord = {
+              project_id: saved.project_id,
+              split: saved.split,
+              source_artifact_id: document.id,
+              source_file: document.name,
+              artifact_role: document.artifactRole ?? "unassigned",
+              sequence: document.visualSequence ?? null,
+              related_output_artifact_id: document.visualSequence?.relatedOutputArtifactId ?? null,
+              related_output_page: document.visualSequence?.relatedOutputPage ?? null,
+              visual_assets: visualAssetEntries,
+            };
+            visualSequenceManifest.push(sequenceRecord);
+          }
         }
       }
       zip.file("source_manifest.json", JSON.stringify(sourceManifest, null, 2) + "\n");
+      zip.file("visual_sequence_manifest.json", JSON.stringify(visualSequenceManifest, null, 2) + "\n");
       zip.file("README.txt",
         "FiberDraft Model Planning Workflow v2 dataset\n\n" +
         "LITTLE FIG: Extract this ZIP, then select train.jsonl as the local JSONL training file in Little Fig Fine-tuning Studio. Do not combine validation.jsonl or test.jsonl with train.jsonl.\n\n" +
@@ -1171,8 +1212,10 @@ export const SourceBackedDataPipelinePanel: React.FC<SourceBackedDataPipelinePan
           </div>
           {candidateTaskRows.map((row) => {
             const pairId = String(row.metadata.pair_id);
-            const promptText = row.messages.find((message) => message.role === "user")?.content ?? "";
-            const targetText = row.messages.find((message) => message.role === "assistant")?.content ?? "";
+            const promptContent = row.messages.find((message) => message.role === "user")?.content ?? "";
+            const targetContent = row.messages.find((message) => message.role === "assistant")?.content ?? "";
+            const promptText = typeof promptContent === "string" ? promptContent : JSON.stringify(promptContent, null, 2);
+            const targetText = typeof targetContent === "string" ? targetContent : JSON.stringify(targetContent, null, 2);
             const sourceNames = Array.isArray(row.metadata.source_artifact_manifest) ? row.metadata.source_artifact_manifest.map((item: any) => item.filename).join(", ") : "";
             const targetNames = Array.isArray(row.metadata.target_artifact_manifest) ? row.metadata.target_artifact_manifest.map((item: any) => item.filename).join(", ") : "";
             return (
