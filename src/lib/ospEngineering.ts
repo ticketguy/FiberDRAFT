@@ -404,7 +404,7 @@ export function calculateCableAndDrumPlan(
  */
 export function applyCableDrumPlanToPackage(
   pkg: EngineeringPackage,
-  inputConfig?: Partial<CableCalculatorConfig>
+  inputConfig?: Pick<CableCalculatorConfig, "manualJointNodeIds">
 ): { pkg: EngineeringPackage; plan: CableDrumPlan } {
   const plan = calculateCableAndDrumPlan(pkg, inputConfig);
   const allocMap = new Map<string, NodeCableAllocation>();
@@ -436,24 +436,33 @@ export function applyCableDrumPlanToPackage(
     };
   });
 
-  // Allocate route cable lengths proportionally across RouteSegments belonging to each RouteGeometry
+  // Route-segment cable quantities must reconcile to an explicit independent geometry.
   const routeGeoTrenchTotals = new Map<string, number>();
-  for (const r of pkg.routes) {
-    const key = r.routeGeometryId || 'route-default';
-    routeGeoTrenchTotals.set(key, (routeGeoTrenchTotals.get(key) || 0) + Math.max(1, r.lengthMeters));
+  for (const route of pkg.routes) {
+    if (!route.routeGeometryId || !pkg.routeGeometries?.some((geometry) => geometry.id === route.routeGeometryId)) {
+      throw new Error("Route segment " + route.id + " is not associated with an explicit route geometry.");
+    }
+    if (!Number.isFinite(route.lengthMeters) || route.lengthMeters <= 0) {
+      throw new Error("Route segment " + route.id + " has no positive measured route length.");
+    }
+    const key = route.routeGeometryId;
+    routeGeoTrenchTotals.set(key, (routeGeoTrenchTotals.get(key) ?? 0) + route.lengthMeters);
   }
 
-  const updatedRoutes = pkg.routes.map((r) => {
-    const key = r.routeGeometryId || 'route-default';
+  const updatedRoutes = pkg.routes.map((route) => {
+    const key = route.routeGeometryId!;
     const geoCable = plan.routeCableLengths[key];
-    const geoTrench = routeGeoTrenchTotals.get(key) || r.lengthMeters || 1;
-    const computedCable =
-      geoCable !== undefined
-        ? Math.round((r.lengthMeters / geoTrench) * geoCable)
-        : Math.round(r.lengthMeters * (1 + plan.slackOverheadPercent / 100));
+    const geoTrench = routeGeoTrenchTotals.get(key);
+    if (geoCable === undefined || geoTrench === undefined || geoTrench <= 0) {
+      throw new Error("No cable/drum result is available for route geometry " + key + ".");
+    }
+    const computedCable = Math.round((route.lengthMeters / geoTrench) * geoCable);
+    if (computedCable < route.lengthMeters) {
+      throw new Error("Calculated cable length is shorter than measured trench length for route segment " + route.id + ".");
+    }
     return {
-      ...r,
-      cableLengthMeters: Math.max(r.lengthMeters, computedCable),
+      ...route,
+      cableLengthMeters: computedCable,
     };
   });
 
