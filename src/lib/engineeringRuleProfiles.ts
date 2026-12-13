@@ -34,9 +34,6 @@ const REQUIRED_PARAMETER_PATHS = [
   "optical.maximumLoss1310Db",
   "optical.maximumLoss1550Db",
   "optical.fibersPerTube",
-  "optical.minimumFibersPerSiteDrop",
-  "optical.maximumFibersPerSiteDrop",
-  "optical.endpointOdfSplicesPerLink",
   "optical.routeConnectionToleranceMeters",
   "optical.ringClosureToleranceMeters",
   "boq.hdpeAllowancePercent",
@@ -46,11 +43,7 @@ const REQUIRED_PARAMETER_PATHS = [
   "boq.routeMarkerSpacingMeters",
   "boq.routeMarkersPerCrossing",
   "boq.minimumRouteMarkers",
-  "boq.urbanReinstatementRatio",
-  "boq.highwayReinstatementRatio",
   "boq.sandBeddingDepthMeters",
-  "boq.spliceSleeveAllowancePercent",
-  "boq.maximumPigtailsPerSite",
 ] as const;
 
 type RequiredParameterPath = typeof REQUIRED_PARAMETER_PATHS[number];
@@ -73,9 +66,6 @@ function isPositiveParameter(path: RequiredParameterPath): boolean {
     "optical.connectorLossDb",
     "optical.safetyMarginDb",
     "boq.hdpeAllowancePercent",
-    "boq.urbanReinstatementRatio",
-    "boq.highwayReinstatementRatio",
-    "boq.spliceSleeveAllowancePercent",
   ].includes(path);
 }
 
@@ -116,15 +106,11 @@ export function validateEngineeringRuleProfile(
     "construction.fiberCount",
     "cable.slackEveryNChambers",
     "optical.fibersPerTube",
-    "optical.minimumFibersPerSiteDrop",
-    "optical.maximumFibersPerSiteDrop",
     "optical.connectorPairsPerLink",
-    "optical.endpointOdfSplicesPerLink",
     "boq.minimumDuctCouplers",
     "boq.ductEntriesPerChamber",
     "boq.routeMarkersPerCrossing",
     "boq.minimumRouteMarkers",
-    "boq.maximumPigtailsPerSite",
   ]);
 
   for (const path of REQUIRED_PARAMETER_PATHS) {
@@ -174,17 +160,9 @@ export function validateEngineeringRuleProfile(
 
   const fiberCount = getPathValue(profile, "construction.fiberCount")?.value;
   const fibersPerTube = getPathValue(profile, "optical.fibersPerTube")?.value;
-  const minSiteDrop = getPathValue(profile, "optical.minimumFibersPerSiteDrop")?.value;
-  const maxSiteDrop = getPathValue(profile, "optical.maximumFibersPerSiteDrop")?.value;
   const drumLength = getPathValue(profile, "cable.drumLengthMeters")?.value;
   const drumReserve = getPathValue(profile, "cable.drumSafetyReserveMeters")?.value;
 
-  if (minSiteDrop !== undefined && minSiteDrop !== null && maxSiteDrop !== undefined && maxSiteDrop !== null && minSiteDrop > maxSiteDrop) {
-    add("optical.minimumFibersPerSiteDrop", "Minimum fibres per site drop cannot exceed the maximum.");
-  }
-  if (fiberCount !== undefined && fiberCount !== null && maxSiteDrop !== undefined && maxSiteDrop !== null && maxSiteDrop > fiberCount) {
-    add("optical.maximumFibersPerSiteDrop", "Maximum fibres per site drop cannot exceed total project fibre count.");
-  }
   if (fibersPerTube !== undefined && fibersPerTube !== null && fibersPerTube !== 12) {
     add("optical.fibersPerTube", "The current fibre colour allocator supports the 12-colour TIA-598 tube sequence only. A different colour plan requires a separate approved allocator.");
   }
@@ -192,13 +170,7 @@ export function validateEngineeringRuleProfile(
     add("cable.drumSafetyReserveMeters", "Drum reserve must be smaller than the approved drum length.");
   }
 
-  // Ratios represent proportions and must be in the inclusive 0..1 range.
-  for (const path of ["boq.urbanReinstatementRatio", "boq.highwayReinstatementRatio"] as const) {
-    const value = getPathValue(profile, path)?.value;
-    if (value !== null && value !== undefined && (value < 0 || value > 1)) {
-      add(path, "Reinstatement ratio must be between 0 and 1.");
-    }
-  }
+
 
   return { valid: issues.length === 0, issues };
 }
@@ -291,9 +263,6 @@ export function createEmptyEngineeringRuleProfile(args: {
         maximumLoss1310Db: p("dB"),
         maximumLoss1550Db: p("dB"),
         fibersPerTube: p("fibres/tube"),
-        minimumFibersPerSiteDrop: p("fibres"),
-        maximumFibersPerSiteDrop: p("fibres"),
-        endpointOdfSplicesPerLink: p("splices/link"),
         routeConnectionToleranceMeters: p("m"),
         ringClosureToleranceMeters: p("m"),
       },
@@ -305,11 +274,7 @@ export function createEmptyEngineeringRuleProfile(args: {
         routeMarkerSpacingMeters: p("m"),
         routeMarkersPerCrossing: p("markers"),
         minimumRouteMarkers: p("markers"),
-        urbanReinstatementRatio: p("ratio"),
-        highwayReinstatementRatio: p("ratio"),
         sandBeddingDepthMeters: p("m"),
-        spliceSleeveAllowancePercent: p("%"),
-        maximumPigtailsPerSite: p("pigtails"),
       },
     },
   };
