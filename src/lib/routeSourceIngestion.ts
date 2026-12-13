@@ -2,6 +2,17 @@ import JSZip from "jszip";
 import { haversineMeters, parseKmzOrKmlFile } from "./kmzParser";
 
 export type SourceFormat = "vsdx" | "pdf" | "kmz" | "kml";
+
+export type SourceArtifactRole =
+  | "unassigned"
+  | "design_input"
+  | "change_request"
+  | "survey_evidence"
+  | "reference_standard"
+  | "style_reference"
+  | "design_output"
+  | "rendered_verification"
+  | "superseded_output";
 export interface ScheduleFragment {
   text: string;
   shape_id?: string;
