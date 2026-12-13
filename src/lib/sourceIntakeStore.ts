@@ -1,4 +1,5 @@
-import type { ExtractedSourceDocument, ScheduleFragment } from "./routeSourceIngestion";
+import type { ExtractedSourceDocument, ScheduleFragment, SourceArtifactRole, SourceFormat } from "./routeSourceIngestion";
+import type { EngineeringPackage } from "../types/engineering";
 import type { RouteTopologyRow, RouteTopologySplit } from "./routeTopologyPipeline";
 
 export interface RouteSegmentDraft {
@@ -36,6 +37,35 @@ interface StoredSourceBlob {
   type: string;
   blob: Blob;
 }
+export interface SourceArtifactRegistryEntry {
+  id: string;
+  name: string;
+  format: SourceFormat;
+  size_bytes: number;
+  sha256: string;
+  artifactRole?: SourceArtifactRole;
+}
+
+export function sourceProjectIdForPackage(pkg: EngineeringPackage): string {
+  const name = pkg.meta.projectTitle?.trim() || pkg.meta.fibreCode?.trim() || "FiberDraft engineering project";
+  return [pkg.meta.fibreCode, name].filter(Boolean).join("_").toLowerCase()
+    .replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 90) || "fibredraft_engineering_project";
+}
+
+export async function listSourceArtifactsForPackage(pkg: EngineeringPackage): Promise<SourceArtifactRegistryEntry[]> {
+  const project = await getSourceProject(sourceProjectIdForPackage(pkg));
+  return (project?.source_documents ?? [])
+    .filter((document) => document.artifactRole && document.artifactRole !== "unassigned")
+    .map((document) => ({
+      id: document.id,
+      name: document.name,
+      format: document.format,
+      size_bytes: document.size_bytes,
+      sha256: document.sha256,
+      artifactRole: document.artifactRole,
+    }));
+}
+
 const DB_NAME = "fibredraft-source-ingestion";
 const DB_VERSION = 1;
 let dbPromise: Promise<IDBDatabase> | null = null;
