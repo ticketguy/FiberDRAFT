@@ -188,9 +188,7 @@ export default function App() {
     }
   });
 
-  // Hideable sidebars — open by default on wide desktop (>= 1280px), collapsed on smaller screens
-  const [showLeftSidebar, setShowLeftSidebar] = useState<boolean>(false);
-  const [showRightSidebar, setShowRightSidebar] = useState<boolean>(false);
+  // Floating workspace shelves. Auto-hide is the default; a pinned preference restores both panels.
   const [autoHidePanels, setAutoHidePanels] = useState<boolean>(() => {
     try {
       return localStorage.getItem('fibredraft_auto_hide_panels_v1') !== 'false';
@@ -198,6 +196,8 @@ export default function App() {
       return true;
     }
   });
+  const [showLeftSidebar, setShowLeftSidebar] = useState<boolean>(() => !autoHidePanels);
+  const [showRightSidebar, setShowRightSidebar] = useState<boolean>(() => !autoHidePanels);
 
   const [activeTab, setActiveTab] = useState<WorkspaceTab>('sheets');
   const [activeSheetNumber, setActiveSheetNumber] = useState<number>(5);
@@ -1508,7 +1508,14 @@ export default function App() {
           <div className="shrink-0 flex items-center gap-1.5 sm:gap-2">
             <button
               type="button"
-              onClick={() => setAutoHidePanels((value) => !value)}
+              onClick={() => setAutoHidePanels((value) => {
+                const next = !value;
+                if (!next) {
+                  setShowLeftSidebar(true);
+                  setShowRightSidebar(true);
+                }
+                return next;
+              })}
               className="hidden sm:inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-[11px] font-semibold text-slate-600 transition hover:border-violet-300 hover:text-violet-700 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:border-violet-800 dark:hover:text-violet-200"
               title={autoHidePanels ? 'Auto-hide side panels is on. Click to pin panels open.' : 'Side panels are pinned open. Click to enable hover auto-hide.'}
               aria-label={autoHidePanels ? 'Disable auto-hide side panels' : 'Enable auto-hide side panels'}
