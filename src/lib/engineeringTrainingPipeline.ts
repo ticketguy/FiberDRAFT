@@ -49,10 +49,27 @@ export interface FullEngineeringTaskBuild {
 }
 
 function cleanSourceDocument(document: ExtractedSourceDocument): Record<string, unknown> {
-  const { original_file: _originalFile, visualAssets, ...metadata } = document;
+  const {
+    original_file: _originalFile,
+    visualAssets,
+    visualSequence,
+    ...metadata
+  } = document;
   return {
     ...metadata,
-    visualAssets: visualAssets?.map(({ blob: _blob, ...asset }) => asset),
+    // The visual order is part of the task; the target drawing/page relation is
+    // evaluation metadata only and must not leak into the user prompt.
+    visualSequence: visualSequence ? {
+      groupId: visualSequence.groupId,
+      index: visualSequence.index,
+      viewKind: visualSequence.viewKind,
+    } : undefined,
+    visualAssets: visualAssets?.map(({
+      blob: _blob,
+      relatedOutputArtifactId: _relatedOutputArtifactId,
+      relatedOutputPage: _relatedOutputPage,
+      ...asset
+    }) => asset),
   };
 }
 
