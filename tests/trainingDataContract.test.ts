@@ -51,7 +51,9 @@ test("artifact roles fail closed and separate model inputs from design targets",
 
   const invalid = validateFullWorkflowArtifactRoles([input, output, rendered, unassigned]);
   assert.ok(invalid.errors.some((message) => message.includes("Assign an explicit artifact role")));
-  assert.ok(invalid.errors.some((message) => message.includes("HLD/design-input")));
+
+  const missingDesignInput = validateFullWorkflowArtifactRoles([output, rendered, unassigned]);
+  assert.ok(missingDesignInput.errors.some((message) => message.includes("HLD/design-input")));
 });
 
 test("full-workflow capture creates planning-only candidates and never places design outputs in prompts", () => {
