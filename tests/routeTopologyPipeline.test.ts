@@ -10,6 +10,12 @@ import {
   scoreRouteTopologyExample,
 } from "../src/lib/routeTopologyPipeline";
 
+function messageText(content: string | Array<Record<string, unknown>>): string {
+  if (typeof content === "string") return content;
+  return content.filter((block) => block.type === "text" && typeof block.text === "string")
+    .map((block) => String(block.text)).join("\\n");
+}
+
 function makeRow(projectId = "route-sample", pairId = projectId + "-full_topology") {
   const prompt = {
     project_id: projectId,
@@ -76,8 +82,8 @@ test("route evidence normalization does not promote dash order to a directed pai
 
 test("target source audit confirms exact schedule and alignment evidence", () => {
   const row = makeRow();
-  const prompt = JSON.parse(row.messages[0].content);
-  const target = JSON.parse(row.messages[1].content);
+  const prompt = JSON.parse(messageText(row.messages[0].content));
+  const target = JSON.parse(messageText(row.messages[1].content));
   const audit = auditTargetEvidence(prompt, target);
   assert.equal(audit.complete, true);
   assert.equal(audit.model_target_fields.routeUpdates[0].directed_pair_present, true);
@@ -95,7 +101,7 @@ test("pipeline preserves splits and separates deterministic QA from the model ta
   assert.equal(result.manifest.project_leakage_prevented, true);
   assert.equal(result.manifest.source_evidence_incomplete_examples, 0);
 
-  const preparedTarget = JSON.parse(result.splits.train[0].messages[1].content);
+  const preparedTarget = JSON.parse(messageText(result.splits.train[0].messages[1].content));
   assert.equal(preparedTarget.routeUpdates[0].scheduledLengthM, 4000);
   assert.equal("lengthReviewRequired" in preparedTarget.routeUpdates[0], false);
   assert.equal("geodesicLengthM" in preparedTarget.routeUpdates[0], false);
@@ -120,7 +126,7 @@ test("pipeline rejects project leakage across existing splits", async () => {
 
 test("pipeline rejects structurally invalid ordered targets", async () => {
   const invalid = makeRow();
-  const target = JSON.parse(invalid.messages[1].content);
+  const target = JSON.parse(messageText(invalid.messages[1].content));
   target.nodeDesigns[1].sequence = 3;
   invalid.messages[1].content = JSON.stringify(target);
   await assert.rejects(
@@ -132,7 +138,7 @@ test("pipeline rejects structurally invalid ordered targets", async () => {
 test("engineering evaluator passes a structurally exact prediction and checks held-out source support", async () => {
   const testRow = makeRow("heldout-project");
   const built = await buildRouteTopologyDataset({ train: [], validation: [], test: [testRow] });
-  const gold = JSON.parse(built.splits.test[0].messages[1].content);
+  const gold = JSON.parse(messageText(built.splits.test[0].messages[1].content));
   const result = scoreRouteTopologyExample(gold, gold);
   assert.equal(result.model_prediction_pass, true);
 

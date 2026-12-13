@@ -1,6 +1,6 @@
 export type RouteTopologySplit = "train" | "validation" | "test";
 export interface RouteTopologyRow {
-  messages: Array<{ role: string; content: string }>;
+  messages: Array<{ role: string; content: string | Array<Record<string, unknown>> }>;
   metadata: Record<string, any>;
   [key: string]: any;
 }
@@ -405,10 +405,19 @@ function separateDeterministicQa(target: Record<string, any>): Record<string, an
   if (routeQa.length) qa.route_updates = routeQa;
   return qa;
 }
+function messageText(content: unknown): string {
+  if (typeof content === "string") return content;
+  if (Array.isArray(content)) {
+    return content.filter((block) => block && typeof block === "object" && (block as any).type === "text" && typeof (block as any).text === "string")
+      .map((block) => String((block as any).text)).join("\\n");
+  }
+  return "";
+}
 function parseMessageObject(content: unknown, pairId: string, role: string): Record<string, any> {
-  if (typeof content !== "string") throw new Error(pairId + ": " + role + " message content must be JSON text.");
+  const text = messageText(content);
+  if (!text) throw new Error(pairId + ": " + role + " message must contain JSON text.");
   let value: any;
-  try { value = JSON.parse(content); } catch (error) { throw new Error(pairId + ": " + role + " message is invalid JSON: " + (error as Error).message); }
+  try { value = JSON.parse(text); } catch (error) { throw new Error(pairId + ": " + role + " message is invalid JSON: " + (error as Error).message); }
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error(pairId + ": " + role + " content must be a JSON object.");
   return value;
 }
@@ -533,7 +542,8 @@ export async function buildRouteTopologyDataset(
 }
 function jsonObject(value: any): Record<string, any> | null {
   if (value && typeof value === "object" && !Array.isArray(value)) return value;
-  if (typeof value === "string") { try { const parsed = JSON.parse(value); return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : null; } catch { return null; } }
+  const text = messageText(value);
+  if (text) { try { const parsed = JSON.parse(text); return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : null; } catch { return null; } }
   return null;
 }
 function hasGeometry(value: any): boolean {

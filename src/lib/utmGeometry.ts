@@ -1283,7 +1283,15 @@ export function validateEngineeringPackage(pkg: EngineeringPackage): ValidationR
     }
   });
 
-  if (duplicateLabels.length === 0 && sequenceBreaks.length === 0) {
+  if (pkg.nodes.length === 0) {
+    checks.push({
+      id: 'val-hh-seq',
+      rule: 'Continuous HH Numbering (Zero Duplicates)',
+      status: 'warn',
+      message: 'No reviewed chamber/handhole records were supplied. Numbering cannot yet be assessed.',
+      sheetRef: 'Strip Maps',
+    });
+  } else if (duplicateLabels.length === 0 && sequenceBreaks.length === 0) {
     checks.push({
       id: 'val-hh-seq',
       rule: 'Continuous HH Numbering (Zero Duplicates)',
@@ -1316,7 +1324,15 @@ export function validateEngineeringPackage(pkg: EngineeringPackage): ValidationR
     (n, i) => i > 0 && n.cumulativeMeters <= pkg.nodes[i - 1].cumulativeMeters
   );
 
-  if (badNodes.length === 0 && staleChainageNodes.length === 0) {
+  if (pkg.nodes.length === 0) {
+    checks.push({
+      id: 'val-hh-coords',
+      rule: 'HH Chainage & GPS Coordinates',
+      status: 'warn',
+      message: 'No reviewed chamber/handhole records were supplied. Asset coordinates and chainage are not yet assessable.',
+      sheetRef: 'Strip Maps',
+    });
+  } else if (badNodes.length === 0 && staleChainageNodes.length === 0) {
     checks.push({
       id: 'val-hh-coords',
       rule: 'HH Chainage & GPS Coordinates',

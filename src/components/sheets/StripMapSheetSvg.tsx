@@ -17,7 +17,7 @@ import {
   TrenchCrossSectionInset,
 } from './TitleBlockSvg';
 
-export type CadToolMode = 'select' | 'add-landmark' | 'place-symbol' | 'draw-road';
+export type CadToolMode = 'select' | 'correct' | 'add-landmark' | 'place-symbol' | 'draw-road';
 
 export interface StripCanvasEditCallbacks {
   editMode: boolean;
@@ -216,9 +216,10 @@ export const StripMapSheetSvg: React.FC<StripMapSheetProps> = ({
     e: React.PointerEvent,
     obj: SceneObject
   ) => {
-    if (!editMode || activeTool !== 'select' || !editCallbacks) return;
+    if (!editMode || (activeTool !== 'select' && activeTool !== 'correct') || !editCallbacks) return;
     e.stopPropagation();
     editCallbacks.onSelectObject(obj);
+    if (activeTool === 'correct') return;
     const pt = clientToSvgPoint(e.clientX, e.clientY);
     setDragging({
       id: obj.id,
@@ -322,8 +323,10 @@ export const StripMapSheetSvg: React.FC<StripMapSheetProps> = ({
   const cursorClass = !editMode
     ? 'cursor-default'
     : activeTool === 'select'
-      ? 'cursor-default'
-      : 'cursor-crosshair';
+      ? 'cursor-move'
+      : activeTool === 'correct'
+        ? 'cursor-crosshair'
+        : 'cursor-crosshair';
 
   return (
     <svg
@@ -610,7 +613,7 @@ export const StripMapSheetSvg: React.FC<StripMapSheetProps> = ({
             <g
               key={obj.id}
               onPointerDown={(e) => handleObjectPointerDown(e, obj)}
-              className={editMode && activeTool === 'select' ? 'cursor-move' : undefined}
+              className={editMode && activeTool === 'select' ? 'cursor-move' : editMode && activeTool === 'correct' ? 'cursor-crosshair' : undefined}
             >
               <line
                 x1={ax - 18}
@@ -663,7 +666,7 @@ export const StripMapSheetSvg: React.FC<StripMapSheetProps> = ({
             <g
               key={obj.id}
               onPointerDown={(e) => handleObjectPointerDown(e, obj)}
-              className={editMode && activeTool === 'select' ? 'cursor-move' : undefined}
+              className={editMode && activeTool === 'select' ? 'cursor-move' : editMode && activeTool === 'correct' ? 'cursor-crosshair' : undefined}
             >
               {/* Short leader line from landmark callout to road edge anchor */}
               <line
@@ -740,7 +743,7 @@ export const StripMapSheetSvg: React.FC<StripMapSheetProps> = ({
               key={obj.id}
               transform={`translate(${pos.x}, ${pos.y})`}
               onPointerDown={(e) => handleObjectPointerDown(e, obj)}
-              className={editMode && activeTool === 'select' ? 'cursor-move' : undefined}
+              className={editMode && activeTool === 'select' ? 'cursor-move' : editMode && activeTool === 'correct' ? 'cursor-crosshair' : undefined}
             >
               {isSelected && (
                 <rect x={-26} y={-24} width={52} height={54} fill="none" stroke="#0284c7" strokeWidth={1.8} strokeDasharray="4 2" rx={4} />
@@ -777,7 +780,7 @@ export const StripMapSheetSvg: React.FC<StripMapSheetProps> = ({
             <g
               key={obj.id}
               onPointerDown={(e) => handleObjectPointerDown(e, obj)}
-              className={editMode && activeTool === 'select' ? 'cursor-move' : undefined}
+              className={editMode && activeTool === 'select' ? 'cursor-move' : editMode && activeTool === 'correct' ? 'cursor-crosshair' : undefined}
             >
               <polyline
                 points={`${ax},${ay} ${ax},${pos.y + 14} ${pos.x - 44},${pos.y + 14}`}
@@ -856,7 +859,7 @@ export const StripMapSheetSvg: React.FC<StripMapSheetProps> = ({
             <g
               key={obj.id}
               onPointerDown={(e) => handleObjectPointerDown(e, obj)}
-              className={editMode && activeTool === 'select' ? 'cursor-move' : undefined}
+              className={editMode && activeTool === 'select' ? 'cursor-move' : editMode && activeTool === 'correct' ? 'cursor-crosshair' : undefined}
             >
               <line x1={ax} y1={ay} x2={lx1} y2={ly1} stroke={strokeColor} strokeWidth={1.2} />
               <line x1={ax} y1={ay} x2={lx2} y2={ly2} stroke={strokeColor} strokeWidth={1.2} />

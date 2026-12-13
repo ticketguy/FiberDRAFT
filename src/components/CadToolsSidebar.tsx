@@ -4,7 +4,9 @@ import {
   Check,
   CheckCircle2,
   Compass,
+  Crosshair,
   Edit3,
+  Sparkles,
   MapPin,
   MousePointer2,
   PenTool,
@@ -46,6 +48,7 @@ interface CadToolsSidebarProps {
   onResetSheetEdits: (stripGroup: number) => void;
   onConfirmSuggestedLandmark: (landmarkId: string) => void;
   onDismissSuggestedLandmark: (landmarkId: string) => void;
+  onRequestCorrection: (stripGroup: number, object: SceneObject, instruction: string) => void;
   onJumpToSheet: (sheetNo: number) => void;
   onOpenGlobeScanner: () => void;
   onClose?: () => void;
@@ -83,12 +86,14 @@ export const CadToolsSidebar: React.FC<CadToolsSidebarProps> = ({
   onResetSheetEdits,
   onConfirmSuggestedLandmark,
   onDismissSuggestedLandmark,
+  onRequestCorrection,
   onJumpToSheet,
   onOpenGlobeScanner,
   onClose,
 }) => {
   const [roadNameInput, setRoadNameInput] = useState('Access Road');
   const [section, setSection] = useState<'tools' | 'suggestions' | 'validation'>('tools');
+  const [correctionInstruction, setCorrectionInstruction] = useState('');
 
   const pendingSuggestions: RouteLandmark[] = pkg.landmarks.filter(
     (l) => l.source === 'suggested' && !l.confirmed
@@ -102,9 +107,9 @@ export const CadToolsSidebar: React.FC<CadToolsSidebarProps> = ({
     : 0;
 
   return (
-    <aside className="w-[272px] max-w-[85vw] shrink-0 bg-white dark:bg-[#0b1120] border-r border-slate-200 dark:border-slate-800/90 flex flex-col h-full overflow-hidden">
+    <aside className="w-[304px] max-w-[88vw] shrink-0 bg-slate-50 dark:bg-[#0a101c] border-r border-slate-200 dark:border-slate-800/90 flex flex-col h-full overflow-hidden shadow-2xl shadow-slate-950/10 dark:shadow-black/40">
       {/* Header & Edit Mode Switch */}
-      <div className="px-3.5 py-3 border-b border-slate-200 dark:border-slate-800/90 shrink-0 bg-slate-50/60 dark:bg-slate-900/50">
+      <div className="px-4 py-3.5 border-b border-slate-200 dark:border-slate-800/90 shrink-0 bg-white/90 dark:bg-[#0d1422]">
         <div className="flex items-center justify-between gap-2">
           <div className="text-xs font-bold text-slate-900 dark:text-white tracking-tight truncate">
             CAD Tools
@@ -209,6 +214,21 @@ export const CadToolsSidebar: React.FC<CadToolsSidebarProps> = ({
                     >
                       <MousePointer2 className="w-3.5 h-3.5 shrink-0" />
                       Select / Drag
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!editMode) onToggleEditMode();
+                        onChangeTool('correct');
+                      }}
+                      className={`flex items-center gap-1.5 px-2.5 py-2 text-[11px] font-semibold rounded border transition-colors ${
+                        editMode && activeTool === 'correct'
+                          ? 'bg-violet-50 dark:bg-violet-950/50 text-violet-900 dark:text-violet-200 border-violet-400 dark:border-violet-700'
+                          : 'bg-white dark:bg-slate-900/70 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800'
+                      }`}
+                    >
+                      <Crosshair className="w-3.5 h-3.5 shrink-0" />
+                      Highlight for AI
                     </button>
                     <button
                       type="button"
@@ -337,6 +357,35 @@ export const CadToolsSidebar: React.FC<CadToolsSidebarProps> = ({
                         X:{selectedObject.x} Y:{selectedObject.y}
                       </span>
                       <span>CH: {selectedObject.chainage.toLocaleString()}m</span>
+                    </div>
+
+                    <div className="rounded-xl border border-violet-200 bg-violet-50/80 p-3 dark:border-violet-900/80 dark:bg-violet-950/25 space-y-2">
+                      <div className="flex items-center gap-2 text-[11px] font-bold text-violet-900 dark:text-violet-200">
+                        <Sparkles className="h-3.5 w-3.5" />
+                        Ask AI to correct this object
+                      </div>
+                      <textarea
+                        rows={3}
+                        value={correctionInstruction}
+                        onChange={(event) => setCorrectionInstruction(event.target.value)}
+                        placeholder="Describe exactly what should change…"
+                        className="w-full resize-y rounded-lg border border-violet-200 bg-white px-2.5 py-2 text-xs text-slate-900 outline-none transition focus:border-violet-400 focus:ring-2 focus:ring-violet-200 dark:border-violet-900 dark:bg-slate-950 dark:text-slate-100 dark:focus:ring-violet-950"
+                      />
+                      <button
+                        type="button"
+                        disabled={!correctionInstruction.trim()}
+                        onClick={() => {
+                          onRequestCorrection(activeStripGroup, selectedObject, correctionInstruction.trim());
+                          setCorrectionInstruction('');
+                        }}
+                        className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-violet-600 px-3 py-2 text-[11px] font-bold text-white transition hover:bg-violet-700 disabled:cursor-not-allowed disabled:opacity-40"
+                      >
+                        <Sparkles className="h-3.5 w-3.5" />
+                        Send focused correction
+                      </button>
+                      <p className="text-[10px] leading-relaxed text-violet-800/80 dark:text-violet-300/70">
+                        The selected object and its current drawing context are sent with your instruction.
+                      </p>
                     </div>
 
                     <button

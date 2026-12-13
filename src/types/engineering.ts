@@ -54,6 +54,176 @@ export interface RouteGeometry {
   extendedData?: Record<string, string>;
 }
 
+export type EngineeringParameterStatus =
+  | "source_explicit"
+  | "engineer_approved"
+  | "missing"
+  | "candidate_unapproved";
+
+export interface EngineeringRuleEvidenceRef {
+  artifactId: string;
+  sourceFile: string;
+  sourceRef: string;
+  sha256: string;
+  note?: string;
+}
+
+export interface EngineeringRuleParameter<T> {
+  value: T | null;
+  unit: string;
+  status: EngineeringParameterStatus;
+  sourceEvidence: EngineeringRuleEvidenceRef[];
+  approvedBy?: string;
+  approvedAt?: string;
+  note?: string;
+}
+
+export interface EngineeringRuleProfile {
+  profileId: string;
+  version: number;
+  name: string;
+  scope: {
+    clientName?: string;
+    operator?: string;
+    partnerName?: string;
+    region: string;
+    stage: DesignStage;
+  };
+  createdBy: string;
+  createdAt: string;
+  parameters: {
+    construction: {
+      trenchWidthMm: EngineeringRuleParameter<number>;
+      trenchDepthMm: EngineeringRuleParameter<number>;
+      hdpeDuctCount: EngineeringRuleParameter<number>;
+      fiberCount: EngineeringRuleParameter<number>;
+    };
+    cable: {
+      jointPlacementMode: EngineeringRuleParameter<"auto" | "manual">;
+      nominalSpanMeters: EngineeringRuleParameter<number>;
+      effectiveTrenchSpacingMeters: EngineeringRuleParameter<number>;
+      drumLengthMeters: EngineeringRuleParameter<number>;
+      chamberSlackMeters: EngineeringRuleParameter<number>;
+      slackEveryNChambers: EngineeringRuleParameter<number>;
+      jointSpliceSlackMeters: EngineeringRuleParameter<number>;
+      odfSiteSlackMeters: EngineeringRuleParameter<number>;
+      trenchSagPercent: EngineeringRuleParameter<number>;
+      drumSafetyReserveMeters: EngineeringRuleParameter<number>;
+    };
+    optical: {
+      attenuation1310DbPerKm: EngineeringRuleParameter<number>;
+      attenuation1550DbPerKm: EngineeringRuleParameter<number>;
+      spliceLossDb: EngineeringRuleParameter<number>;
+      connectorLossDb: EngineeringRuleParameter<number>;
+      connectorPairsPerLink: EngineeringRuleParameter<number>;
+      safetyMarginDb: EngineeringRuleParameter<number>;
+      maximumLoss1310Db: EngineeringRuleParameter<number>;
+      maximumLoss1550Db: EngineeringRuleParameter<number>;
+      fibersPerTube: EngineeringRuleParameter<number>;
+      routeConnectionToleranceMeters: EngineeringRuleParameter<number>;
+      ringClosureToleranceMeters: EngineeringRuleParameter<number>;
+    };
+    boq: {
+      hdpeAllowancePercent: EngineeringRuleParameter<number>;
+      ductCouplerSpacingMeters: EngineeringRuleParameter<number>;
+      minimumDuctCouplers: EngineeringRuleParameter<number>;
+      ductEntriesPerChamber: EngineeringRuleParameter<number>;
+      routeMarkerSpacingMeters: EngineeringRuleParameter<number>;
+      routeMarkersPerCrossing: EngineeringRuleParameter<number>;
+      minimumRouteMarkers: EngineeringRuleParameter<number>;
+      sandBeddingDepthMeters: EngineeringRuleParameter<number>;
+    };
+  };
+}
+
+export interface FiberCoreRange {
+  start: number;
+  end: number;
+}
+
+export type FiberAllocationReviewStatus = "candidate" | "engineer_approved";
+export type FiberAllocationRole = "ODF_TERMINATION" | "BRANCH_DROP" | "PASS_THROUGH";
+export type FiberSpliceOperation = "ODF_TERMINATION" | "JOINT_STRAIGHT" | "BRANCH_DROP" | "REPAIR";
+
+export interface FiberSiteAllocation {
+  id: string;
+  routeId: string;
+  routeGeometryId: string;
+  siteId: string;
+  role: FiberAllocationRole;
+  portLabel: string;
+  fiberRanges: FiberCoreRange[];
+  sourceEvidence: EngineeringRuleEvidenceRef[];
+  note?: string;
+}
+
+export interface FiberSpliceEvent {
+  id: string;
+  routeId: string;
+  routeGeometryId: string;
+  locationId: string;
+  locationType: "ODF_SITE" | "JOINT_BOX";
+  operation: FiberSpliceOperation;
+  fiberRanges: FiberCoreRange[];
+  spliceCount: number;
+  sleeveCount: number;
+  pigtailCount: number;
+  sourceEvidence: EngineeringRuleEvidenceRef[];
+  note?: string;
+}
+
+export interface FiberAllocationPlan {
+  version: number;
+  ruleProfileId: string;
+  ruleProfileVersion: number;
+  fiberCount: number;
+  allocations: FiberSiteAllocation[];
+  spliceEvents: FiberSpliceEvent[];
+  sourceEvidence: EngineeringRuleEvidenceRef[];
+  status: FiberAllocationReviewStatus;
+  approvedBy?: string;
+  approvedAt?: string;
+  approvalNote?: string;
+}
+
+export type RoadSurfaceType =
+  | "asphalt"
+  | "concrete"
+  | "block_paving"
+  | "gravel"
+  | "earth"
+  | "grass"
+  | "other";
+
+export interface RoadSurfaceSection {
+  id: string;
+  routeId: string;
+  routeGeometryId: string;
+  ruleProfileId: string;
+  ruleProfileVersion: number;
+  chainageStartMeters: number;
+  chainageEndMeters: number;
+  surfaceType: RoadSurfaceType;
+  reinstatementWidthMm: number;
+  specification: string;
+  status: FiberAllocationReviewStatus;
+  sourceEvidence: EngineeringRuleEvidenceRef[];
+  approvedBy?: string;
+  approvedAt?: string;
+  approvalNote?: string;
+}
+
+export interface EngineeringRuleProfileIssue {
+  severity: "error" | "warning";
+  parameterPath: string;
+  message: string;
+}
+
+export interface EngineeringRuleProfileValidation {
+  valid: boolean;
+  issues: EngineeringRuleProfileIssue[];
+}
+
 export interface ProjectMeta {
   projectTitle: string;
   stage: DesignStage;
@@ -315,6 +485,93 @@ export interface SheetSceneGraph {
   landmarkGapWarning: boolean;
 }
 
+export type DrawingOperationKind =
+  | "draw-sheet-frame"
+  | "draw-road"
+  | "draw-route"
+  | "draw-leader"
+  | "draw-symbol"
+  | "draw-label"
+  | "draw-annotation";
+
+export interface DrawingLayer {
+  id: string;
+  name: string;
+  description: string;
+  order: number;
+  color: string;
+  operationIds: string[];
+}
+
+export interface DrawingOperation {
+  id: string;
+  index: number;
+  layerId: string;
+  kind: DrawingOperationKind;
+  targetObjectId?: string;
+  targetObjectType?: SceneObject["type"];
+  points?: Array<{ x: number; y: number }>;
+  x?: number;
+  y?: number;
+  width?: number;
+  height?: number;
+  radius?: number;
+  text?: string;
+  symbolKind?: AssetSymbolKind;
+  fill?: string;
+  stroke?: string;
+  strokeWidth?: number;
+  fontSize?: number;
+  rotation?: number;
+  durationMs: number;
+}
+
+export type DrawingGestureKind =
+  | "move-object"
+  | "place-symbol"
+  | "add-landmark"
+  | "edit-label"
+  | "delete-object"
+  | "draw-road"
+  | "request-correction";
+
+export interface DrawingGestureEvent {
+  id: string;
+  sequence: number;
+  sheetGroup: number;
+  kind: DrawingGestureKind;
+  objectId?: string;
+  objectType?: SceneObject["type"];
+  symbolKind?: AssetSymbolKind;
+  fromX?: number;
+  fromY?: number;
+  toX?: number;
+  toY?: number;
+  label?: string;
+  points?: Array<{ x: number; y: number }>;
+  createdAt: string;
+}
+
+export interface DrawingProcessTrace {
+  id: string;
+  sheetGroup: number;
+  sheetNumber: number;
+  sheetTitle: string;
+  viewBox: { width: number; height: number };
+  compilerVersion: string;
+  sourcePackageUpdatedAt: string;
+  origin: "compiler_reconstruction" | "engineer_recorded";
+  approvalStatus: "candidate" | "engineer_approved";
+  layers: DrawingLayer[];
+  operations: DrawingOperation[];
+  sourceArtifactIds: string[];
+  sourceVisualAssetIds: string[];
+  createdAt: string;
+  approvedBy?: string;
+  approvedAt?: string;
+  approvalNote?: string;
+}
+
 export interface ValidationCheck {
   id: string;
   rule: string;
@@ -387,7 +644,14 @@ export interface EngineeringPackage {
   coordinateSystem?: CoordinateSystemReport;
   sceneEdits?: Record<number, SheetEditState>;
   qaIssues: QaIssue[];
-  cableConfig?: CableCalculatorConfig;
+  cableConfig?: CableCalculatorConfig; // Legacy editable candidate; never sufficient to authorize engineering calculations.
+  engineeringRuleProfile?: EngineeringRuleProfile;
+  engineeringRuleProfileHistory?: EngineeringRuleProfile[];
+  manualJointPlacementDecision?: ManualJointPlacementDecision;
+  fiberAllocationPlan?: FiberAllocationPlan;
+  roadSurfaceSections?: RoadSurfaceSection[];
+  drawingProcessTraces?: DrawingProcessTrace[];
+  drawingGestureEvents?: DrawingGestureEvent[];
   boqCurrency?: string;
   boqOverrides?: Record<
     string,
@@ -499,6 +763,16 @@ export interface ReferenceBlueprintRecord {
 
 export type SpacingPresetId = '480_FOR_500' | '450_FOR_500' | '950_FOR_1000' | 'CUSTOM';
 
+export interface ManualJointPlacementDecision {
+  nodeIds: string[];
+  status: "candidate" | "engineer_approved";
+  proposedBy?: string;
+  proposedAt?: string;
+  approvedBy?: string;
+  approvedAt?: string;
+  note?: string;
+}
+
 export interface CableCalculatorConfig {
   presetId: SpacingPresetId;
   nominalSpanMeters: number; // Flexible project nominal span (e.g., 500, 1000, or custom)
@@ -511,8 +785,6 @@ export interface CableCalculatorConfig {
   trenchSagPercent: number; // Flexible routing undulations/depth drops (%)
   drumSafetyReserveMeters: number; // Flexible safety reserve before cutting drum
   jointPlacementMode?: 'auto' | 'manual'; // Auto at drum limit OR custom engineer-pinned joint chambers
-  manualJointNodeIds?: string[]; // Explicitly pinned/forced Joint Box node IDs
-  customNodeSlacks?: Record<string, number>; // Per-chamber custom slack overrides (m)
 }
 
 export interface NodeCableAllocation {
@@ -552,8 +824,19 @@ export interface DrumSection {
   exceedsDrumCapacity: boolean;
 }
 
+export interface EngineeringCalculationProvenance {
+  ruleProfileId: string;
+  ruleProfileVersion: number;
+  algorithmId: string;
+  algorithmVersion: string;
+  inputPackageId: string;
+  inputRevisionLabel?: string;
+  acceptedRuleProfile: true;
+}
+
 export interface CableDrumPlan {
   config: CableCalculatorConfig;
+  provenance: EngineeringCalculationProvenance;
   totalTrenchMeters: number;
   totalSagAllowanceMeters: number;
   totalChamberSlackMeters: number;
@@ -583,6 +866,7 @@ export interface TopologyJunction {
 }
 
 export interface SpliceScheduleEntry {
+  routeId: string;
   locationId: string;
   locationType: 'ODF_SITE' | 'JOINT_BOX';
   label: string;
@@ -591,8 +875,11 @@ export interface SpliceScheduleEntry {
   fiberStart: number;
   fiberEnd: number;
   fiberColorRange: string;
+  fiberRanges: FiberCoreRange[];
   action: 'TERMINATE_ODF' | 'STRAIGHT_SPLICE' | 'BRANCH_DROP';
   spliceCount: number;
+  sleeveCount?: number;
+  pigtailCount?: number;
 }
 
 export interface OpticalLinkBudget {
@@ -604,6 +891,7 @@ export interface OpticalLinkBudget {
   trenchMeters: number;
   cableMeters: number;
   jointCount: number;
+  spliceCount: number;
   connectorPairs: number;
   loss1310Db: number;
   loss1550Db: number;
@@ -617,9 +905,11 @@ export interface OpticalLinkBudget {
 
 export interface NetworkTopologyReport {
   topologyType: 'LINEAR' | 'BRANCHED_TREE' | 'RING' | 'MULTI_SEGMENT';
+  provenance: EngineeringCalculationProvenance;
   fiberCount: number;
   tubeCount: number;
   junctions: TopologyJunction[];
+  siteFiberAllocations: FiberSiteAllocation[];
   spliceSchedule: SpliceScheduleEntry[];
   linkBudgets: OpticalLinkBudget[];
 }
@@ -648,6 +938,7 @@ export interface BoqLineItem {
   totalCost?: number;
   isCustom?: boolean;
   isModified?: boolean;
+  sourceArtifactRefs?: string[];
 }
 
 export interface BoqCategorySummary {
@@ -658,6 +949,7 @@ export interface BoqCategorySummary {
 }
 
 export interface BoqReport {
+  provenance: EngineeringCalculationProvenance;
   projectTitle: string;
   stage: DesignStage;
   generatedAt: string;
