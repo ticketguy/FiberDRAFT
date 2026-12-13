@@ -1702,16 +1702,16 @@ export default function App() {
               }}
               onBuildProjectFromKmz={(parsed) => {
                 const baseline = buildBaselineFromKmz(parsed, {
-                  stage: 'AS-BUILT',
-                  spacingMeters: 480,
-                  cableSpec: pkg.meta.cableSpec || '48F ADSS / Duct OFC',
-                  region: '',
-                  contractor: '',
+                  // A route import is an LLD starting point, not proof of an installed/verified As-Built.
+                  stage: 'LLD',
+                  cableSpec: '',
+                  region: pkg.meta.region || '',
+                  contractor: pkg.meta.contractorName || '',
                   projectTitle:
                     parsed.documentName || parsed.fileName.replace(/\.(kmz|kml)$/i, ''),
-                  nodePrefix: 'HH',
-                  draftingStyle: 'VECTOR_URBAN',
-                  distributionStyle: 'STACKED_WITH_LENGTHS',
+                  nodePrefix: pkg.meta.nodePrefix,
+                  draftingStyle: pkg.meta.draftingStyle,
+                  distributionStyle: pkg.meta.distributionStyle,
                 });
                 commitPackageChange(
                   baseline,
