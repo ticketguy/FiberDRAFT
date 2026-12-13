@@ -23,7 +23,7 @@ import torch
 from peft import LoraConfig, get_peft_model
 from local_dataset import read_messages_jsonl, validate_project_split_isolation
 from transformers import (
-    AutoModelForMultimodalLM,
+    AutoModelForImageTextToText,
     AutoProcessor,
     Trainer,
     TrainingArguments,
@@ -139,7 +139,7 @@ def get_processor_and_model(args: argparse.Namespace):
     else:
         dtype = torch.float32
 
-    model = AutoModelForMultimodalLM.from_pretrained(
+    model = AutoModelForImageTextToText.from_pretrained(
         args.base_model,
         dtype=dtype,
         trust_remote_code=args.trust_remote_code,
