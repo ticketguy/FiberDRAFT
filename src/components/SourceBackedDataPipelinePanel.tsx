@@ -1068,6 +1068,7 @@ export const SourceBackedDataPipelinePanel: React.FC<SourceBackedDataPipelinePan
                           <div><strong>{document.kmz_inventory.landmarks.length}</strong><span className="block text-slate-500">Landmarks</span></div>
                           <div><strong>{document.kmz_inventory.crossings.length}</strong><span className="block text-slate-500">Crossings</span></div>
                           <div><strong>{document.kmz_inventory.disconnected_route_count}</strong><span className="block text-slate-500">Disconnected route parts</span></div>
+                          <div><strong>{document.kmz_inventory.duplicate_asset_groups.length}</strong><span className="block text-slate-500">Duplicate labels to review</span></div>
                         </div>
                         <div className="space-y-1 text-[10px]">
                           {document.kmz_inventory.routes.map((route) => (
@@ -1077,6 +1078,14 @@ export const SourceBackedDataPipelinePanel: React.FC<SourceBackedDataPipelinePan
                             </div>
                           ))}
                         </div>
+                        {document.kmz_inventory.duplicate_asset_groups.length > 0 && (
+                          <div className="rounded border border-amber-200 bg-amber-50 p-2 text-[10px] text-amber-900">
+                            <strong>Repeated asset labels — review, do not auto-merge</strong>
+                            {document.kmz_inventory.duplicate_asset_groups.map((duplicate, index) => (
+                              <div key={index} className="mt-1">{duplicate.asset_type.toUpperCase()} · {duplicate.normalized_label} · {duplicate.source_refs.length} records · {duplicate.coordinate_relation} · max separation {duplicate.max_separation_m.toFixed(2)} m</div>
+                            ))}
+                          </div>
+                        )}
                         <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
                           <div className="rounded bg-white p-2 text-[10px] text-slate-700">
                             <strong>MH / HH inventory</strong>
@@ -1086,7 +1095,8 @@ export const SourceBackedDataPipelinePanel: React.FC<SourceBackedDataPipelinePan
                           <div className="rounded bg-white p-2 text-[10px] text-slate-700">
                             <strong>Traced roads and crossings</strong>
                             {document.kmz_inventory.roads.slice(0, 8).map((road) => <div key={road.id}>{road.name} · {road.vertex_count} vertices</div>)}
-                            {document.kmz_inventory.crossings.slice(0, 8).map((crossing) => <div key={crossing.id}>{crossing.name} · {crossing.method} · {crossing.length_m} m</div>)}
+                            {document.kmz_inventory.crossings.slice(0, 8).map((crossing) => <div key={crossing.id}>{crossing.name} · {crossing.method} · {crossing.length_m} m
+                              <span className="block text-slate-500">Method: {crossing.method_basis} · Length: {crossing.length_basis} · Sleeve: {crossing.sleeve_basis}</span></div>)}
                           </div>
                         </div>
                         {document.kmz_inventory.parse_diagnostics.slice(0, 8).map((issue, index) => (
