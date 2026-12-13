@@ -719,10 +719,11 @@ export const SourceBackedDataPipelinePanel: React.FC<SourceBackedDataPipelinePan
       const evidenceFolder = zip.folder("extracted_evidence");
       for (const saved of projects) {
         const stored = await getSourceProject(saved.project_id);
+        if (!stored) continue;
         const approvedExamples = (stored.approved_examples ?? []).filter((row) =>
           row.metadata.approval_status === "approved" && row.metadata.source_evidence_complete === true
         );
-        if (!stored || !approvedExamples.length) continue;
+        if (!approvedExamples.length) continue;
         const files = await getProjectSourceFiles(saved.project_id);
         const projectEvidence = {
           project_id: saved.project_id,
