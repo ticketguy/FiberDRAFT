@@ -1508,14 +1508,14 @@ export default function App() {
           <div className="shrink-0 flex items-center gap-1.5 sm:gap-2">
             <button
               type="button"
-              onClick={() => setAutoHidePanels((value) => {
-                const next = !value;
+              onClick={() => {
+                const next = !autoHidePanels;
+                setAutoHidePanels(next);
                 if (!next) {
                   setShowLeftSidebar(true);
                   setShowRightSidebar(true);
                 }
-                return next;
-              })}
+              }}
               className="hidden sm:inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-[11px] font-semibold text-slate-600 transition hover:border-violet-300 hover:text-violet-700 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:border-violet-800 dark:hover:text-violet-200"
               title={autoHidePanels ? 'Auto-hide side panels is on. Click to pin panels open.' : 'Side panels are pinned open. Click to enable hover auto-hide.'}
               aria-label={autoHidePanels ? 'Disable auto-hide side panels' : 'Enable auto-hide side panels'}
