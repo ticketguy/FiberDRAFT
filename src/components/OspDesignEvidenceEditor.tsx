@@ -35,6 +35,7 @@ interface SpliceDraft {
   locationId: string;
   operation: FiberSpliceOperation;
   rangesText: string;
+  spliceCount: string;
   sleeveCount: string;
   pigtailCount: string;
   sourceRef: string;
@@ -117,6 +118,7 @@ function toSpliceDraft(plan: FiberAllocationPlan | undefined): SpliceDraft[] {
     locationId: item.locationId,
     operation: item.operation,
     rangesText: item.fiberRanges.map((range) => range.start + "-" + range.end).join(","),
+    spliceCount: String(item.spliceCount),
     sleeveCount: String(item.sleeveCount),
     pigtailCount: String(item.pigtailCount),
     sourceRef: item.sourceEvidence[0]?.sourceRef ?? "",
@@ -197,6 +199,7 @@ export const OspDesignEvidenceEditor: React.FC<Props> = ({ pkg, onUpdatePackage 
     locationId: odfSites[0]?.siteId ?? "",
     operation: "ODF_TERMINATION",
     rangesText: "",
+    spliceCount: "",
     sleeveCount: "",
     pigtailCount: "",
     sourceRef: "",
@@ -239,8 +242,12 @@ export const OspDesignEvidenceEditor: React.FC<Props> = ({ pkg, onUpdatePackage 
         })),
         spliceEvents: spliceRows.map((row) => {
           const ranges = parseRanges(row.rangesText);
+          const spliceCount = Number(row.spliceCount);
           const sleeveCount = Number(row.sleeveCount);
           const pigtailCount = Number(row.pigtailCount);
+          if (row.spliceCount.trim() === "" || !Number.isInteger(spliceCount) || spliceCount < 0) {
+            throw new Error("Every splice event needs an explicit non-negative splice count, including 0 when none are required.");
+          }
           if (row.sleeveCount.trim() === "" || !Number.isInteger(sleeveCount) || sleeveCount < 0) {
             throw new Error("Every splice event needs an explicit non-negative sleeve count, including 0 when none are required.");
           }
@@ -255,7 +262,7 @@ export const OspDesignEvidenceEditor: React.FC<Props> = ({ pkg, onUpdatePackage 
             locationId: row.locationId,
             operation: row.operation,
             fiberRanges: ranges,
-            spliceCount: rangeCount(ranges),
+            spliceCount,
             sleeveCount,
             pigtailCount,
             sourceEvidence: evidenceFor(selectedArtifact, row.sourceRef, row.note),
@@ -455,6 +462,7 @@ export const OspDesignEvidenceEditor: React.FC<Props> = ({ pkg, onUpdatePackage 
                 <option value="ODF_TERMINATION">ODF termination</option><option value="JOINT_STRAIGHT">Straight joint</option><option value="BRANCH_DROP">Branch drop</option><option value="REPAIR">Repair</option>
               </select>
               <input className="rounded border px-2 py-1 text-xs" value={row.rangesText} onChange={(event) => updateSplice(row.id, { rangesText: event.target.value })} placeholder="Fibre ranges" />
+              <input type="number" min={0} className="rounded border px-2 py-1 text-xs" value={row.spliceCount} onChange={(event) => updateSplice(row.id, { spliceCount: event.target.value })} placeholder="Splices" />
               <input className="rounded border px-2 py-1 text-xs" value={row.sourceRef} onChange={(event) => updateSplice(row.id, { sourceRef: event.target.value })} placeholder="Source page / row / ref" />
               <input type="number" min={0} className="rounded border px-2 py-1 text-xs" value={row.sleeveCount} onChange={(event) => updateSplice(row.id, { sleeveCount: event.target.value })} placeholder="Sleeves" />
               <div className="flex gap-1">
