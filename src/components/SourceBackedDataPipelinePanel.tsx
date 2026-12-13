@@ -135,7 +135,10 @@ function removeFileFromProject(project: ProjectWorkspace, documentId: string): P
 function toStoredProject(project: ProjectWorkspace): StoredSourceProject {
   return {
     ...project,
-    source_documents: project.source_documents.map(({ original_file: _file, ...metadata }) => metadata),
+    source_documents: project.source_documents.map(({ original_file: _file, visualAssets, ...metadata }) => ({
+      ...metadata,
+      visualAssets: visualAssets?.map(({ blob: _blob, ...asset }) => asset),
+    })),
     updated_at: new Date().toISOString(),
   };
 }
@@ -145,6 +148,10 @@ async function restoreProject(project: StoredSourceProject): Promise<ProjectWork
     ...document,
     artifactRole: document.artifactRole ?? "unassigned",
     original_file: fileMap.get(document.id) ?? new File([], document.name, { type: "application/octet-stream" }),
+    visualAssets: (document.visualAssets ?? []).map((asset) => ({
+      ...asset,
+      blob: fileMap.get(asset.id) ?? new Blob([], { type: asset.mediaType }),
+    })),
     warnings: fileMap.has(document.id) ? document.warnings : [...document.warnings, "Original file bytes are missing from this browser's source archive."],
   }));
   return { ...project, source_documents: documents, manual_evidence: project.manual_evidence ?? [] };
@@ -876,11 +883,11 @@ export const SourceBackedDataPipelinePanel: React.FC<SourceBackedDataPipelinePan
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h4 className="text-xs font-bold text-slate-900">1. Add the original project files</h4>
-            <p className="mt-1 max-w-3xl text-[11px] leading-relaxed text-slate-500">Upload the original HLD/design inputs, change requests, survey evidence, approved standards and the final LLD/As-Built drawings. Assign each file a role below. Finished drawings are target evidence and must never be copied into the model input prompt.</p>
+            <p className="mt-1 max-w-3xl text-[11px] leading-relaxed text-slate-500">Upload HLD/design inputs, change requests, survey evidence, operator standards, LLD/As-Built drawings and ordered Google Earth screenshots (PNG/JPG/WEBP). For screenshot sequences, set the group, order, view type and corresponding drawing page. Finished drawings remain target/evaluation evidence and never enter the same project's model prompt.</p>
           </div>
           <label className="inline-flex cursor-pointer items-center gap-2 rounded-md bg-blue-700 px-3 py-2 text-xs font-semibold text-white">
             <Upload className="h-3.5 w-3.5" /> Choose project files
-            <input key={uploadInputKey} type="file" multiple accept=".vsdx,.pdf,.kmz,.kml" className="hidden" disabled={!project.project_id || busy} onChange={(event) => void handleSourceFiles(event.target.files)} />
+            <input key={uploadInputKey} type="file" multiple accept=".vsdx,.pdf,.kmz,.kml,.png,.jpg,.jpeg,.webp" className="hidden" disabled={!project.project_id || busy} onChange={(event) => void handleSourceFiles(event.target.files)} />
           </label>
         </div>
         {!project.project_id && <p className="rounded-md border border-amber-200 bg-amber-50 p-3 text-[11px] text-amber-900">A project identity could not be created from the active FiberDraft project. Open a named project or set its project name under Advanced options.</p>}
