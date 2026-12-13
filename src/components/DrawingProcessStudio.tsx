@@ -125,7 +125,7 @@ function paintCanvasOperation(ctx: CanvasRenderingContext2D, operation: DrawingO
   ctx.lineCap = "round";
   ctx.lineJoin = "round";
   ctx.strokeStyle = operation.stroke ?? "#475569";
-  ctx.fillStyle = operation.fill ?? "none";
+  if (operation.fill && operation.fill !== "none") ctx.fillStyle = operation.fill;
   ctx.lineWidth = operation.strokeWidth ?? 1;
 
   if (operation.kind === "draw-sheet-frame") {
@@ -531,7 +531,11 @@ export const DrawingProcessStudio: React.FC<Props> = ({ pkg, sheetGroup, sheetNu
             </div>
             <input aria-label="Drawing replay progress" type="range" min={0} max={trace.operations.length} value={progress} onChange={(event) => { setPlaying(false); setProgress(Number(event.target.value)); }} className="w-full accent-blue-600" />
             <div className="text-[11px] text-slate-700 dark:text-slate-300 min-h-4">
-              {currentOperation ? `Next: ${currentOperation.kind.replaceAll("-", " ")} · ${currentOperation.text || currentOperation.targetObjectId || currentOperation.layerId}` : "Drawing sequence complete."}
+              {progress >= trace.operations.length
+                ? "Drawing sequence complete."
+                : currentOperation
+                  ? `Next: ${currentOperation.kind.replaceAll("-", " ")} · ${currentOperation.text || currentOperation.targetObjectId || currentOperation.layerId}`
+                  : "Ready to start."}
             </div>
           </div>
 
