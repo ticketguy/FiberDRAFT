@@ -95,10 +95,6 @@ function createTaskRow(args: {
     schema: "fibredraft.full_engineering_task_prompt.v2",
     task_type: taskType,
     instruction,
-    project: {
-      project_id: input.projectId,
-      project_name: input.projectName,
-    },
     source_artifacts: modelInputDocuments.map(cleanSourceDocument),
     manual_source_transcriptions: input.manualEvidence.filter((fragment) =>
       modelInputDocuments.some((document) => document.name === fragment.source_file)
@@ -240,8 +236,27 @@ export function validateFullEngineeringTaskContract(row: RouteTopologyRow): void
   if (targetIds.some((id) => sourceSet.has(String(id)))) {
     throw new Error(pairId + ": source/target artifact leakage detected.");
   }
+  const sourceRoles = row.metadata.source_artifact_roles;
+  const targetRoles = row.metadata.target_artifact_roles;
+  if (!Array.isArray(sourceRoles) || sourceRoles.length === 0 ||
+      sourceRoles.some((role: unknown) => !["design_input", "change_request", "survey_evidence", "reference_standard"].includes(String(role)))) {
+    throw new Error(pairId + ": invalid model-input artifact roles.");
+  }
+  if (!Array.isArray(targetRoles) || targetRoles.length === 0 ||
+      targetRoles.some((role: unknown) => role !== "design_output")) {
+    throw new Error(pairId + ": only approved design-output artifacts may serve as targets.");
+  }
   if (row.metadata.target_input_leakage_check !== "passed") {
     throw new Error(pairId + ": target/input leakage check has not passed.");
+  }
+  const promptText = row.messages.find((message) => message.role === "user")?.content ?? "";
+  const targetManifest = Array.isArray(row.metadata.target_artifact_manifest) ? row.metadata.target_artifact_manifest as Array<Record<string, unknown>> : [];
+  for (const artifact of targetManifest) {
+    for (const sensitiveRef of [artifact.artifact_id, artifact.sha256, artifact.filename]) {
+      if (typeof sensitiveRef === "string" && sensitiveRef.length > 0 && promptText.includes(sensitiveRef)) {
+        throw new Error(pairId + ": design-output artifact reference leaked into the model prompt.");
+      }
+    }
   }
 }
 
