@@ -40,12 +40,28 @@ test("drawing-process training summary contains sequence intent but no exact geo
     traceId: "summary-test",
     createdAt: "2026-12-13T00:00:00.000Z",
   });
-  const summary = summariseDrawingProcess(trace);
+  const summary = summariseDrawingProcess(trace, [{
+    id: "gesture-1",
+    sequence: 4,
+    sheetGroup: trace.sheetGroup,
+    kind: "place-symbol",
+    objectId: "symbol-1",
+    objectType: "symbol",
+    symbolKind: "handhole",
+    toX: 120,
+    toY: 240,
+    createdAt: "2026-12-13T00:00:00.000Z",
+  }]);
   const serialized = JSON.stringify(summary);
 
   assert.ok(serialized.includes("Fibre Cable Route"));
   assert.ok(serialized.includes("draw-route"));
+  assert.ok(serialized.includes("engineerRecordedActions"));
+  assert.ok(serialized.includes("place-symbol"));
+  assert.ok(serialized.includes("hasPositionChange"));
   assert.ok(!serialized.includes('"points"'));
+  assert.ok(!serialized.includes('"toX"'));
+  assert.ok(!serialized.includes('"toY"'));
   assert.ok(!serialized.includes('"x"'));
   assert.ok(!serialized.includes('"y"'));
   assert.ok(!serialized.includes('"geometry"'));
