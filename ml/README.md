@@ -26,6 +26,7 @@ The full-workflow v2 supervised tasks are:
 - `route_topology_plan`: identify directed routes, endpoints, independent legs and network relationships.
 - `asset_design_plan`: interpret site roles, chambers, manholes, handholes, joints, crossings and landmark associations.
 - `sheet_composition_plan`: plan the drawing-sheet sequence, strip-map groups and continuation relationships.
+- `drawing_process_plan`: learn the English-labelled layer stack, operation categories and drawing dependencies from approved vector traces and engineer-recorded CAD actions.
 - `hld_to_lld` / `model_inference_review`: source-backed route-topology extraction and review.
 
 These targets teach the model engineering interpretation and design intent. They do **not** ask it to generate exact GIS coordinates, chainage, calculated cable length, slack, drum allocation, optical loss, quantities, CAD scene-graph coordinates or other deterministic numerical outputs.
@@ -140,3 +141,31 @@ The source media binaries are persisted in the browser's IndexedDB archive and i
 The local trainer resolves image paths relative to the extracted ZIP root, validates that every image exists, decodes it with Pillow, and passes processor-generated image tensors/grid metadata through the Trainer data collator. It fails closed if the selected processor does not support multimodal chat-template output. Use a compatible multimodal base model and matching Transformers/PEFT versions. Little Fig's existing message SFT interface remains a text-only handoff.
 
 The current release does not yet render native VSDX pages to image assets or crop the 64-symbol legend into individual symbol exemplars. PDF-rendered pages can serve as visual targets for approved drawing outputs. Native Visio semantic shape-graph ingestion and symbol-level visual alignment remain follow-on work.
+
+
+## 11. Drawing-process intelligence and layer timelapse
+
+The Drawing Process Studio lives in the main FiberDraft workspace. Select a strip-map group to inspect its reconstructed sequence.
+
+The current deterministic scene graph is compiled into seven ordered layers:
+
+1. Sheet Foundation
+2. Roads and Geography
+3. Fibre Cable Route
+4. Network Infrastructure
+5. Landmarks and References
+6. Labels and Annotations
+7. Title Block and Sheet Information
+
+Each layer contains replayable vector operations. The Studio can step, play, scrub, hide/show layers, inspect the layer stack, and export a WebM timelapse. The video keeps the English layer list on the right and ends with a separated 3D layer-stack view. An operation JSON export is available for inspection and audit.
+
+**Important distinction between reconstructed and human-recorded process:** a historical approved PDF/VSDX usually proves the final drawing, not the original mouse/pen gesture sequence. FiberDraft therefore labels the generated sequence `compiler_reconstruction`; it does not claim that those operations are the engineer's original strokes. The existing CAD editor now records actual engineer actions for moving objects, placing symbols, adding landmarks, editing labels, deleting objects and tracing roads. These events are stored in the project with sheet group, order, object class and applicable before/after information.
+
+To create a drawing-process training target:
+- Open Drawing Process Studio for the relevant strip-map group.
+- Review the reconstructed layer order and operation sequence against the approved sheet and source evidence.
+- Save the trace as a candidate and approve it with a named engineer and note.
+- Ensure the project still matches the package revision used during approval. Any subsequent project edit invalidates that approval for training until it is reviewed again.
+- Prepare all approved projects in Training Studio. The `drawing_process_plan` target contains layer and operation intent plus a redacted summary of recorded engineer actions. It excludes exact coordinates, CAD paths and road point geometry.
+
+The current trace is an operation storyboard generated from the compiled scene graph; it is **not yet a full faithful recording of every primitive or exact visual stroke in every sheet family**. Its simplified symbol/label renderer is for process explanation. The production CAD renderer remains the authoritative drawing output. More exact process reconstruction can be expanded layer-by-layer, and recording actual strokes for more CAD tools can be added as those tools are implemented.
