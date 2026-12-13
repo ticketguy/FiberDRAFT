@@ -203,6 +203,14 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<WorkspaceTab>('sheets');
   const [activeSheetNumber, setActiveSheetNumber] = useState<number>(5);
   const [zoom, setZoom] = useState<number>(1);
+  const [pdfPaperSize, setPdfPaperSize] = useState<'A2' | 'A3' | 'A4'>(() => {
+    try {
+      const stored = localStorage.getItem('fibredraft_pdf_paper_size_v1');
+      return stored === 'A2' || stored === 'A4' ? stored : 'A3';
+    } catch {
+      return 'A3';
+    }
+  });
 
   // Interactive CAD Edit Mode State
   const [editMode, setEditMode] = useState<boolean>(false);
@@ -277,6 +285,14 @@ export default function App() {
       // Ignore preference storage errors
     }
   }, [autoHidePanels]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('fibredraft_pdf_paper_size_v1', pdfPaperSize);
+    } catch {
+      // Ignore preference storage errors
+    }
+  }, [pdfPaperSize]);
 
   useEffect(() => {
     if (activeSheetNumber > sheets.length) {
@@ -1542,11 +1558,24 @@ export default function App() {
               <FileSpreadsheet className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">Export .VSDX</span>
             </button>
+            <label className="hidden lg:flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-2 py-1.5 text-[10px] font-semibold text-slate-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300">
+              PDF size
+              <select
+                aria-label="PDF paper size"
+                value={pdfPaperSize}
+                onChange={(event) => setPdfPaperSize(event.target.value as 'A2' | 'A3' | 'A4')}
+                className="bg-transparent text-[11px] font-bold text-slate-800 outline-none dark:text-slate-100"
+              >
+                <option value="A3">A3</option>
+                <option value="A2">A2</option>
+                <option value="A4">A4</option>
+              </select>
+            </label>
             <button
               type="button"
               onClick={handlePrintPdf}
               className="inline-flex items-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 sm:py-2 text-xs font-semibold text-white bg-slate-900 dark:bg-blue-600 rounded-md hover:bg-slate-800 dark:hover:bg-blue-500 transition-colors whitespace-nowrap shrink-0"
-              title="Export Multi-Page Vector PDF"
+              title={`Export Multi-Page Vector PDF · ${pdfPaperSize} landscape`}
             >
               <Printer className="w-3.5 h-3.5" />
               <span className="hidden xl:inline">Export PDF</span>
@@ -2192,9 +2221,9 @@ export default function App() {
       </footer>
 
       {/* HIDDEN MULTI-PAGE VECTOR PRINT DECK */}
-      <div className="hidden print-deck">
+      <div className={`hidden print-deck print-deck--${pdfPaperSize.toLowerCase()}`}>
         {sheets.map((sheet) => (
-          <div key={`print-${sheet.sheetNumber}`} className="print-sheet">
+          <div key={`print-${sheet.sheetNumber}`} className={`print-sheet print-sheet--${pdfPaperSize.toLowerCase()}`}>
             <SheetRenderer pkg={pkg} sheet={sheet} />
           </div>
         ))}
