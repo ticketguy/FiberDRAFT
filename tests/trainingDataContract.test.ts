@@ -35,7 +35,7 @@ function sourceDocument(
     alignments: [],
     supporting_text: [],
     warnings: [],
-    original_file: new File(["data"], name),
+    original_file: new File(["data"], name) as unknown as globalThis.File,
   };
 }
 
