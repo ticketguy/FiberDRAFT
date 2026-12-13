@@ -127,11 +127,9 @@ test('1. Disconnected routes are preserved independently and never concatenated 
   // Strip scene graphs build cleanly per independent sheet, and match lines do NOT bridge disconnected legs
   const index = buildSheetIndex(pkg);
   const stripSheets = index.filter((s) => s.kind === 'strip-map');
-  assert.ok(stripSheets.length >= 2);
-  for (const sheet of stripSheets) {
-    const graph = buildSheetSceneGraph(pkg, sheet.stripGroupIndex!, sheet.matchIn, sheet.matchOut);
-    assert.ok(graph.corridorPoints.length >= 2);
-  }
+  // KMZ supplies two independent route lines but no reviewed chamber sequence yet.
+  // Strip maps are intentionally withheld until the asset-placement phase supplies that sequence.
+  assert.equal(stripSheets.length, 0);
 
   // Exporting back to KML preserves 2 separate LineStrings (no round-trip concatenation)
   const exportedKml = exportPackageToKml(pkg);
@@ -422,9 +420,9 @@ test('7. Chainage and cable quantities are not fabricated from route-only geomet
   assert.equal(pkg.nodes.length, 0);
   assert.ok(pkg.routeGeometries?.length);
   assert.ok(pkg.routes.every((route) => route.cableLengthMeters === undefined));
-  assert.throws(() => validateEngineeringPackage(pkg).checks.find((check) =>
-    check.id === 'val-chainage-continuity'
-  )?.status, /not required/i);
+  const report = validateEngineeringPackage(pkg);
+  assert.equal(report.checks.find((check) => check.id === 'val-hh-coords')?.status, 'warn');
+  assert.equal(report.checks.find((check) => check.id === 'val-hh-seq')?.status, 'warn');
 });
 
 test('8. Existing Ogbaku and 9-project reference corpus remain backwards compatible with CRS and verification checks', async () => {
