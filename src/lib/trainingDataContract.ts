@@ -1,4 +1,9 @@
-import type { ExtractedSourceDocument } from "./routeSourceIngestion";
+import type {
+  ExtractedSourceDocument,
+  SourceArtifactRole,
+} from "./routeSourceIngestion";
+
+export type { SourceArtifactRole };
 
 export const SOURCE_ARTIFACT_ROLES = [
   "unassigned",
@@ -10,9 +15,7 @@ export const SOURCE_ARTIFACT_ROLES = [
   "design_output",
   "rendered_verification",
   "superseded_output",
-] as const;
-
-export type SourceArtifactRole = typeof SOURCE_ARTIFACT_ROLES[number];
+] as const satisfies readonly SourceArtifactRole[];
 
 export const SOURCE_ARTIFACT_ROLE_LABELS: Record<SourceArtifactRole, string> = {
   unassigned: "Unassigned — review required",
@@ -26,6 +29,15 @@ export const SOURCE_ARTIFACT_ROLE_LABELS: Record<SourceArtifactRole, string> = {
   superseded_output: "Superseded drawing revision",
 };
 
+type ArtifactRoleCarrier = {
+  artifactRole?: SourceArtifactRole;
+};
+
+type ArtifactManifestDocument = Pick<
+  ExtractedSourceDocument,
+  "id" | "name" | "format" | "sha256" | "size_bytes"
+> & ArtifactRoleCarrier;
+
 const MODEL_INPUT_ROLES = new Set<SourceArtifactRole>([
   "design_input",
   "change_request",
@@ -38,7 +50,7 @@ const DESIGN_EVIDENCE_ROLES = new Set<SourceArtifactRole>([
   "survey_evidence",
 ]);
 
-export function getArtifactRole(document: Pick<ExtractedSourceDocument, "artifactRole">): SourceArtifactRole {
+export function getArtifactRole(document: ArtifactRoleCarrier): SourceArtifactRole {
   return document.artifactRole ?? "unassigned";
 }
 
@@ -51,21 +63,17 @@ export function getArtifactRole(document: Pick<ExtractedSourceDocument, "artifac
  * externally-scoped reference attachment flow to prevent same-project target
  * leakage.
  */
-export function getModelInputDocuments<T extends Pick<ExtractedSourceDocument, "artifactRole">>(
-  documents: T[],
-): T[] {
+export function getModelInputDocuments<T extends ArtifactRoleCarrier>(documents: T[]): T[] {
   return documents.filter((document) => MODEL_INPUT_ROLES.has(getArtifactRole(document)));
 }
 
-export function getDesignTargetDocuments<T extends Pick<ExtractedSourceDocument, "artifactRole">>(
-  documents: T[],
-): T[] {
+export function getDesignTargetDocuments<T extends ArtifactRoleCarrier>(documents: T[]): T[] {
   return documents.filter((document) => getArtifactRole(document) === "design_output");
 }
 
-export function validateFullWorkflowArtifactRoles(
-  documents: Pick<ExtractedSourceDocument, "id" | "name" | "format" | "sha256" | "size_bytes" | "artifactRole">[],
-): { modelInputs: typeof documents; designTargets: typeof documents; errors: string[] } {
+export function validateFullWorkflowArtifactRoles<T extends ArtifactManifestDocument>(
+  documents: T[],
+): { modelInputs: T[]; designTargets: T[]; errors: string[] } {
   const modelInputs = getModelInputDocuments(documents);
   const designTargets = getDesignTargetDocuments(documents);
   const errors: string[] = [];
@@ -86,15 +94,15 @@ export function validateFullWorkflowArtifactRoles(
   }
   const missingHashes = documents.filter((document) => !document.sha256 || document.size_bytes <= 0);
   if (missingHashes.length) {
-    errors.push("Every artifact must have a source fingerprint and non-empty original file: " +
-      missingHashes.map((document) => document.name).join(", "));
+    errors.push(
+      "Every artifact must have a source fingerprint and non-empty original file: " +
+      missingHashes.map((document) => document.name).join(", "),
+    );
   }
   return { modelInputs, designTargets, errors };
 }
 
-export function buildArtifactEvidenceManifest(
-  documents: Pick<ExtractedSourceDocument, "id" | "name" | "format" | "sha256" | "size_bytes" | "artifactRole">[],
-) {
+export function buildArtifactEvidenceManifest<T extends ArtifactManifestDocument>(documents: T[]) {
   return documents.map((document) => ({
     artifact_id: document.id,
     filename: document.name,
