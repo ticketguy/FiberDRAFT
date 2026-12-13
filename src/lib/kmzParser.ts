@@ -688,7 +688,6 @@ export function buildBaselineFromKmz(
   kmz: ParsedKmzData,
   options: {
     stage: DesignStage;
-    spacingMeters: number;
     cableSpec: string;
     region: string;
     contractor: string;
