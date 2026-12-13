@@ -788,15 +788,20 @@ export function generateBoqReport(
   const profile = pkg.engineeringRuleProfile!;
   const plan = existingPlan || calculateCableAndDrumPlan(pkg);
   const fiberCount = rules.construction.fiberCount;
+  const fiberPlan = pkg.fiberAllocationPlan;
+  const fibreErrors = validateFiberAllocationPlan(pkg, fiberPlan, fiberCount);
+  if (fibreErrors.length) throw new Error('BoQ generation is blocked by the fibre/splice plan:\\n' + fibreErrors.join('\\n'));
+  const surfaceErrors = validateRoadSurfaceSections(pkg, pkg.roadSurfaceSections);
+  if (surfaceErrors.length) throw new Error('BoQ generation is blocked by road-surface evidence:\\n' + surfaceErrors.join('\\n'));
 
-  const jointBoxCount = Math.max(
-    pkg.nodes.filter((n) => n.isJointBox).length,
-    plan.predictedJointCount
-  );
+  const jointEventIds = new Set(fiberPlan!.spliceEvents
+    .filter((event) => event.locationType === 'JOINT_BOX')
+    .map((event) => event.locationId));
+  const jointBoxCount = jointEventIds.size;
   const totalChambers = pkg.nodes.length;
   const standardChamberCount = totalChambers - jointBoxCount;
-  const odfSiteCount = pkg.sites.filter((s) => s.hasOdf).length;
-  if (standardChamberCount < 0) throw new Error('Joint-box count cannot exceed the total chamber count.');
+  const odfSiteCount = pkg.sites.filter((site) => site.hasOdf).length;
+  if (standardChamberCount < 0) throw new Error('Reviewed joint-closure count cannot exceed the total chamber count.');
   if (odfSiteCount === 0) throw new Error('BoQ generation requires explicit ODF/site records; no site count will be invented.');
   if (!pkg.meta.hdpeSpec.trim()) throw new Error('BoQ generation requires the approved HDPE product specification.');
 
@@ -830,21 +835,15 @@ export function generateBoqReport(
     Math.ceil(plan.totalTrenchMeters / rules.boq.routeMarkerSpacingMeters) +
       pkg.crossings.length * rules.boq.routeMarkersPerCrossing
   );
-  const softTrenchMeters = Math.max(0, plan.totalTrenchMeters - totalCrossingMeters);
-  const reinstatementRatio = pkg.meta.draftingStyle === 'VECTOR_URBAN'
-    ? rules.boq.urbanReinstatementRatio
-    : rules.boq.highwayReinstatementRatio;
-  const asphaltConcreteReinstatementMeters = Math.round(
-    totalCrossingMeters + softTrenchMeters * reinstatementRatio
-  );
+  const surfaceReinstatementItems = buildSurfaceReinstatementBoqItems(pkg.roadSurfaceSections!);
   const sandBeddingM3 = Number(
     ((plan.totalTrenchMeters * (rules.construction.trenchWidthMm / 1000) * rules.boq.sandBeddingDepthMeters)).toFixed(1)
   );
   const slackStorageBrackets = plan.nodeAllocations.filter((allocation) => allocation.slackMeters > 0).length;
-  const pigtailsPerSite = Math.min(fiberCount, rules.boq.maximumPigtailsPerSite);
-  const totalFusionSplices = jointBoxCount * fiberCount + odfSiteCount * pigtailsPerSite;
-  const spliceSleeves = Math.ceil(totalFusionSplices * (1 + rules.boq.spliceSleeveAllowancePercent / 100));
-  const patchCordsAndPigtails = odfSiteCount * pigtailsPerSite;
+  const totalFusionSplices = fiberPlan!.spliceEvents.reduce((sum, event) => sum + event.spliceCount, 0);
+  const spliceSleeves = fiberPlan!.spliceEvents.reduce((sum, event) => sum + event.sleeveCount, 0);
+  const patchCordsAndPigtails = fiberPlan!.spliceEvents.reduce((sum, event) => sum + event.pigtailCount, 0);
+  const spliceEventIds = fiberPlan!.spliceEvents.map((event) => event.id);
   const routeKm = Number((plan.totalTrenchMeters / 1000).toFixed(2));
   const globeNoteCount = pkg.globeNotes?.length || 0;
 
@@ -888,15 +887,7 @@ export function generateBoqReport(
       quantity: plan.totalTrenchMeters,
       notes: 'Sum of independent verified/proposed route geometries (excludes disconnected gaps).',
     },
-    {
-      itemCode: 'OSP-CIV-02',
-      category: 'CIVIL',
-      description: 'Asphalt / Concrete Surface Saw-Cutting & Permanent Reinstatement',
-      specification: 'Surface reinstatement to the approved project / authority specification',
-      unit: 'm',
-      quantity: asphaltConcreteReinstatementMeters,
-      notes: 'Driveways, urban kerb sections, and open-cut crossing reinstatement.',
-    },
+    ...surfaceReinstatementItems,
     {
       itemCode: 'OSP-CIV-03',
       category: 'CIVIL',
@@ -1075,7 +1066,7 @@ export function generateBoqReport(
       specification: `Low-loss core-alignment fusion splicing (≤${rules.optical.spliceLossDb} dB/splice)`,
       unit: 'splices',
       quantity: totalFusionSplices,
-      notes: `${jointBoxCount} joint(s) × ${fiberCount}F + ${odfSiteCount} ODF sites with up to ${rules.boq.maximumPigtailsPerSite} pigtails/site.`,
+      notes: `${spliceEventIds.length} reviewed splice event(s); ${totalFusionSplices} splices from approved fibre ranges.`,
     },
     {
       itemCode: 'OSP-SPL-03',
@@ -1084,7 +1075,7 @@ export function generateBoqReport(
       specification: '60mm steel-rod reinforced clear heat-shrink sleeves',
       unit: 'nos',
       quantity: spliceSleeves,
-      notes: `Includes ${rules.boq.spliceSleeveAllowancePercent}% field allowance.`,
+      notes: `Sleeve quantity is the sum of explicit sleeve counts in the reviewed splice plan.`,
     },
     {
       itemCode: 'OSP-TRM-01',
