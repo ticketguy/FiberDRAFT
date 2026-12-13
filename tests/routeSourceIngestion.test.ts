@@ -108,3 +108,109 @@ test("prompt evidence keeps uploaded schedule rows, named alignment provenance a
   });
   assert.equal(prompt.source_evidence.source_manifest[0].sha256, "a".repeat(64));
 });
+
+
+import { buildKmzSourceInventory } from "../src/lib/routeSourceIngestion";
+import type { ParsedKmzData } from "../src/types/engineering";
+
+function kmzFixture(): ParsedKmzData {
+  return {
+    fileName: "Corridor.kmz",
+    documentName: "T1001 to T1002 corridor",
+    polylines: [{
+      id: "route-geo-1",
+      name: "T1001 to T1002",
+      folderName: "Route",
+      folderPath: ["Project", "Route"],
+      description: "Primary fibre alignment",
+      points: [[5, 7], [5.01, 7.02]],
+      originalCoordinates: [{ lat: 5, lon: 7 }, { lat: 5.01, lon: 7.02 }],
+      lengthMeters: 2500,
+      connectedToPrevious: true,
+      gapFromPreviousMeters: 0,
+      source: "kmz",
+      extendedData: { aEndSiteId: "T1001", bEndSiteId: "T1002" },
+    }],
+    roads: [{
+      id: "road-kmz-1",
+      name: "Market Road",
+      points: [[5, 7], [5.005, 7.01], [5.01, 7.02]],
+      source: "pinned",
+      folderPath: ["Project", "Roads"],
+      description: "Traced road corridor",
+    }],
+    crossings: [{
+      name: "Market Road crossing",
+      description: "Thrust bore",
+      lat: 5.006,
+      lon: 7.012,
+      folderName: "Crossings",
+      folderPath: ["Project", "Crossings"],
+      lengthMeters: 12,
+      method: "thrust-bore",
+      sleeve: "Ø110mm PVC 14m",
+      extendedData: { status: "surveyed" },
+    }],
+    placemarks: [
+      {
+        name: "T1001", description: "Start site", folderName: "Sites", folderPath: ["Project", "Sites"],
+        lat: 5, lon: 7, inferredType: "site", assetStatus: "existing",
+      },
+      {
+        name: "MH01", description: "Manhole", folderName: "Manholes", folderPath: ["Project", "Manholes"],
+        lat: 5.004, lon: 7.008, inferredType: "manhole", assetStatus: "surveyed",
+        extendedData: { chamberType: "MH" },
+      },
+      {
+        name: "Market", description: "Local landmark", folderName: "Landmarks", folderPath: ["Project", "Landmarks"],
+        lat: 5.007, lon: 7.014, inferredType: "landmark", assetStatus: "supplied",
+      },
+      {
+        name: "T1002", description: "End site", folderName: "Sites", folderPath: ["Project", "Sites"],
+        lat: 5.01, lon: 7.02, inferredType: "site", assetStatus: "existing",
+      },
+    ],
+    folderSummary: { sites: 2, manholes: 1, routes: 1, roads: 1, landmarks: 1, crossings: 1 },
+    disconnectedRouteCount: 0,
+    parseDiagnostics: [],
+    coordinateSystem: { valid: true, utmZones: [32], hemispheres: ["N"], spansMultipleZones: false, issues: [] },
+    totalLengthMeters: 2500,
+    bounds: { minLat: 5, maxLat: 5.01, minLon: 7, maxLon: 7.02 },
+  };
+}
+
+test("KMZ source inventory preserves typed assets, traced roads, crossings and route continuity", () => {
+  const inventory = buildKmzSourceInventory(kmzFixture());
+  assert.equal(inventory.file_name, "Corridor.kmz");
+  assert.equal(inventory.folder_summary.manholes, 1);
+  assert.equal(inventory.total_length_m, 2500);
+  assert.equal(inventory.routes[0].connected_to_previous, true);
+  assert.equal(inventory.routes[0].extended_data?.aEndSiteId, "T1001");
+  assert.equal(inventory.roads[0].name, "Market Road");
+  assert.deepEqual(inventory.roads[0].coordinates_lon_lat[0], { longitude: 7, latitude: 5 });
+  assert.equal(inventory.sites.length, 2);
+  assert.equal(inventory.manholes[0].name, "MH01");
+  assert.equal(inventory.manholes[0].lifecycle_status, "surveyed");
+  assert.equal(inventory.landmarks[0].name, "Market");
+  assert.equal(inventory.crossings[0].method, "thrust-bore");
+  assert.equal(inventory.crossings[0].source_ref, "Corridor.kmz#crossing=1");
+});
+
+test("topology prompt evidence includes KMZ inventory summaries and source-linked assets", () => {
+  const document = {
+    ...sourceFixture(),
+    name: "Corridor.kmz",
+    format: "kmz" as const,
+    kmz_inventory: buildKmzSourceInventory(kmzFixture()),
+  };
+  const prompt = buildRouteTopologyPromptEvidence("route-project", [document], []);
+  const inventory = prompt.source_evidence.geographic_sources.kmz_inventories[0];
+  assert.equal(inventory.source_file, "Corridor.kmz");
+  assert.equal(inventory.total_length_m, 2500);
+  assert.equal(inventory.routes[0].name, "T1001 to T1002");
+  assert.equal(inventory.traced_roads[0].name, "Market Road");
+  assert.equal(inventory.sites.length, 2);
+  assert.equal(inventory.manholes[0].source_ref, "Corridor.kmz#placemark=2");
+  assert.equal(inventory.crossings[0].sleeve, "Ø110mm PVC 14m");
+  assert.equal(prompt.source_evidence.source_manifest[0].kmz_inventory_summary.coordinate_system_valid, true);
+});
