@@ -1,6 +1,6 @@
 export type RouteTopologySplit = "train" | "validation" | "test";
 export interface RouteTopologyRow {
-  messages: Array<{ role: string; content: string }>;
+  messages: Array<{ role: string; content: string | Array<Record<string, unknown>> }>;
   metadata: Record<string, any>;
   [key: string]: any;
 }
