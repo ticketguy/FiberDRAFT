@@ -485,6 +485,66 @@ export interface SheetSceneGraph {
   landmarkGapWarning: boolean;
 }
 
+export type DrawingOperationKind =
+  | "draw-sheet-frame"
+  | "draw-road"
+  | "draw-route"
+  | "draw-leader"
+  | "draw-symbol"
+  | "draw-label"
+  | "draw-annotation";
+
+export interface DrawingLayer {
+  id: string;
+  name: string;
+  description: string;
+  order: number;
+  color: string;
+  operationIds: string[];
+}
+
+export interface DrawingOperation {
+  id: string;
+  index: number;
+  layerId: string;
+  kind: DrawingOperationKind;
+  targetObjectId?: string;
+  targetObjectType?: SceneObject["type"];
+  points?: Array<{ x: number; y: number }>;
+  x?: number;
+  y?: number;
+  width?: number;
+  height?: number;
+  radius?: number;
+  text?: string;
+  symbolKind?: AssetSymbolKind;
+  fill?: string;
+  stroke?: string;
+  strokeWidth?: number;
+  fontSize?: number;
+  rotation?: number;
+  durationMs: number;
+}
+
+export interface DrawingProcessTrace {
+  id: string;
+  sheetGroup: number;
+  sheetNumber: number;
+  sheetTitle: string;
+  viewBox: { width: number; height: number };
+  compilerVersion: string;
+  origin: "compiler_reconstruction" | "engineer_recorded";
+  approvalStatus: "candidate" | "engineer_approved";
+  layers: DrawingLayer[];
+  operations: DrawingOperation[];
+  sourceArtifactIds: string[];
+  sourceVisualAssetIds: string[];
+  createdAt: string;
+  approvedBy?: string;
+  approvedAt?: string;
+  approvalNote?: string;
+}
+
 export interface ValidationCheck {
   id: string;
   rule: string;
@@ -563,6 +623,7 @@ export interface EngineeringPackage {
   manualJointPlacementDecision?: ManualJointPlacementDecision;
   fiberAllocationPlan?: FiberAllocationPlan;
   roadSurfaceSections?: RoadSurfaceSection[];
+  drawingProcessTraces?: DrawingProcessTrace[];
   boqCurrency?: string;
   boqOverrides?: Record<
     string,
