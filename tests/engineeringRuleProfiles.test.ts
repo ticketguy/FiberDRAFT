@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import assert from "node:assert/strict";
+import test from "node:test";
 import type { EngineeringRuleParameter, EngineeringRuleProfile } from "../src/types/engineering";
 import {
   createEmptyEngineeringRuleProfile,
@@ -83,53 +84,53 @@ function approvedFixture(): EngineeringRuleProfile {
   return profile;
 }
 
-describe("engineering rule profile gate", () => {
-  it("blocks calculations when no project profile exists", () => {
-    expect(validateEngineeringRuleProfile(null).valid).toBe(false);
-    expect(() => requireApprovedEngineeringRuleProfile(null)).toThrow(/calculations are blocked/i);
+test("engineering rule profile gate", async (t) => {
+  await t.test("blocks calculations when no project profile exists", () => {
+    assert.equal(validateEngineeringRuleProfile(null).valid, false);
+    assert.throws(() => requireApprovedEngineeringRuleProfile(null), /calculations are blocked/i);
   });
 
-  it("accepts a complete profile with every parameter approved", () => {
+  await t.test("accepts a complete profile with every parameter approved", () => {
     const profile = approvedFixture();
-    expect(validateEngineeringRuleProfile(profile)).toEqual({ valid: true, issues: [] });
+    assert.deepEqual(validateEngineeringRuleProfile(profile), { valid: true, issues: [] });
     const resolved = requireApprovedEngineeringRuleProfile(profile);
-    expect(resolved.construction.fiberCount).toBe(96);
-    expect(resolved.optical.attenuation1310DbPerKm).toBe(0.35);
+    assert.equal(resolved.construction.fiberCount, 96);
+    assert.equal(resolved.optical.attenuation1310DbPerKm, 0.35);
   });
 
-  it("rejects a candidate value even when a numeric value is present", () => {
+  await t.test("rejects a candidate value even when a numeric value is present", () => {
     const profile = approvedFixture();
     profile.parameters.optical.attenuation1310DbPerKm.status = "candidate_unapproved";
-    expect(validateEngineeringRuleProfile(profile).valid).toBe(false);
-    expect(() => requireApprovedEngineeringRuleProfile(profile)).toThrow(/not approved/i);
+    assert.equal(validateEngineeringRuleProfile(profile).valid, false);
+    assert.throws(() => requireApprovedEngineeringRuleProfile(profile), /not approved/i);
   });
 
-  it("requires provenance for source-explicit values", () => {
+  await t.test("requires provenance for source-explicit values", () => {
     const profile = approvedFixture();
     profile.parameters.optical.spliceLossDb.status = "source_explicit";
     profile.parameters.optical.spliceLossDb.sourceEvidence = [];
-    expect(validateEngineeringRuleProfile(profile).issues.some((issue) =>
+    assert.equal(validateEngineeringRuleProfile(profile).issues.some((issue) =>
       issue.parameterPath === "optical.spliceLossDb" && issue.message.includes("source reference")
-    )).toBe(true);
+    ), true);
   });
 
-  it("rejects impossible and inconsistent numeric parameters", () => {
+  await t.test("rejects impossible and inconsistent numeric parameters", () => {
     const profile = approvedFixture();
     profile.parameters.construction.trenchDepthMm.value = -10;
     profile.parameters.optical.minimumFibersPerSiteDrop.value = 20;
     profile.parameters.optical.maximumFibersPerSiteDrop.value = 12;
     profile.parameters.cable.drumSafetyReserveMeters.value = 4000;
     const result = validateEngineeringRuleProfile(profile);
-    expect(result.valid).toBe(false);
-    expect(result.issues.some((issue) => issue.parameterPath === "construction.trenchDepthMm")).toBe(true);
-    expect(result.issues.some((issue) => issue.parameterPath === "optical.minimumFibersPerSiteDrop")).toBe(true);
-    expect(result.issues.some((issue) => issue.parameterPath === "cable.drumSafetyReserveMeters")).toBe(true);
+    assert.equal(result.valid, false);
+    assert.equal(result.issues.some((issue) => issue.parameterPath === "construction.trenchDepthMm"), true);
+    assert.equal(result.issues.some((issue) => issue.parameterPath === "optical.minimumFibersPerSiteDrop"), true);
+    assert.equal(result.issues.some((issue) => issue.parameterPath === "cable.drumSafetyReserveMeters"), true);
   });
 
-  it("requires an approved manual-placement decision mode", () => {
+  await t.test("requires an approved manual-placement decision mode", () => {
     const profile = approvedFixture();
     profile.parameters.cable.jointPlacementMode.value = null;
     profile.parameters.cable.jointPlacementMode.status = "missing";
-    expect(validateEngineeringRuleProfile(profile).valid).toBe(false);
+    assert.equal(validateEngineeringRuleProfile(profile).valid, false);
   });
 });
