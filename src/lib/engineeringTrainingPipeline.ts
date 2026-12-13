@@ -266,41 +266,48 @@ function validatePlanningTarget(
       fail("asset design plan cannot contain only empty placeholder arrays.");
     }
   } else if (taskType === "drawing_process_plan") {
-    const plan = target.drawingProcessPlan as Record<string, unknown> | undefined;
-    const layers = plan?.layers;
-    const operations = plan?.operations;
-    if (!plan || !Array.isArray(layers) || layers.length < 2) {
-      fail("drawingProcessPlan must include an ordered layer stack.");
-    }
-    if (!Array.isArray(operations) || operations.length === 0) {
-      fail("drawingProcessPlan must include ordered drawing operations.");
-    }
-    const layerIds = new Set<string>();
-    for (const [index, layer] of (layers as unknown[]).entries()) {
-      if (!layer || typeof layer !== "object") fail("drawing layer " + (index + 1) + " must be an object.");
-      const item = layer as Record<string, unknown>;
-      const id = String(item.id ?? "");
-      const order = Number(item.order);
-      if (!id || layerIds.has(id) || !Number.isInteger(order) || order < 1) {
-        fail("drawing layers must have unique IDs and positive integer stacking order.");
+    const plans = Array.isArray(target.drawingProcessPlans)
+      ? target.drawingProcessPlans as unknown[]
+      : target.drawingProcessPlan ? [target.drawingProcessPlan] : [];
+    if (plans.length === 0) fail("drawingProcessPlans must include at least one reviewed sheet plan.");
+    for (const [planIndex, rawPlan] of plans.entries()) {
+      if (!rawPlan || typeof rawPlan !== "object") fail("drawing process plan " + (planIndex + 1) + " must be an object.");
+      const plan = rawPlan as Record<string, unknown>;
+      const layers = plan.layers;
+      const operations = plan.operations;
+      if (!Array.isArray(layers) || layers.length < 2) {
+        fail("drawing process plan " + (planIndex + 1) + " must include an ordered layer stack.");
       }
-      layerIds.add(id);
-      if (!String(item.name ?? "").trim()) fail("every drawing layer needs an English name.");
-    }
-    let previousIndex = -1;
-    for (const [index, operation] of (operations as unknown[]).entries()) {
-      if (!operation || typeof operation !== "object") fail("drawing operation " + (index + 1) + " must be an object.");
-      const item = operation as Record<string, unknown>;
-      const operationIndex = Number(item.index);
-      if (!Number.isInteger(operationIndex) || operationIndex <= previousIndex) {
-        fail("drawing operations must have strictly increasing sequence indexes.");
+      if (!Array.isArray(operations) || operations.length === 0) {
+        fail("drawing process plan " + (planIndex + 1) + " must include ordered drawing operations.");
       }
-      previousIndex = operationIndex;
-      if (!layerIds.has(String(item.layerId ?? ""))) {
-        fail("drawing operation " + (index + 1) + " references an unknown layer.");
+      const layerIds = new Set<string>();
+      for (const [index, layer] of (layers as unknown[]).entries()) {
+        if (!layer || typeof layer !== "object") fail("drawing layer " + (index + 1) + " must be an object.");
+        const item = layer as Record<string, unknown>;
+        const id = String(item.id ?? "");
+        const order = Number(item.order);
+        if (!id || layerIds.has(id) || !Number.isInteger(order) || order < 1) {
+          fail("drawing layers must have unique IDs and positive integer stacking order.");
+        }
+        layerIds.add(id);
+        if (!String(item.name ?? "").trim()) fail("every drawing layer needs an English name.");
       }
-      if (!String(item.kind ?? "").startsWith("draw-")) {
-        fail("drawing operation " + (index + 1) + " must declare a drawing operation kind.");
+      let previousIndex = -1;
+      for (const [index, operation] of (operations as unknown[]).entries()) {
+        if (!operation || typeof operation !== "object") fail("drawing operation " + (index + 1) + " must be an object.");
+        const item = operation as Record<string, unknown>;
+        const operationIndex = Number(item.index);
+        if (!Number.isInteger(operationIndex) || operationIndex <= previousIndex) {
+          fail("drawing operations must have strictly increasing sequence indexes.");
+        }
+        previousIndex = operationIndex;
+        if (!layerIds.has(String(item.layerId ?? ""))) {
+          fail("drawing operation " + (index + 1) + " references an unknown layer.");
+        }
+        if (!String(item.kind ?? "").startsWith("draw-")) {
+          fail("drawing operation " + (index + 1) + " must declare a drawing operation kind.");
+        }
       }
     }
   } else if (taskType === "sheet_composition_plan") {
@@ -557,20 +564,20 @@ export function buildFullEngineeringTaskRows(input: FullEngineeringTaskInput): F
     trace.approvedAt?.trim() &&
     trace.approvalNote?.trim()
   );
-  for (const trace of approvedDrawingTraces) {
+  if (approvedDrawingTraces.length > 0) {
     add(
       "drawing_process_plan",
-      "Study the ordered geographical input views and produce the drawing-process plan: layer names and stacking order, operation categories, object classes, and the dependencies between drawing phases. Do not generate coordinates, pixel positions, route geometry, chainage, dimensions, or CAD paths. The deterministic scene compiler resolves all exact geometry. The plan must explain how the drawing is constructed from the source evidence, not reproduce the finished page as a flattened image.",
+      "Study the ordered geographical input views and produce the drawing-process plan for each reviewed strip-map sheet: layer names and stacking order, operation categories, object classes, and dependencies between drawing phases. Do not generate coordinates, pixel positions, route geometry, chainage, dimensions, or CAD paths. The deterministic scene compiler resolves all exact geometry. Explain how the drawing is constructed from the source evidence, not how to reproduce the finished page as a flattened image.",
       {
         sourceContext,
-        sheet: {
+        sheets: approvedDrawingTraces.map((trace) => ({
           sheetGroup: trace.sheetGroup,
           sheetNumber: trace.sheetNumber,
           sheetTitle: trace.sheetTitle,
-        },
+        })),
       },
       {
-        drawingProcessPlan: summariseDrawingProcess(trace),
+        drawingProcessPlans: approvedDrawingTraces.map(summariseDrawingProcess),
       },
     );
   }
