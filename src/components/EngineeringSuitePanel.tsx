@@ -34,6 +34,7 @@ import {
 } from '../lib/ospEngineering';
 import { requireApprovedEngineeringRuleProfile } from '../lib/engineeringRuleProfiles';
 import { EngineeringRuleProfileEditor } from './EngineeringRuleProfileEditor';
+import { OspDesignEvidenceEditor } from './OspDesignEvidenceEditor';
 import { parseKmzOrKmlFile } from '../lib/kmzParser';
 import { compareDesignToSurveyKmz } from '../lib/asBuiltDiff';
 import { OSP_DESIGN_KNOWLEDGE_BASE } from '../lib/designKnowledgeBase';
@@ -351,7 +352,8 @@ export const EngineeringSuitePanel: React.FC<EngineeringSuitePanelProps> = ({
           <p className="mt-1 text-xs leading-relaxed text-slate-700">{calculation.error || "A valid project engineering rule profile and reviewed route assets are required before calculation or drawing application."}</p>
         </div>
         <EngineeringRuleProfileEditor pkg={pkg} onUpdatePackage={onUpdatePackage} />
-        <p className="text-[10px] text-slate-600">No cable, optical or BoQ output has been generated from fallback constants. Once the profile and required source assets are complete, the deterministic calculators will run with that exact profile version.</p>
+        <OspDesignEvidenceEditor pkg={pkg} onUpdatePackage={onUpdatePackage} />
+        <p className="text-[10px] text-slate-600">No cable, optical or BoQ output has been generated from fallback constants. Complete the required rule profile, explicit fibre/splice plan and surface-section evidence to unlock the corresponding calculations.</p>
       </section>
     );
   }
@@ -449,6 +451,14 @@ export const EngineeringSuitePanel: React.FC<EngineeringSuitePanelProps> = ({
             </summary>
             <div className="mt-3">
               <EngineeringRuleProfileEditor pkg={pkg} onUpdatePackage={onUpdatePackage} />
+            </div>
+          </details>
+          <details className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0d1322] p-4">
+            <summary className="cursor-pointer text-xs font-bold text-slate-900 dark:text-white">
+              Explicit Fibre Allocation, Splice Schedule and Road-Surface Evidence
+            </summary>
+            <div className="mt-3">
+              <OspDesignEvidenceEditor pkg={pkg} onUpdatePackage={onUpdatePackage} />
             </div>
           </details>
           {showKnowledgeBase && (
