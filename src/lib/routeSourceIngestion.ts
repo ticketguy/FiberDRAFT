@@ -1,7 +1,33 @@
 import JSZip from "jszip";
 import { haversineMeters, parseKmzOrKmlFile } from "./kmzParser";
 
-export type SourceFormat = "vsdx" | "pdf" | "kmz" | "kml";
+export type SourceFormat = "vsdx" | "pdf" | "kmz" | "kml" | "image";
+
+export type VisualAssetKind = "google_earth_screenshot" | "drawing_page_render" | "reference_image";
+
+export interface SourceVisualAsset {
+  id: string;
+  name: string;
+  mediaType: string;
+  sha256: string;
+  width: number;
+  height: number;
+  kind: VisualAssetKind;
+  pageNumber?: number;
+  sequenceGroupId?: string;
+  sequenceIndex?: number;
+  relatedOutputArtifactId?: string;
+  relatedOutputPage?: number;
+  blob: Blob;
+}
+
+export interface VisualSequenceMetadata {
+  groupId: string;
+  index: number;
+  viewKind: "google_earth_overview" | "google_earth_closeup" | "ground_level" | "drawing_page" | "other";
+  relatedOutputArtifactId?: string;
+  relatedOutputPage?: number;
+}
 
 export type SourceArtifactRole =
   | "unassigned"
@@ -55,6 +81,8 @@ export interface ExtractedSourceDocument {
   alignments: AlignmentSourceRecord[];
   supporting_text: Array<{ source_ref: string; text: string }>;
   warnings: string[];
+  visualAssets?: SourceVisualAsset[];
+  visualSequence?: VisualSequenceMetadata;
   original_file: File;
 }
 type PdfJsModule = {
@@ -76,6 +104,16 @@ async function sha256(file: File): Promise<string> {
   const hash = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
   return [...new Uint8Array(hash)].map((value) => value.toString(16).padStart(2, "0")).join("");
 }
+async function sha256Blob(blob: Blob): Promise<string> {
+  const hash = await crypto.subtle.digest("SHA-256", await blob.arrayBuffer());
+  return [...new Uint8Array(hash)].map((value) => value.toString(16).padStart(2, "0")).join("");
+}
+function canvasPng(canvas: HTMLCanvasElement): Promise<Blob> {
+  return new Promise((resolve, reject) => {
+    canvas.toBlob((blob) => blob ? resolve(blob) : reject(new Error("Unable to render source page to PNG.")), "image/png");
+  });
+}
+
 function xmlElements(root: Document | Element, localName: string): Element[] {
   return Array.from(root.getElementsByTagNameNS("*", localName));
 }
@@ -195,7 +233,7 @@ function groupPdfTextItems(items: any[]): string[] {
     .map((line) => line.parts.sort((a, b) => a.x - b.x).map((part) => part.text).join(" ").trim())
     .filter(Boolean);
 }
-async function extractPdf(file: File): Promise<Pick<ExtractedSourceDocument, "schedules" | "supporting_text" | "page_count" | "warnings">> {
+async function extractPdf(file: File): Promise<Pick<ExtractedSourceDocument, "schedules" | "supporting_text" | "page_count" | "warnings" | "visualAssets">> {
   const pdfjs = await loadPdfJs();
   pdfjs.GlobalWorkerOptions.workerSrc = PDFJS_WORKER_URL;
   const loadingTask = pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()) });
@@ -203,9 +241,31 @@ async function extractPdf(file: File): Promise<Pick<ExtractedSourceDocument, "sc
   const schedules: ScheduleFragment[] = [];
   const supportingText: Array<{ source_ref: string; text: string }> = [];
   const warnings: string[] = [];
+  const visualAssets: SourceVisualAsset[] = [];
 
   for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber++) {
     const page = await pdf.getPage(pageNumber);
+    const viewport = page.getViewport({ scale: 1.35 });
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.ceil(viewport.width);
+    canvas.height = Math.ceil(viewport.height);
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("A 2D canvas context is required to render PDF page " + pageNumber + ".");
+    await page.render({ canvasContext: context, viewport }).promise;
+    const rendered = await canvasPng(canvas);
+    visualAssets.push({
+      id: crypto.randomUUID(),
+      name: file.name + ".page-" + pageNumber + ".png",
+      mediaType: "image/png",
+      sha256: await sha256Blob(rendered),
+      width: canvas.width,
+      height: canvas.height,
+      kind: "drawing_page_render",
+      pageNumber,
+      blob: rendered,
+    });
+    canvas.width = 0;
+    canvas.height = 0;
     const content = await page.getTextContent();
     const lines = groupPdfTextItems(content.items ?? []);
     if (!lines.length) {
@@ -221,7 +281,7 @@ async function extractPdf(file: File): Promise<Pick<ExtractedSourceDocument, "sc
     }));
     supportingText.push({ source_ref: file.name + "#page=" + pageNumber, text: lines.join("\n") });
   }
-  return { schedules, supporting_text: supportingText, page_count: pdf.numPages, warnings };
+  return { schedules, supporting_text: supportingText, page_count: pdf.numPages, warnings, visualAssets };
 }
 
 function explicitEndpoints(metadata: Record<string, string> | undefined): { a_end_site_id: string; b_end_site_id: string } | undefined {
@@ -398,15 +458,17 @@ export function computeScheduledGeographicQa(
 
 export async function extractSourceDocument(file: File): Promise<ExtractedSourceDocument> {
   const extension = file.name.split(".").pop()?.toLowerCase() as SourceFormat | undefined;
-  if (!["vsdx", "pdf", "kmz", "kml"].includes(extension ?? "")) {
-    throw new Error("Unsupported source. Upload VSDX, PDF, KMZ or KML.");
+  const isVisualImage = ["png", "jpg", "jpeg", "webp"].includes(extension ?? "");
+  const normalizedExtension: SourceFormat | undefined = isVisualImage ? "image" : extension;
+  if (!["vsdx", "pdf", "kmz", "kml", "image"].includes(normalizedExtension ?? "")) {
+    throw new Error("Unsupported source. Upload VSDX, PDF, KMZ, KML or screenshot images (PNG/JPG/WEBP).");
   }
   if (file.size > 100 * 1024 * 1024) throw new Error(file.name + " exceeds the 100 MB per-file limit.");
   const common = {
     id: crypto.randomUUID(),
     artifactRole: "unassigned" as const,
     name: file.name,
-    format: extension!,
+    format: normalizedExtension!,
     size_bytes: file.size,
     sha256: await sha256(file),
     extracted_at: new Date().toISOString(),
@@ -418,9 +480,35 @@ export async function extractSourceDocument(file: File): Promise<ExtractedSource
     original_file: file,
   };
   let extracted: any;
-  if (extension === "vsdx") extracted = await extractVsdx(file);
-  else if (extension === "pdf") extracted = await extractPdf(file);
-  else extracted = await extractKmz(file);
+  if (normalizedExtension === "vsdx") extracted = await extractVsdx(file);
+  else if (normalizedExtension === "pdf") extracted = await extractPdf(file);
+  else if (normalizedExtension === "image") {
+    const image = new Image();
+    const imageUrl = URL.createObjectURL(file);
+    try {
+      await new Promise<void>((resolve, reject) => {
+        image.onload = () => resolve();
+        image.onerror = () => reject(new Error("Unable to decode uploaded screenshot image."));
+        image.src = imageUrl;
+      });
+      const kind: VisualAssetKind = "google_earth_screenshot";
+      extracted = {
+        visualAssets: [{
+          id: crypto.randomUUID(),
+          name: file.name,
+          mediaType: file.type || (extension === "jpg" || extension === "jpeg" ? "image/jpeg" : "image/" + extension),
+          sha256: await sha256Blob(file),
+          width: image.naturalWidth,
+          height: image.naturalHeight,
+          kind,
+          blob: file,
+        }],
+        warnings: [],
+      };
+    } finally {
+      URL.revokeObjectURL(imageUrl);
+    }
+  } else extracted = await extractKmz(file);
   return { ...common, ...extracted };
 }
 
