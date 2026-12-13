@@ -829,6 +829,7 @@ export function buildRouteTopologyPromptEvidence(
       manholes: inventory.manholes,
       landmarks: inventory.landmarks,
       crossings: inventory.crossings,
+      duplicate_asset_groups: inventory.duplicate_asset_groups,
     }];
   });
 
@@ -858,6 +859,7 @@ export function buildRouteTopologyPromptEvidence(
           disconnected_route_count: document.kmz_inventory.disconnected_route_count,
           coordinate_system_valid: document.kmz_inventory.coordinate_system.valid,
           diagnostic_count: document.kmz_inventory.parse_diagnostics.length,
+          duplicate_asset_group_count: document.kmz_inventory.duplicate_asset_groups.length,
         } : undefined,
       })),
     },
