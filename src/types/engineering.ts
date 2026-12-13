@@ -778,6 +778,8 @@ export interface SpliceScheduleEntry {
   fiberColorRange: string;
   action: 'TERMINATE_ODF' | 'STRAIGHT_SPLICE' | 'BRANCH_DROP';
   spliceCount: number;
+  sleeveCount?: number;
+  pigtailCount?: number;
 }
 
 export interface OpticalLinkBudget {
@@ -806,6 +808,7 @@ export interface NetworkTopologyReport {
   fiberCount: number;
   tubeCount: number;
   junctions: TopologyJunction[];
+  siteFiberAllocations: FiberSiteAllocation[];
   spliceSchedule: SpliceScheduleEntry[];
   linkBudgets: OpticalLinkBudget[];
 }
