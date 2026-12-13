@@ -173,6 +173,7 @@ export interface FiberAllocationPlan {
   fiberCount: number;
   allocations: FiberSiteAllocation[];
   spliceEvents: FiberSpliceEvent[];
+  sourceEvidence: EngineeringRuleEvidenceRef[];
   status: FiberAllocationReviewStatus;
   approvedBy?: string;
   approvedAt?: string;
