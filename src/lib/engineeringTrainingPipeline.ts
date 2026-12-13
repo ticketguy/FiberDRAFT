@@ -265,6 +265,44 @@ function validatePlanningTarget(
     if ((target.sites as unknown[]).length + (target.nodes as unknown[]).length === 0) {
       fail("asset design plan cannot contain only empty placeholder arrays.");
     }
+  } else if (taskType === "drawing_process_plan") {
+    const plan = target.drawingProcessPlan as Record<string, unknown> | undefined;
+    const layers = plan?.layers;
+    const operations = plan?.operations;
+    if (!plan || !Array.isArray(layers) || layers.length < 2) {
+      fail("drawingProcessPlan must include an ordered layer stack.");
+    }
+    if (!Array.isArray(operations) || operations.length === 0) {
+      fail("drawingProcessPlan must include ordered drawing operations.");
+    }
+    const layerIds = new Set<string>();
+    for (const [index, layer] of (layers as unknown[]).entries()) {
+      if (!layer || typeof layer !== "object") fail("drawing layer " + (index + 1) + " must be an object.");
+      const item = layer as Record<string, unknown>;
+      const id = String(item.id ?? "");
+      const order = Number(item.order);
+      if (!id || layerIds.has(id) || !Number.isInteger(order) || order < 1) {
+        fail("drawing layers must have unique IDs and positive integer stacking order.");
+      }
+      layerIds.add(id);
+      if (!String(item.name ?? "").trim()) fail("every drawing layer needs an English name.");
+    }
+    let previousIndex = -1;
+    for (const [index, operation] of (operations as unknown[]).entries()) {
+      if (!operation || typeof operation !== "object") fail("drawing operation " + (index + 1) + " must be an object.");
+      const item = operation as Record<string, unknown>;
+      const operationIndex = Number(item.index);
+      if (!Number.isInteger(operationIndex) || operationIndex <= previousIndex) {
+        fail("drawing operations must have strictly increasing sequence indexes.");
+      }
+      previousIndex = operationIndex;
+      if (!layerIds.has(String(item.layerId ?? ""))) {
+        fail("drawing operation " + (index + 1) + " references an unknown layer.");
+      }
+      if (!String(item.kind ?? "").startsWith("draw-")) {
+        fail("drawing operation " + (index + 1) + " must declare a drawing operation kind.");
+      }
+    }
   } else if (taskType === "sheet_composition_plan") {
     const sheets = target.sheetDescriptors;
     if (!Array.isArray(sheets) || sheets.length < 2) fail("sheetDescriptors must contain the cover/legend/map or other project sheet sequence.");
