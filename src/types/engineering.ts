@@ -776,6 +776,7 @@ export interface SpliceScheduleEntry {
   fiberStart: number;
   fiberEnd: number;
   fiberColorRange: string;
+  fiberRanges: FiberCoreRange[];
   action: 'TERMINATE_ODF' | 'STRAIGHT_SPLICE' | 'BRANCH_DROP';
   spliceCount: number;
   sleeveCount?: number;
@@ -791,6 +792,7 @@ export interface OpticalLinkBudget {
   trenchMeters: number;
   cableMeters: number;
   jointCount: number;
+  spliceCount: number;
   connectorPairs: number;
   loss1310Db: number;
   loss1550Db: number;
