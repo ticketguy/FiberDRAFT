@@ -151,7 +151,7 @@ export const EngineeringSuitePanel: React.FC<EngineeringSuitePanelProps> = ({
   const [surveyError, setSurveyError] = useState<string | null>(null);
 
   const calculation = useMemo(() => {
-    if (!configState) {
+    if (!buildApprovedCableConfig(pkg)) {
       return { plan: null, topology: null, boq: null, error: "No complete approved project engineering rule profile is available." };
     }
     try {
