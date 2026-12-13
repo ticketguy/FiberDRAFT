@@ -277,9 +277,22 @@ function drawExplodedVideoFrame(canvas: HTMLCanvasElement, trace: DrawingProcess
 }
 
 export const DrawingProcessStudio: React.FC<Props> = ({ pkg, sheetGroup, sheetNumber, onSaveTrace }) => {
-  const generatedTrace = useMemo(() => buildDrawingProcessTrace(pkg, sheetGroup, { sheetNumber }), [pkg, sheetGroup, sheetNumber]);
+  const availableSheetGroups = useMemo(
+    () => [...new Set(pkg.nodes.map((node) => node.sheetGroup))].sort((left, right) => left - right),
+    [pkg.nodes],
+  );
+  const [selectedSheetGroup, setSelectedSheetGroup] = useState(sheetGroup);
+  useEffect(() => {
+    if (!availableSheetGroups.includes(selectedSheetGroup)) setSelectedSheetGroup(sheetGroup);
+  }, [sheetGroup, availableSheetGroups, selectedSheetGroup]);
+  const activeSheetGroup = availableSheetGroups.includes(selectedSheetGroup) ? selectedSheetGroup : sheetGroup;
+  const processSheetNumber = 4 + activeSheetGroup;
+  const generatedTrace = useMemo(
+    () => buildDrawingProcessTrace(pkg, activeSheetGroup, { sheetNumber: processSheetNumber }),
+    [pkg, activeSheetGroup, processSheetNumber],
+  );
   const savedTrace = pkg.drawingProcessTraces?.find((item) =>
-    item.sheetGroup === sheetGroup && item.sourcePackageUpdatedAt === pkg.updatedAt
+    item.sheetGroup === activeSheetGroup && item.sourcePackageUpdatedAt === pkg.updatedAt
   );
   const trace = savedTrace ?? generatedTrace;
   const [progress, setProgress] = useState(0);
@@ -311,6 +324,13 @@ export const DrawingProcessStudio: React.FC<Props> = ({ pkg, sheetGroup, sheetNu
     return () => window.clearTimeout(timeout);
   }, [playing, progress, speed, trace]);
 
+  const engineerGestureEvents = useMemo(
+    () => (pkg.drawingGestureEvents ?? [])
+      .filter((event) => event.sheetGroup === activeSheetGroup)
+      .slice()
+      .sort((left, right) => left.sequence - right.sequence),
+    [pkg.drawingGestureEvents, activeSheetGroup],
+  );
   const completedOperations = trace.operations.slice(0, progress);
   const currentOperation = trace.operations[Math.min(progress, Math.max(0, trace.operations.length - 1))];
   const visibleOperations = completedOperations.filter((operation) => visibleLayerIds.includes(operation.layerId));
@@ -401,7 +421,11 @@ export const DrawingProcessStudio: React.FC<Props> = ({ pkg, sheetGroup, sheetNu
   };
 
   const downloadTrace = () => {
-    const blob = new Blob([JSON.stringify(trace, null, 2)], { type: "application/json" });
+    const blob = new Blob([JSON.stringify({
+      trace,
+      engineerRecordedActions: engineerGestureEvents,
+      note: "The trace is a compiler reconstruction. The engineerRecordedActions array contains actual CAD edits captured by FiberDraft.",
+    }, null, 2)], { type: "application/json" });
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement("a");
     anchor.href = url;
@@ -420,9 +444,10 @@ export const DrawingProcessStudio: React.FC<Props> = ({ pkg, sheetGroup, sheetNu
       <div className="shrink-0 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0d1322] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
         <div>
           <div className="text-sm font-bold">Drawing Process Studio</div>
-          <div className="text-[11px] text-slate-500">{trace.sheetTitle} · {trace.operations.length} replayable operations</div>
+          <div className="text-[11px] text-slate-500">{trace.sheetTitle} · {trace.operations.length} replayable operations · {engineerGestureEvents.length} recorded engineer actions</div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          {availableSheetGroups.length > 1 && groupSelect}
           <span className={`rounded-full px-2 py-1 text-[10px] font-semibold ${approved ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-900"}`}>
             {approved ? "Engineer approved" : "Candidate trace"}
           </span>
@@ -452,6 +477,34 @@ export const DrawingProcessStudio: React.FC<Props> = ({ pkg, sheetGroup, sheetNu
                 ))}
               </svg>
             </div>
+          </div>
+
+          <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0d1322] p-3 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <div className="text-xs font-bold">Recorded engineer drawing actions</div>
+              <span className="text-[10px] text-slate-500">{engineerGestureEvents.length} events</span>
+            </div>
+            <p className="text-[10px] text-slate-500">These events are captured from actual CAD edits in this project. They are separate from the compiler-reconstructed animation above.</p>
+            {engineerGestureEvents.length === 0 ? (
+              <div className="rounded border border-dashed border-slate-300 dark:border-slate-700 px-3 py-4 text-center text-[10px] text-slate-500">
+                No engineer edits have been recorded on this strip yet. Move/place a symbol, edit a label or trace a road in Drawing Sheets to build a real action history.
+              </div>
+            ) : (
+              <div className="max-h-48 overflow-auto space-y-1">
+                {engineerGestureEvents.map((event) => (
+                  <div key={event.id} className="flex items-start gap-2 rounded bg-slate-50 dark:bg-slate-900 px-2 py-1.5">
+                    <span className="font-mono text-[9px] text-slate-400">{String(event.sequence + 1).padStart(3, "0")}</span>
+                    <span className="min-w-0 flex-1 text-[10px] text-slate-700 dark:text-slate-300">
+                      <strong>{event.kind.replaceAll("-", " ")}</strong>
+                      {event.objectType ? " · " + event.objectType : ""}
+                      {event.symbolKind ? " · " + event.symbolKind : ""}
+                      {event.label ? " · " + event.label : ""}
+                    </span>
+                    <span className="text-[9px] text-slate-400 shrink-0">{new Date(event.createdAt).toLocaleTimeString()}</span>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
 
           <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0d1322] p-3 space-y-3">
