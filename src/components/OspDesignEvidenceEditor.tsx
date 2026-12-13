@@ -210,12 +210,26 @@ export const OspDesignEvidenceEditor: React.FC<Props> = ({ pkg, onUpdatePackage 
   const saveAllocationCandidate = () => {
     setError("");
     try {
+      const profile = pkg.engineeringRuleProfile;
+      if (!profile || profile.parameters.construction.fiberCount.value === null) {
+        throw new Error("Approve the project fibre count in the engineering rule profile first.");
+      }
+      const routeGeometryIdFor = (routeId: string): string => {
+        const route = pkg.routes.find((item) => item.routeId === routeId);
+        if (!route?.routeGeometryId) {
+          throw new Error("Route " + routeId + " needs an explicit route geometry association before allocation or surface evidence can be saved.");
+        }
+        return route.routeGeometryId;
+      };
       const plan: FiberAllocationPlan = {
         version: (pkg.fiberAllocationPlan?.version ?? 0) + 1,
-        fiberCount: pkg.engineeringRuleProfile?.parameters.construction.fiberCount.value ?? 0,
+        ruleProfileId: profile.profileId,
+        ruleProfileVersion: profile.version,
+        fiberCount: profile.parameters.construction.fiberCount.value,
         allocations: allocationRows.map((row) => ({
           id: row.id,
           routeId: row.routeId,
+          routeGeometryId: routeGeometryIdFor(row.routeId),
           siteId: row.siteId,
           role: row.role,
           portLabel: row.portLabel.trim(),
@@ -236,6 +250,7 @@ export const OspDesignEvidenceEditor: React.FC<Props> = ({ pkg, onUpdatePackage 
           return {
             id: row.id,
             routeId: row.routeId,
+            routeGeometryId: routeGeometryIdFor(row.routeId),
             locationType: row.locationType,
             locationId: row.locationId,
             operation: row.operation,
@@ -306,6 +321,7 @@ export const OspDesignEvidenceEditor: React.FC<Props> = ({ pkg, onUpdatePackage 
         return {
           id: row.id,
           routeId: row.routeId,
+          routeGeometryId: routeGeometryIdFor(row.routeId),
           chainageStartMeters: start,
           chainageEndMeters: end,
           surfaceType: row.surfaceType,
