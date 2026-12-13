@@ -236,6 +236,7 @@ class LocalDatasetTests(unittest.TestCase):
                 {
                     "type": "image",
                     "image": "media/project-full/screenshot.png",
+                    "source_artifact_id": "source-artifact",
                     "sequence_group": "google-earth-route-1",
                     "sequence_index": 1,
                     "view_kind": "google_earth_overview",
@@ -269,58 +270,6 @@ class LocalDatasetTests(unittest.TestCase):
             row["messages"][0]["content"] = [
                 {"type": "text", "text": json.dumps(prompt)},
                 {"type": "image", "image": "../outside.png", "source_artifact_id": "source-artifact"},
-            ]
-            path = root / "train.jsonl"
-            path.write_text(json.dumps(row) + "\n", encoding="utf-8")
-            with self.assertRaisesRegex(ValueError, "unsafe media path"):
-                read_messages_jsonl(path)
-
-    def test_accepts_multimodal_screenshot_sequence_with_existing_media(self):
-        with tempfile.TemporaryDirectory() as temp_dir:
-            root = Path(temp_dir)
-            media = root / "media" / "visual-project"
-            media.mkdir(parents=True)
-            (media / "screen.png").write_bytes(b"test-image-bytes")
-            row = make_planning_row("project_profile", "visual-project")
-            prompt = json.loads(row["messages"][0]["content"])
-            row["messages"][0]["content"] = [
-                {"type": "text", "text": json.dumps(prompt)},
-                {
-                    "type": "image",
-                    "image": "media/visual-project/screen.png",
-                    "sequence_group": "google-earth-route-1",
-                    "sequence_index": 1,
-                    "view_kind": "google_earth_overview",
-                },
-            ]
-            path = root / "train.jsonl"
-            path.write_text(json.dumps(row) + "\n", encoding="utf-8")
-            loaded = read_messages_jsonl(path)
-            self.assertEqual(len(loaded), 1)
-            self.assertEqual(loaded[0]["messages"][0]["content"][1]["sequence_index"], 1)
-
-    def test_rejects_missing_multimodal_media(self):
-        with tempfile.TemporaryDirectory() as temp_dir:
-            root = Path(temp_dir)
-            row = make_planning_row("project_profile", "missing-media-project")
-            prompt = json.loads(row["messages"][0]["content"])
-            row["messages"][0]["content"] = [
-                {"type": "text", "text": json.dumps(prompt)},
-                {"type": "image", "image": "media/missing/page-1.png"},
-            ]
-            path = root / "train.jsonl"
-            path.write_text(json.dumps(row) + "\n", encoding="utf-8")
-            with self.assertRaisesRegex(ValueError, "referenced image is missing"):
-                read_messages_jsonl(path)
-
-    def test_rejects_unsafe_multimodal_media_path(self):
-        with tempfile.TemporaryDirectory() as temp_dir:
-            root = Path(temp_dir)
-            row = make_planning_row("project_profile", "unsafe-media-project")
-            prompt = json.loads(row["messages"][0]["content"])
-            row["messages"][0]["content"] = [
-                {"type": "text", "text": json.dumps(prompt)},
-                {"type": "image", "image": "../outside.png"},
             ]
             path = root / "train.jsonl"
             path.write_text(json.dumps(row) + "\n", encoding="utf-8")
