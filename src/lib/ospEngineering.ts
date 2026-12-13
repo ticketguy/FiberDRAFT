@@ -526,9 +526,15 @@ export function buildNetworkTopologyAndLossBudget(
   pkg: EngineeringPackage,
   existingPlan?: CableDrumPlan
 ): NetworkTopologyReport {
+  const rules = requireApprovedEngineeringRuleProfile(pkg.engineeringRuleProfile);
+  const profile = pkg.engineeringRuleProfile!;
   const plan = existingPlan || calculateCableAndDrumPlan(pkg);
-  const fiberCount = parseFiberCount(pkg.meta.cableSpec);
-  const tubeCount = Math.max(1, Math.ceil(fiberCount / 12));
+  const fiberCount = rules.construction.fiberCount;
+  if (pkg.sites.length === 0) throw new Error('Optical topology analysis requires explicit ODF/site records.');
+  if (rules.optical.minimumFibersPerSiteDrop > rules.optical.maximumFibersPerSiteDrop) {
+    throw new Error('Rule profile minimum fibre drop cannot exceed maximum fibre drop.');
+  }
+  const tubeCount = Math.ceil(fiberCount / rules.optical.fibersPerTube);
 
   const routeGeos = pkg.routeGeometries || [];
   const junctions: TopologyJunction[] = [];
@@ -545,7 +551,7 @@ export function buildNetworkTopologyAndLossBudget(
       a.points[a.points.length - 1][0],
       a.points[a.points.length - 1][1]
     );
-    if (a.lengthMeters > 300 && loopGap <= 60) {
+    if (loopGap <= rules.optical.ringClosureToleranceMeters) {
       junctions.push({
         id: `junc-ring-${i + 1}`,
         kind: 'RING_CLOSURE',
@@ -582,7 +588,7 @@ export function buildNetworkTopologyAndLossBudget(
           bestGap = minEp;
           bestLat = ep[0];
           bestLon = ep[1];
-          isEndToEnd = minEp <= 50;
+          isEndToEnd = minEp <= rules.optical.routeConnectionToleranceMeters;
         }
         try {
           const proj = projectPointOntoRoute(ep[0], ep[1], a.points);
@@ -606,7 +612,7 @@ export function buildNetworkTopologyAndLossBudget(
 
       junctions.push({
         id: `junc-${i + 1}-${j + 1}`,
-        kind: bestGap <= 50 ? (isEndToEnd ? 'END_TO_END' : 'T_BRANCH') : 'DISCONNECTED',
+        kind: bestGap <= rules.optical.routeConnectionToleranceMeters ? (isEndToEnd ? 'END_TO_END' : 'T_BRANCH') : 'DISCONNECTED',
         fromRouteId: a.id,
         fromRouteName: a.name,
         toRouteId: b.id,
@@ -630,12 +636,15 @@ export function buildNetworkTopologyAndLossBudget(
 
   // 2. Build TIA-598 Fiber Core Allocation & Splice Schedule
   const spliceSchedule: SpliceScheduleEntry[] = [];
-  const dropFibersPerSite = Math.min(12, Math.max(4, Math.floor(fiberCount / Math.max(2, pkg.sites.length))));
+  const dropFibersPerSite = Math.min(
+    rules.optical.maximumFibersPerSiteDrop,
+    Math.max(rules.optical.minimumFibersPerSiteDrop, Math.floor(fiberCount / pkg.sites.length))
+  );
 
   pkg.sites.forEach((site, idx) => {
     const tubeIdx = idx % tubeCount;
     const tubeColor = TIA_598_COLORS[tubeIdx % TIA_598_COLORS.length].name;
-    const fiberStart = tubeIdx * 12 + 1;
+    const fiberStart = tubeIdx * rules.optical.fibersPerTube + 1;
     const fiberEnd = Math.min(fiberCount, fiberStart + dropFibersPerSite - 1);
     const startColor = TIA_598_COLORS[(fiberStart - 1) % 12].name;
     const endColor = TIA_598_COLORS[(fiberEnd - 1) % 12].name;
@@ -670,17 +679,9 @@ export function buildNetworkTopologyAndLossBudget(
     });
   });
 
-  // 3. Optical Link Loss Budget (ITU-T G.652D: 0.35 dB/km @ 1310nm, 0.22 dB/km @ 1550nm)
-  const ATTEN_1310 = 0.35;
-  const ATTEN_1550 = 0.22;
-  const SPLICE_LOSS_DB = 0.05;
-  const CONNECTOR_LOSS_DB = 0.3;
-  const SAFETY_MARGIN_DB = 1.5;
-
-  const totalRouteTrench = Math.max(
-    1,
-    pkg.routes.reduce((sum, r) => sum + Math.max(1, r.lengthMeters), 0)
-  );
+  // 3. Optical link budgets use only the approved project profile.
+  const totalRouteTrench = pkg.routes.reduce((sum, route) => sum + Math.max(1, route.lengthMeters), 0);
+  if (totalRouteTrench <= 0) throw new Error('Optical link budget requires at least one route with a positive length.');
 
   const linkBudgets: OpticalLinkBudget[] = pkg.routes.map((r) => {
     const legJoints = pkg.nodes.filter(
@@ -698,16 +699,16 @@ export function buildNetworkTopologyAndLossBudget(
         ? r.cableLengthMeters
         : Math.round(r.lengthMeters * (1 + plan.slackOverheadPercent / 100));
     const cableKm = cableMeters / 1000;
-    const connectorPairs = 2; // A-End ODF + B-End ODF
+    const connectorPairs = rules.optical.connectorPairsPerLink;
 
-    const fiberLoss1310 = Number((cableKm * ATTEN_1310).toFixed(2));
-    const fiberLoss1550 = Number((cableKm * ATTEN_1550).toFixed(2));
-    // Fusion splices: 1 at each Joint Box + 2 pigtail splices at ODF ends
-    const spliceLoss = Number(((proportionalJoints + 2) * SPLICE_LOSS_DB).toFixed(2));
-    const connectorLoss = Number((connectorPairs * CONNECTOR_LOSS_DB).toFixed(2));
+    const fiberLoss1310 = Number((cableKm * rules.optical.attenuation1310DbPerKm).toFixed(2));
+    const fiberLoss1550 = Number((cableKm * rules.optical.attenuation1550DbPerKm).toFixed(2));
+    const spliceCount = proportionalJoints + rules.optical.endpointOdfSplicesPerLink;
+    const spliceLoss = Number((spliceCount * rules.optical.spliceLossDb).toFixed(2));
+    const connectorLoss = Number((connectorPairs * rules.optical.connectorLossDb).toFixed(2));
 
-    const total1310 = Number((fiberLoss1310 + spliceLoss + connectorLoss + SAFETY_MARGIN_DB).toFixed(2));
-    const total1550 = Number((fiberLoss1550 + spliceLoss + connectorLoss + SAFETY_MARGIN_DB).toFixed(2));
+    const total1310 = Number((fiberLoss1310 + spliceLoss + connectorLoss + rules.optical.safetyMarginDb).toFixed(2));
+    const total1550 = Number((fiberLoss1550 + spliceLoss + connectorLoss + rules.optical.safetyMarginDb).toFixed(2));
 
     return {
       routeId: r.routeId,
@@ -725,13 +726,23 @@ export function buildNetworkTopologyAndLossBudget(
       fiberLoss1550Db: fiberLoss1550,
       spliceLossDb: spliceLoss,
       connectorLossDb: connectorLoss,
-      safetyMarginDb: SAFETY_MARGIN_DB,
-      status: total1310 <= 22 && total1550 <= 18 ? 'PASS' : 'REVIEW',
+      safetyMarginDb: rules.optical.safetyMarginDb,
+      status: total1310 <= rules.optical.maximumLoss1310Db && total1550 <= rules.optical.maximumLoss1550Db ? 'PASS' : 'REVIEW',
     };
   });
 
+  const provenance: EngineeringCalculationProvenance = {
+    ruleProfileId: profile.profileId,
+    ruleProfileVersion: profile.version,
+    algorithmId: 'fibredraft.network-optical-budget',
+    algorithmVersion: '2.0.0',
+    inputPackageId: pkg.id,
+    inputRevisionLabel: pkg.revisionLabel,
+    acceptedRuleProfile: true,
+  };
   return {
     topologyType,
+    provenance,
     fiberCount,
     tubeCount,
     junctions,
