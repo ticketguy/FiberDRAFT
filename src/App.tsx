@@ -24,6 +24,7 @@ import {
   AssetSymbolKind,
   CableCalculatorConfig,
   CrossingKind,
+  DrawingGestureEvent,
   DesignStage,
   EngineeringPackage,
   LandmarkCategory,
@@ -42,6 +43,7 @@ import {
   exportPackageToKml,
 } from './lib/kmzParser';
 import {
+  buildSheetSceneGraph,
   exportPackageSceneGraphJson,
   exportPackageToVsdx,
   Pt2D,
@@ -85,6 +87,27 @@ const STORAGE_KEY = 'fibredraft_active_package_v3';
 const MODEL_STORAGE_KEY = 'fibredraft_custom_model_id_v1';
 
 type WorkspaceTab = 'sheets' | 'drawing-process' | 'engineering' | 'map' | 'qa' | 'training';
+
+function appendDrawingGesture(
+  pkg: EngineeringPackage,
+  event: Omit<DrawingGestureEvent, "id" | "sequence" | "createdAt">,
+): EngineeringPackage {
+  const history = pkg.drawingGestureEvents ?? [];
+  const sequence = (history[history.length - 1]?.sequence ?? -1) + 1;
+  const createdAt = new Date().toISOString();
+  return {
+    ...pkg,
+    drawingGestureEvents: [
+      ...history,
+      {
+        ...event,
+        id: pkg.id + "-gesture-" + sequence + "-" + Date.now(),
+        sequence,
+        createdAt,
+      },
+    ].slice(-10000),
+  };
+}
 
 function loadSavedPackage(): EngineeringPackage {
   try {
@@ -314,17 +337,27 @@ export default function App() {
     (stripGroup: number, objectId: string, x: number, y: number) => {
       setPkg((prev) => {
         const nextEdits = ensureSheetEdits(prev, stripGroup);
+        const before = buildSheetSceneGraph(prev, stripGroup).objects.find((object) => object.id === objectId);
         nextEdits[stripGroup].overrides[objectId] = {
           ...(nextEdits[stripGroup].overrides[objectId] || {}),
           x,
           y,
           source: 'user-edit',
         };
-        return {
+        return appendDrawingGesture({
           ...prev,
           sceneEdits: nextEdits,
           updatedAt: new Date().toISOString(),
-        };
+        }, {
+          sheetGroup: stripGroup,
+          kind: 'move-object',
+          objectId,
+          objectType: before?.type,
+          fromX: before?.x,
+          fromY: before?.y,
+          toX: x,
+          toY: y,
+        });
       });
       setSelectedObject((sel) =>
         sel && sel.id === objectId ? { ...sel, x, y, source: 'user-edit' } : sel
@@ -376,12 +409,21 @@ export default function App() {
       const nextEdits = ensureSheetEdits(pkg, stripGroup);
       nextEdits[stripGroup].addedObjects.push(newObj);
       commitPackageChange(
-        {
+        appendDrawingGesture({
           ...pkg,
           sceneEdits: nextEdits,
           updatedAt: new Date().toISOString(),
-        },
-        `Placed ${newObj.label} (saved as user-edit).`
+        }, {
+          sheetGroup: stripGroup,
+          kind: tool === 'add-landmark' ? 'add-landmark' : 'place-symbol',
+          objectId: newObj.id,
+          objectType: newObj.type,
+          symbolKind: tool === 'place-symbol' ? symbolKind : undefined,
+          toX: x,
+          toY: y,
+          label: newObj.label,
+        }),
+        `Placed ${newObj.label} (saved as user-edit and recorded as a drawing gesture).`
       );
       setSelectedObject(newObj);
       setActiveTool('select');
@@ -393,16 +435,25 @@ export default function App() {
     (stripGroup: number, objectId: string, label: string) => {
       setPkg((prev) => {
         const nextEdits = ensureSheetEdits(prev, stripGroup);
+        const before = buildSheetSceneGraph(prev, stripGroup).objects.find((object) => object.id === objectId);
         nextEdits[stripGroup].overrides[objectId] = {
           ...(nextEdits[stripGroup].overrides[objectId] || {}),
           label,
           source: 'user-edit',
         };
-        return {
+        return appendDrawingGesture({
           ...prev,
           sceneEdits: nextEdits,
           updatedAt: new Date().toISOString(),
-        };
+        }, {
+          sheetGroup: stripGroup,
+          kind: 'edit-label',
+          objectId,
+          objectType: before?.type,
+          toX: before?.x,
+          toY: before?.y,
+          label,
+        });
       });
       setSelectedObject((sel) =>
         sel && sel.id === objectId ? { ...sel, label, source: 'user-edit' } : sel
@@ -413,17 +464,26 @@ export default function App() {
 
   const handleDeleteSelectedObject = useCallback(
     (stripGroup: number, objectId: string) => {
+      const before = buildSheetSceneGraph(pkg, stripGroup).objects.find((object) => object.id === objectId);
       const nextEdits = ensureSheetEdits(pkg, stripGroup);
       if (!nextEdits[stripGroup].deletedIds.includes(objectId)) {
         nextEdits[stripGroup].deletedIds.push(objectId);
       }
       commitPackageChange(
-        {
+        appendDrawingGesture({
           ...pkg,
           sceneEdits: nextEdits,
           updatedAt: new Date().toISOString(),
-        },
-        'Removed object from strip sheet (saved in user-edits).'
+        }, {
+          sheetGroup: stripGroup,
+          kind: 'delete-object',
+          objectId,
+          objectType: before?.type,
+          fromX: before?.x,
+          fromY: before?.y,
+          label: before?.label,
+        }),
+        'Removed object from strip sheet and recorded the drawing gesture.'
       );
       setSelectedObject(null);
     },
@@ -434,19 +494,26 @@ export default function App() {
     (stripGroup: number, roadName: string) => {
       if (draftRoadPoints.length < 2) return;
       const nextEdits = ensureSheetEdits(pkg, stripGroup);
+      const roadId = `user-road-${Date.now()}`;
       nextEdits[stripGroup].addedRoads.push({
-        id: `user-road-${Date.now()}`,
+        id: roadId,
         label: roadName,
         points: draftRoadPoints,
         source: 'user-edit',
       });
       commitPackageChange(
-        {
+        appendDrawingGesture({
           ...pkg,
           sceneEdits: nextEdits,
           updatedAt: new Date().toISOString(),
-        },
-        `Added traced road "${roadName}" to Strip ${stripGroup}.`
+        }, {
+          sheetGroup: stripGroup,
+          kind: 'draw-road',
+          objectId: roadId,
+          label: roadName,
+          points: draftRoadPoints.map((point) => ({ x: point.x, y: point.y })),
+        }),
+        `Added traced road "${roadName}" to Strip ${stripGroup} and recorded the drawing gesture.`
       );
       setDraftRoadPoints([]);
       setActiveTool('select');
