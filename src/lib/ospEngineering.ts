@@ -505,6 +505,21 @@ export function applyCableDrumPlanToPackage(
  * Builds deterministic Branch/Ring Network Topology, TIA-598 Fiber Core Allocation & Splice Schedule,
  * and ITU-T G.652D Optical Link Loss Budgets (1310nm & 1550nm).
  */
+function assertCablePlanMatchesProject(
+  pkg: EngineeringPackage,
+  plan: CableDrumPlan,
+  profile: EngineeringPackage["engineeringRuleProfile"],
+): void {
+  if (!profile) throw new Error("An approved project engineering rule profile is required.");
+  if (plan.provenance.ruleProfileId !== profile.profileId ||
+      plan.provenance.ruleProfileVersion !== profile.version) {
+    throw new Error("The cable/drum result was calculated under a different rule-profile revision. Recalculate before using it.");
+  }
+  if (plan.provenance.inputPackageId !== pkg.id) {
+    throw new Error("The cable/drum result belongs to a different project package. Recalculate against the current package.");
+  }
+}
+
 export function buildNetworkTopologyAndLossBudget(
   pkg: EngineeringPackage,
   existingPlan?: CableDrumPlan
@@ -512,6 +527,7 @@ export function buildNetworkTopologyAndLossBudget(
   const rules = requireApprovedEngineeringRuleProfile(pkg.engineeringRuleProfile);
   const profile = pkg.engineeringRuleProfile!;
   const plan = existingPlan || calculateCableAndDrumPlan(pkg);
+  assertCablePlanMatchesProject(pkg, plan, pkg.engineeringRuleProfile);
   const fiberCount = rules.construction.fiberCount;
   if (pkg.sites.length === 0) throw new Error('Optical topology analysis requires explicit ODF/site records.');
   if (pkg.routes.length === 0) throw new Error('Optical topology analysis requires approved route records.');
@@ -787,6 +803,7 @@ export function generateBoqReport(
   const rules = requireApprovedEngineeringRuleProfile(pkg.engineeringRuleProfile);
   const profile = pkg.engineeringRuleProfile!;
   const plan = existingPlan || calculateCableAndDrumPlan(pkg);
+  assertCablePlanMatchesProject(pkg, plan, pkg.engineeringRuleProfile);
   const fiberCount = rules.construction.fiberCount;
   const fiberPlan = pkg.fiberAllocationPlan;
   const fibreErrors = validateFiberAllocationPlan(pkg, fiberPlan, fiberCount);
@@ -844,6 +861,15 @@ export function generateBoqReport(
   const spliceSleeves = fiberPlan!.spliceEvents.reduce((sum, event) => sum + event.sleeveCount, 0);
   const patchCordsAndPigtails = fiberPlan!.spliceEvents.reduce((sum, event) => sum + event.pigtailCount, 0);
   const spliceEventIds = fiberPlan!.spliceEvents.map((event) => event.id);
+  const testingRouteCoreKeys = new Set<string>();
+  for (const allocation of fiberPlan!.allocations) {
+    for (const range of allocation.fiberRanges) {
+      for (let core = range.start; core <= range.end; core++) {
+        testingRouteCoreKeys.add(allocation.routeId + "::" + core);
+      }
+    }
+  }
+  const testingRouteCoreCount = testingRouteCoreKeys.size;
   const routeKm = Number((plan.totalTrenchMeters / 1000).toFixed(2));
   const globeNoteCount = pkg.globeNotes?.length || 0;
 
@@ -1053,11 +1079,12 @@ export function generateBoqReport(
     {
       itemCode: 'OSP-SPL-01',
       category: 'SPLICING',
-      description: 'IP68 Dome Optical Fiber Splice Closure (with Trays & Sealing Kit)',
-      specification: `${fiberCount}F Capacity Mechanical / Heat-Shrink Dome Closure`,
+      description: 'Optical fibre joint closure assembly',
+      specification: `Closure type, fibre capacity, tray count and sealing system per approved project material specification for ${fiberCount}F cable.`,
       unit: 'nos',
       quantity: jointBoxCount,
-      notes: 'One IP68 dome closure per Joint Box.',
+      notes: 'One closure assembly per distinct joint-box location in the approved splice plan.',
+      sourceArtifactRefs: [...new Set(fiberPlan!.spliceEvents.filter((event) => event.locationType === "JOINT_BOX").flatMap((event) => event.sourceEvidence.map((evidence) => evidence.artifactId)))],
     },
     {
       itemCode: 'OSP-SPL-02',
@@ -1071,29 +1098,32 @@ export function generateBoqReport(
     {
       itemCode: 'OSP-SPL-03',
       category: 'SPLICING',
-      description: 'Heat-Shrink Fusion Splice Protection Sleeves',
-      specification: '60mm steel-rod reinforced clear heat-shrink sleeves',
+      description: 'Fusion splice protection sleeves',
+      specification: 'Sleeve material, dimensions and compatibility per approved splice protection specification.',
       unit: 'nos',
       quantity: spliceSleeves,
-      notes: `Sleeve quantity is the sum of explicit sleeve counts in the reviewed splice plan.`,
+      notes: 'Quantity is the sum of explicit sleeve counts in the reviewed splice plan.',
+      sourceArtifactRefs: [...new Set(fiberPlan!.spliceEvents.flatMap((event) => event.sourceEvidence.map((evidence) => evidence.artifactId)))],
     },
     {
       itemCode: 'OSP-TRM-01',
       category: 'TERMINATION',
-      description: 'Optical Distribution Frame (ODF) Panel with LC/SC Adapter Bulkheads',
-      specification: `${fiberCount}F 19" Rack-Mount ODF Drawer + Cable Management`,
+      description: 'Optical Distribution Frame (ODF) termination assembly',
+      specification: `ODF capacity, mounting format, adapter type and cable management per approved site termination specification for ${fiberCount}F cable.`,
       unit: 'nos',
       quantity: odfSiteCount,
-      notes: `${rules.cable.odfSiteSlackMeters}m ODF rack/riser slack budgeted per site.`,
+      notes: `${rules.cable.odfSiteSlackMeters}m ODF rack/riser slack budgeted per site; site allocations are defined in the approved fibre plan.`,
+      sourceArtifactRefs: [...new Set(fiberPlan!.allocations.flatMap((allocation) => allocation.sourceEvidence.map((evidence) => evidence.artifactId)))],
     },
     {
       itemCode: 'OSP-TRM-02',
       category: 'TERMINATION',
-      description: 'Single-Mode Pigtails & Duplex Patch Cords (LC/UPC or SC/APC)',
-      specification: 'G.652D 2m color-coded TIA-598 pigtails & 3m patch cords',
+      description: 'Optical termination pigtails',
+      specification: 'Fibre type, connector polish, connector interface and pigtail length per approved site termination detail.',
       unit: 'nos',
       quantity: patchCordsAndPigtails,
-      notes: `Allocated across ${odfSiteCount} tower/POP ODF site(s).`,
+      notes: `Pigtail quantity is the sum of explicit counts in the approved splice/termination plan across ${odfSiteCount} ODF site(s).`,
+      sourceArtifactRefs: [...new Set(fiberPlan!.spliceEvents.filter((event) => event.pigtailCount > 0).flatMap((event) => event.sourceEvidence.map((evidence) => evidence.artifactId)))],
     },
 
     // 08. TESTING & COMMISSIONING
@@ -1103,8 +1133,9 @@ export function generateBoqReport(
       description: 'End-to-End Bi-Directional OTDR & OPM/OLS Acceptance Testing',
       specification: '1310nm & 1550nm Trace Certification (.sor + PDF Report)',
       unit: 'cores',
-      quantity: fiberCount * Math.max(1, pkg.routes.length),
-      notes: 'All terminated and spliced cores tested in both directions.',
+      quantity: testingRouteCoreCount,
+      notes: 'Distinct route/core assignments from the approved per-site fibre allocation plan; both-direction testing method per approved test specification.',
+      sourceArtifactRefs: [...new Set(fiberPlan!.allocations.flatMap((allocation) => allocation.sourceEvidence.map((evidence) => evidence.artifactId)))],
     },
     {
       itemCode: 'OSP-TST-02',
