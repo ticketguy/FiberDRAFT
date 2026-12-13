@@ -494,11 +494,11 @@ export function buildKmzSourceInventory(parsed: ParsedKmzData): KmzSourceInvento
         .map(([key, value]) => key + " " + value)
         .join(" ");
       const sourceText = [crossing.name, crossing.description, metadataText].join(" ");
-      const explicitLength = /\\b\\d+(?:\\.\\d+)?\\s*m\\b/i.test(sourceText) ||
+      const explicitLength = /\b\d+(?:\.\d+)?\s*m\b/i.test(sourceText) ||
         Object.entries(crossing.extendedData ?? {}).some(([key, value]) =>
           /length/i.test(key) && Number.isFinite(Number(value))
         );
-      const explicitSleeve = /(?:Ø|ø)?\\d+\\s*mm\\s*(?:PVC|GI|HDPE|STEEL)/i.test(sourceText);
+      const explicitSleeve = /(?:Ø|ø)?\d+\s*mm\s*(?:PVC|GI|HDPE|STEEL)/i.test(sourceText);
       const explicitMethod = /thrust|bor(?:e|ing)|open[- ]?cut|culvert|drainage/i.test(sourceText);
       return {
         id: "kmz-crossing-" + (index + 1),
