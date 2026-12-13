@@ -24,6 +24,7 @@ interface AllocationDraft {
   role: FiberAllocationRole;
   portLabel: string;
   rangesText: string;
+  sourceRef: string;
   note: string;
 }
 
@@ -36,6 +37,7 @@ interface SpliceDraft {
   rangesText: string;
   sleeveCount: string;
   pigtailCount: string;
+  sourceRef: string;
   note: string;
 }
 
@@ -102,6 +104,7 @@ function toAllocationDraft(plan: FiberAllocationPlan | undefined): AllocationDra
     role: item.role,
     portLabel: item.portLabel,
     rangesText: item.fiberRanges.map((range) => range.start + "-" + range.end).join(","),
+    sourceRef: item.sourceEvidence[0]?.sourceRef ?? "",
     note: item.note ?? "",
   }));
 }
@@ -116,6 +119,7 @@ function toSpliceDraft(plan: FiberAllocationPlan | undefined): SpliceDraft[] {
     rangesText: item.fiberRanges.map((range) => range.start + "-" + range.end).join(","),
     sleeveCount: String(item.sleeveCount),
     pigtailCount: String(item.pigtailCount),
+    sourceRef: item.sourceEvidence[0]?.sourceRef ?? "",
     note: item.note ?? "",
   }));
 }
@@ -175,6 +179,7 @@ export const OspDesignEvidenceEditor: React.FC<Props> = ({ pkg, onUpdatePackage 
     role: "ODF_TERMINATION",
     portLabel: "",
     rangesText: "",
+    sourceRef: "",
     note: "",
   }]);
 
@@ -187,6 +192,7 @@ export const OspDesignEvidenceEditor: React.FC<Props> = ({ pkg, onUpdatePackage 
     rangesText: "",
     sleeveCount: "",
     pigtailCount: "",
+    sourceRef: "",
     note: "",
   }]);
 
@@ -214,6 +220,7 @@ export const OspDesignEvidenceEditor: React.FC<Props> = ({ pkg, onUpdatePackage 
           role: row.role,
           portLabel: row.portLabel.trim(),
           fiberRanges: parseRanges(row.rangesText),
+          sourceEvidence: evidenceFor(selectedArtifact, row.sourceRef, row.note),
           note: row.note.trim() || undefined,
         })),
         spliceEvents: spliceRows.map((row) => {
@@ -236,10 +243,14 @@ export const OspDesignEvidenceEditor: React.FC<Props> = ({ pkg, onUpdatePackage 
             spliceCount: rangeCount(ranges),
             sleeveCount,
             pigtailCount,
+            sourceEvidence: evidenceFor(selectedArtifact, row.sourceRef, row.note),
             note: row.note.trim() || undefined,
           };
         }),
-        sourceEvidence: evidenceFor(selectedArtifact, approvalNote, "Fibre allocation and splice-plan source reference."),
+        sourceEvidence: [
+          ...allocationRows.flatMap((row) => evidenceFor(selectedArtifact, row.sourceRef, row.note)),
+          ...spliceRows.flatMap((row) => evidenceFor(selectedArtifact, row.sourceRef, row.note)),
+        ],
         status: "candidate",
         approvalNote: undefined,
       };
@@ -270,7 +281,7 @@ export const OspDesignEvidenceEditor: React.FC<Props> = ({ pkg, onUpdatePackage 
         approvedBy: reviewer.trim(),
         approvedAt: now,
         approvalNote: approvalNote.trim(),
-        sourceEvidence: evidenceFor(selectedArtifact, approvalNote, "Approved fibre allocation and splice-plan source reference."),
+        sourceEvidence: pkg.fiberAllocationPlan.sourceEvidence,
       },
       updatedAt: now,
     }, "Engineer-approved explicit site fibre allocations and splice events.");
@@ -396,6 +407,7 @@ export const OspDesignEvidenceEditor: React.FC<Props> = ({ pkg, onUpdatePackage 
             </select>
             <input className="rounded border px-2 py-1 text-xs" value={row.portLabel} onChange={(event) => updateAllocation(row.id, { portLabel: event.target.value })} placeholder="Port / tray" />
             <input className="rounded border px-2 py-1 text-xs" value={row.rangesText} onChange={(event) => updateAllocation(row.id, { rangesText: event.target.value })} placeholder="Fibre ranges e.g. 1-24" />
+            <input className="rounded border px-2 py-1 text-xs" value={row.sourceRef} onChange={(event) => updateAllocation(row.id, { sourceRef: event.target.value })} placeholder="Source page / row / ref" />
             <button type="button" onClick={() => setAllocationRows((previous) => previous.filter((item) => item.id !== row.id))} className="rounded border border-red-200 px-2 py-1 text-xs text-red-700">Remove</button>
           </div>
         ))}
@@ -413,7 +425,7 @@ export const OspDesignEvidenceEditor: React.FC<Props> = ({ pkg, onUpdatePackage 
         {spliceRows.map((row) => {
           const locationOptions = row.locationType === "ODF_SITE" ? odfSites.map((site) => site.siteId) : nodes.map((node) => node.id);
           return (
-            <div key={row.id} className="grid grid-cols-1 gap-2 rounded-md border border-slate-200 p-3 md:grid-cols-7">
+            <div key={row.id} className="grid grid-cols-1 gap-2 rounded-md border border-slate-200 p-3 md:grid-cols-8">
               <select className="rounded border px-2 py-1 text-xs" value={row.routeId} onChange={(event) => updateSplice(row.id, { routeId: event.target.value })}>
                 <option value="">Route</option>{routes.map((route) => <option key={route.routeId} value={route.routeId}>{route.routeId}</option>)}
               </select>
@@ -427,6 +439,7 @@ export const OspDesignEvidenceEditor: React.FC<Props> = ({ pkg, onUpdatePackage 
                 <option value="ODF_TERMINATION">ODF termination</option><option value="JOINT_STRAIGHT">Straight joint</option><option value="BRANCH_DROP">Branch drop</option><option value="REPAIR">Repair</option>
               </select>
               <input className="rounded border px-2 py-1 text-xs" value={row.rangesText} onChange={(event) => updateSplice(row.id, { rangesText: event.target.value })} placeholder="Fibre ranges" />
+              <input className="rounded border px-2 py-1 text-xs" value={row.sourceRef} onChange={(event) => updateSplice(row.id, { sourceRef: event.target.value })} placeholder="Source page / row / ref" />
               <input type="number" min={0} className="rounded border px-2 py-1 text-xs" value={row.sleeveCount} onChange={(event) => updateSplice(row.id, { sleeveCount: event.target.value })} placeholder="Sleeves" />
               <div className="flex gap-1">
                 <input type="number" min={0} className="min-w-0 flex-1 rounded border px-2 py-1 text-xs" value={row.pigtailCount} onChange={(event) => updateSplice(row.id, { pigtailCount: event.target.value })} placeholder="Pigtails" />
