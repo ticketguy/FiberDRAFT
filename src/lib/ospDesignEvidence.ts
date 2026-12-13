@@ -92,7 +92,7 @@ export function validateFiberAllocationPlan(
     allocationKeys.add(key);
     errors.push(...validateRanges(allocation.fiberRanges, approvedFiberCount, "Allocation " + allocation.id));
     const site = pkg.sites.find((item) => item.siteId === allocation.siteId);
-    if (site && !site.hasOdf) errors.push("Site " + site.siteId + " has a fibre allocation but is not designated as an ODF site.");
+    if (site && allocation.role === "ODF_TERMINATION" && !site.hasOdf) errors.push("Site " + site.siteId + " has an ODF termination allocation but is not designated as an ODF site.");
     if (!allocation.portLabel.trim()) errors.push("Allocation " + allocation.id + " needs an explicit ODF port/termination label.");
     if (!isApprovedEvidence(allocation.sourceEvidence, plan.approvedBy, plan.approvedAt, plan.approvalNote)) {
       errors.push("Allocation " + allocation.id + " needs its own source reference or the plan's named engineer approval.");
@@ -140,9 +140,8 @@ export function validateFiberAllocationPlan(
       }
     }
     errors.push(...validateRanges(event.fiberRanges, approvedFiberCount, "Splice event " + event.id));
-    const expectedSpliceCount = rangeCount(event.fiberRanges);
-    if (!Number.isInteger(event.spliceCount) || event.spliceCount !== expectedSpliceCount) {
-      errors.push("Splice event " + event.id + " spliceCount must equal the number of explicitly assigned fibre cores (" + expectedSpliceCount + ").");
+    if (!Number.isInteger(event.spliceCount) || event.spliceCount < 0) {
+      errors.push("Splice event " + event.id + " needs an explicit non-negative engineer-entered splice count.");
     }
     for (const [field, value] of [["sleeveCount", event.sleeveCount], ["pigtailCount", event.pigtailCount]] as const) {
       if (!Number.isInteger(value) || value < 0) errors.push("Splice event " + event.id + " has an invalid " + field + ".");
