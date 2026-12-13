@@ -95,7 +95,7 @@ python ml/training/train_sft.py \
   --output-dir ./fibredraft-adapter
 ```
 
-The experimental trainer uses LoRA and saves the adapter, processor files, training manifest and metrics locally. It does not upload the dataset or adapter. The small base checkpoint is an initial experiment, not a production-model decision.
+The experimental trainer uses Hugging Face's image-text model interface and loads a multimodal processor plus model checkpoint. The default Qwen3.5-0.8B-Base checkpoint includes a vision encoder. The runner saves the adapter, processor files, training manifest and metrics locally; it does not upload the dataset or adapter. The small base checkpoint is an initial experiment, not a production-model decision. If you choose a different checkpoint, it must support the Transformers image-text-to-text AutoModel interface and an image-aware chat template.
 
 ## 8. Evaluate
 
