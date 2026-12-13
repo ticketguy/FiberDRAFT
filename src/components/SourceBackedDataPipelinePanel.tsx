@@ -1073,7 +1073,7 @@ export const SourceBackedDataPipelinePanel: React.FC<SourceBackedDataPipelinePan
                           {document.kmz_inventory.routes.map((route) => (
                             <div key={route.id} className="rounded bg-white px-2 py-1 text-slate-700">
                               <strong>{route.name}</strong> · {route.length_m.toLocaleString()} m · {route.vertex_count} vertices
-                              <span className="block text-slate-500">{route.folder_path.join(" / ")} · {route.connected_to_previous ? "connected to prior geometry" : "connection needs review"}</span>
+                              <span className="block text-slate-500">{route.folder_path.join(" / ")} · {route.geometry_source === "synthesized" ? "provisional corridor synthesized from ordered placemarks" : "native KMZ LineString"} · {route.connected_to_previous ? "connected to prior geometry" : "connection needs review"}</span>
                             </div>
                           ))}
                         </div>
