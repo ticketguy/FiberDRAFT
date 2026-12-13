@@ -171,6 +171,13 @@ export const OspDesignEvidenceEditor: React.FC<Props> = ({ pkg, onUpdatePackage 
   const routes = pkg.routes;
   const odfSites = pkg.sites.filter((site) => site.hasOdf);
   const nodes = pkg.nodes;
+  const routeGeometryIdFor = (routeId: string): string => {
+    const route = pkg.routes.find((item) => item.routeId === routeId);
+    if (!route?.routeGeometryId) {
+      throw new Error("Route " + routeId + " needs an explicit route geometry association before evidence can be saved.");
+    }
+    return route.routeGeometryId;
+  };
 
   const addAllocation = () => setAllocationRows((previous) => [...previous, {
     id: crypto.randomUUID(),
@@ -214,13 +221,6 @@ export const OspDesignEvidenceEditor: React.FC<Props> = ({ pkg, onUpdatePackage 
       if (!profile || profile.parameters.construction.fiberCount.value === null) {
         throw new Error("Approve the project fibre count in the engineering rule profile first.");
       }
-      const routeGeometryIdFor = (routeId: string): string => {
-        const route = pkg.routes.find((item) => item.routeId === routeId);
-        if (!route?.routeGeometryId) {
-          throw new Error("Route " + routeId + " needs an explicit route geometry association before allocation or surface evidence can be saved.");
-        }
-        return route.routeGeometryId;
-      };
       const plan: FiberAllocationPlan = {
         version: (pkg.fiberAllocationPlan?.version ?? 0) + 1,
         ruleProfileId: profile.profileId,
