@@ -54,6 +54,98 @@ export interface RouteGeometry {
   extendedData?: Record<string, string>;
 }
 
+export type EngineeringParameterStatus =
+  | "source_explicit"
+  | "engineer_approved"
+  | "missing"
+  | "candidate_unapproved";
+
+export interface EngineeringRuleEvidenceRef {
+  artifactId: string;
+  sourceFile: string;
+  sourceRef: string;
+  sha256: string;
+  note?: string;
+}
+
+export interface EngineeringRuleParameter<T> {
+  value: T | null;
+  unit: string;
+  status: EngineeringParameterStatus;
+  sourceEvidence: EngineeringRuleEvidenceRef[];
+  approvedBy?: string;
+  approvedAt?: string;
+  note?: string;
+}
+
+export interface EngineeringRuleProfile {
+  profileId: string;
+  version: number;
+  name: string;
+  scope: {
+    clientName?: string;
+    operator?: string;
+    partnerName?: string;
+    region: string;
+    stage: DesignStage;
+  };
+  createdBy: string;
+  createdAt: string;
+  parameters: {
+    construction: {
+      trenchWidthMm: EngineeringRuleParameter<number>;
+      trenchDepthMm: EngineeringRuleParameter<number>;
+      hdpeDuctCount: EngineeringRuleParameter<number>;
+      fiberCount: EngineeringRuleParameter<number>;
+    };
+    cable: {
+      nominalSpanMeters: EngineeringRuleParameter<number>;
+      effectiveTrenchSpacingMeters: EngineeringRuleParameter<number>;
+      drumLengthMeters: EngineeringRuleParameter<number>;
+      chamberSlackMeters: EngineeringRuleParameter<number>;
+      slackEveryNChambers: EngineeringRuleParameter<number>;
+      jointSpliceSlackMeters: EngineeringRuleParameter<number>;
+      odfSiteSlackMeters: EngineeringRuleParameter<number>;
+      trenchSagPercent: EngineeringRuleParameter<number>;
+      drumSafetyReserveMeters: EngineeringRuleParameter<number>;
+    };
+    optical: {
+      attenuation1310DbPerKm: EngineeringRuleParameter<number>;
+      attenuation1550DbPerKm: EngineeringRuleParameter<number>;
+      spliceLossDb: EngineeringRuleParameter<number>;
+      connectorLossDb: EngineeringRuleParameter<number>;
+      connectorPairsPerLink: EngineeringRuleParameter<number>;
+      safetyMarginDb: EngineeringRuleParameter<number>;
+      maximumLoss1310Db: EngineeringRuleParameter<number>;
+      maximumLoss1550Db: EngineeringRuleParameter<number>;
+    };
+    boq: {
+      hdpeAllowancePercent: EngineeringRuleParameter<number>;
+      ductCouplerSpacingMeters: EngineeringRuleParameter<number>;
+      minimumDuctCouplers: EngineeringRuleParameter<number>;
+      ductEntriesPerChamber: EngineeringRuleParameter<number>;
+      routeMarkerSpacingMeters: EngineeringRuleParameter<number>;
+      routeMarkersPerCrossing: EngineeringRuleParameter<number>;
+      urbanReinstatementRatio: EngineeringRuleParameter<number>;
+      highwayReinstatementRatio: EngineeringRuleParameter<number>;
+      sandBeddingDepthMeters: EngineeringRuleParameter<number>;
+      spliceSleeveAllowancePercent: EngineeringRuleParameter<number>;
+      maximumPigtailsPerSite: EngineeringRuleParameter<number>;
+    };
+  };
+}
+
+export interface EngineeringRuleProfileIssue {
+  severity: "error" | "warning";
+  parameterPath: string;
+  message: string;
+}
+
+export interface EngineeringRuleProfileValidation {
+  valid: boolean;
+  issues: EngineeringRuleProfileIssue[];
+}
+
 export interface ProjectMeta {
   projectTitle: string;
   stage: DesignStage;
@@ -387,7 +479,8 @@ export interface EngineeringPackage {
   coordinateSystem?: CoordinateSystemReport;
   sceneEdits?: Record<number, SheetEditState>;
   qaIssues: QaIssue[];
-  cableConfig?: CableCalculatorConfig;
+  cableConfig?: CableCalculatorConfig; // Legacy editable candidate; never sufficient to authorize engineering calculations.
+  engineeringRuleProfile?: EngineeringRuleProfile;
   boqCurrency?: string;
   boqOverrides?: Record<
     string,
