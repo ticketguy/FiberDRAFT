@@ -1,5 +1,6 @@
 import JSZip from "jszip";
 import { haversineMeters, parseKmzOrKmlFile } from "./kmzParser";
+import type { ParsedKmzData } from "../types/engineering";
 
 export type SourceFormat = "vsdx" | "pdf" | "kmz" | "kml" | "image";
 
@@ -66,6 +67,83 @@ export interface AlignmentSourceRecord {
   explicit_endpoint_pair?: { a_end_site_id: string; b_end_site_id: string };
   source_metadata?: Record<string, string>;
 }
+
+/**
+ * Structured, source-linked KMZ inventory retained by the source/data pipeline.
+ * Coordinates are named explicitly to prevent latitude/longitude order ambiguity.
+ */
+export interface KmzPointInventoryRecord {
+  id: string;
+  source_ref: string;
+  asset_type: "site" | "manhole" | "landmark";
+  name: string;
+  description?: string;
+  folder_path: string[];
+  latitude: number;
+  longitude: number;
+  altitude_m?: number;
+  lifecycle_status: string;
+  extended_data?: Record<string, string>;
+}
+
+export interface KmzRouteInventoryRecord {
+  id: string;
+  source_ref: string;
+  name: string;
+  description?: string;
+  folder_path: string[];
+  length_m: number;
+  vertex_count: number;
+  start: { latitude: number; longitude: number };
+  end: { latitude: number; longitude: number };
+  connected_to_previous: boolean;
+  gap_from_previous_m: number;
+  geometry_source: "kmz" | "synthesized";
+  extended_data?: Record<string, string>;
+}
+
+export interface KmzRoadInventoryRecord {
+  id: string;
+  source_ref: string;
+  name: string;
+  description?: string;
+  folder_path: string[];
+  vertex_count: number;
+  coordinates_lon_lat: Array<{ longitude: number; latitude: number }>;
+}
+
+export interface KmzCrossingInventoryRecord {
+  id: string;
+  source_ref: string;
+  name: string;
+  description: string;
+  folder_path: string[];
+  latitude: number;
+  longitude: number;
+  altitude_m?: number;
+  length_m: number;
+  method: "thrust-bore" | "open-cut";
+  sleeve: string;
+  extended_data?: Record<string, string>;
+}
+
+export interface KmzSourceInventory {
+  document_name: string;
+  file_name: string;
+  folder_summary: ParsedKmzData["folderSummary"];
+  total_length_m: number;
+  disconnected_route_count: number;
+  bounds: ParsedKmzData["bounds"];
+  coordinate_system: ParsedKmzData["coordinateSystem"];
+  parse_diagnostics: ParsedKmzData["parseDiagnostics"];
+  routes: KmzRouteInventoryRecord[];
+  roads: KmzRoadInventoryRecord[];
+  sites: KmzPointInventoryRecord[];
+  manholes: KmzPointInventoryRecord[];
+  landmarks: KmzPointInventoryRecord[];
+  crossings: KmzCrossingInventoryRecord[];
+}
+
 export interface ExtractedSourceDocument {
   id: string;
   /** Explicitly assigned by an engineer; absent legacy values are treated as unassigned. */
@@ -79,6 +157,8 @@ export interface ExtractedSourceDocument {
   schedules: ScheduleFragment[];
   named_site_ids: string[];
   alignments: AlignmentSourceRecord[];
+  /** Full typed KMZ assets and route context retained independently of model prompt summaries. */
+  kmz_inventory?: KmzSourceInventory;
   supporting_text: Array<{ source_ref: string; text: string }>;
   warnings: string[];
   visualAssets?: SourceVisualAsset[];
@@ -292,8 +372,92 @@ function explicitEndpoints(metadata: Record<string, string> | undefined): { a_en
   if (!a || !b) return undefined;
   return { a_end_site_id: normalizeSourceSiteId(a), b_end_site_id: normalizeSourceSiteId(b) };
 }
-async function extractKmz(file: File): Promise<Pick<ExtractedSourceDocument, "named_site_ids" | "alignments" | "supporting_text" | "warnings">> {
+
+/** Converts the deterministic KMZ parser output into a compact but complete typed source inventory. */
+export function buildKmzSourceInventory(parsed: ParsedKmzData): KmzSourceInventory {
+  const pointRecord = (
+    item: ParsedKmzData["placemarks"][number],
+    index: number,
+    assetType: "site" | "manhole" | "landmark",
+  ): KmzPointInventoryRecord => ({
+    id: "kmz-" + assetType + "-" + (index + 1),
+    source_ref: parsed.fileName + "#placemark=" + (index + 1),
+    asset_type: assetType,
+    name: item.name,
+    description: item.description || undefined,
+    folder_path: [...item.folderPath],
+    latitude: item.lat,
+    longitude: item.lon,
+    altitude_m: item.alt,
+    lifecycle_status: item.assetStatus,
+    extended_data: item.extendedData,
+  });
+
+  const assets = parsed.placemarks.map((item, index) => ({
+    item,
+    index,
+    assetType: item.inferredType,
+  }));
+
+  return {
+    document_name: parsed.documentName,
+    file_name: parsed.fileName,
+    folder_summary: { ...parsed.folderSummary },
+    total_length_m: parsed.totalLengthMeters,
+    disconnected_route_count: parsed.disconnectedRouteCount,
+    bounds: { ...parsed.bounds },
+    coordinate_system: parsed.coordinateSystem,
+    parse_diagnostics: [...parsed.parseDiagnostics],
+    routes: parsed.polylines.map((line, index) => ({
+      id: line.id || "route-geo-" + (index + 1),
+      source_ref: parsed.fileName + "#route=" + (index + 1),
+      name: line.name,
+      description: line.description,
+      folder_path: [...line.folderPath],
+      length_m: line.lengthMeters,
+      vertex_count: line.points.length,
+      start: { latitude: line.points[0][0], longitude: line.points[0][1] },
+      end: {
+        latitude: line.points[line.points.length - 1][0],
+        longitude: line.points[line.points.length - 1][1],
+      },
+      connected_to_previous: line.connectedToPrevious,
+      gap_from_previous_m: line.gapFromPreviousMeters,
+      geometry_source: line.source,
+      extended_data: line.extendedData,
+    })),
+    roads: parsed.roads.map((road, index) => ({
+      id: road.id || "road-kmz-" + (index + 1),
+      source_ref: parsed.fileName + "#road=" + (index + 1),
+      name: road.name,
+      description: road.description,
+      folder_path: [...(road.folderPath ?? [])],
+      vertex_count: road.points.length,
+      coordinates_lon_lat: road.points.map(([latitude, longitude]) => ({ longitude, latitude })),
+    })),
+    sites: assets.filter((item) => item.assetType === "site").map(({ item, index }) => pointRecord(item, index, "site")),
+    manholes: assets.filter((item) => item.assetType === "manhole").map(({ item, index }) => pointRecord(item, index, "manhole")),
+    landmarks: assets.filter((item) => item.assetType === "landmark").map(({ item, index }) => pointRecord(item, index, "landmark")),
+    crossings: parsed.crossings.map((crossing, index) => ({
+      id: "kmz-crossing-" + (index + 1),
+      source_ref: parsed.fileName + "#crossing=" + (index + 1),
+      name: crossing.name,
+      description: crossing.description,
+      folder_path: [...crossing.folderPath],
+      latitude: crossing.lat,
+      longitude: crossing.lon,
+      altitude_m: crossing.alt,
+      length_m: crossing.lengthMeters,
+      method: crossing.method,
+      sleeve: crossing.sleeve,
+      extended_data: crossing.extendedData,
+    })),
+  };
+}
+
+async function extractKmz(file: File): Promise<Pick<ExtractedSourceDocument, "named_site_ids" | "alignments" | "kmz_inventory" | "supporting_text" | "warnings">> {
   const parsed = await parseKmzOrKmlFile(file);
+  const kmzInventory = buildKmzSourceInventory(parsed);
   const sitePlacemarks = parsed.placemarks.filter((placemark) => placemark.inferredType === "site");
   const namedSiteIds = [...new Set(sitePlacemarks.flatMap((placemark) =>
     siteIdsFromText([placemark.name, placemark.description].join(" "))
@@ -335,7 +499,7 @@ async function extractKmz(file: File): Promise<Pick<ExtractedSourceDocument, "na
     { source_ref: file.name + "#alignments", text: parsed.polylines.map((item) => [item.name, item.description, item.folderPath.join("/")].filter(Boolean).join(" ")).join("\n") },
   ];
   const warnings = parsed.parseDiagnostics.map((issue) => issue.message);
-  return { named_site_ids: namedSiteIds, alignments, supporting_text: supportingText, warnings };
+  return { named_site_ids: namedSiteIds, alignments, kmz_inventory: kmzInventory, supporting_text: supportingText, warnings };
 }
 
 
@@ -567,6 +731,40 @@ export function buildRouteTopologyPromptEvidence(
     source_length_m: alignment.length_m,
     source_metadata: alignment.source_metadata,
   })));
+
+  // The local project record retains the full inventory and road geometry. Model prompts receive
+  // a structured evidence summary with asset coordinates, route continuity and source references.
+  const kmzInventories = documents.flatMap((document) => {
+    const inventory = document.kmz_inventory;
+    if (!inventory) return [];
+    return [{
+      source_file: document.name,
+      source_sha256: document.sha256,
+      document_name: inventory.document_name,
+      folder_summary: inventory.folder_summary,
+      total_length_m: inventory.total_length_m,
+      disconnected_route_count: inventory.disconnected_route_count,
+      bounds: inventory.bounds,
+      coordinate_system: inventory.coordinate_system,
+      parse_diagnostics: inventory.parse_diagnostics,
+      routes: inventory.routes,
+      traced_roads: inventory.roads.map((road) => ({
+        id: road.id,
+        source_ref: road.source_ref,
+        name: road.name,
+        folder_path: road.folder_path,
+        description: road.description,
+        vertex_count: road.vertex_count,
+        start: road.coordinates_lon_lat[0] ?? null,
+        end: road.coordinates_lon_lat[road.coordinates_lon_lat.length - 1] ?? null,
+      })),
+      sites: inventory.sites,
+      manholes: inventory.manholes,
+      landmarks: inventory.landmarks,
+      crossings: inventory.crossings,
+    }];
+  });
+
   const pdfPages = documents.flatMap((document) => document.supporting_text
     .filter((item) => document.format === "pdf")
     .map((item) => ({ source_file: document.name, source_ref: item.source_ref, text: item.text })));
@@ -577,6 +775,7 @@ export function buildRouteTopologyPromptEvidence(
       geographic_sources: {
         named_site_ids: [...new Set(documents.flatMap((document) => document.named_site_ids))],
         alignments,
+        kmz_inventories: kmzInventories,
       },
       supporting_pdf_pages: pdfPages,
       source_manifest: documents.map((document) => ({
@@ -586,6 +785,13 @@ export function buildRouteTopologyPromptEvidence(
         size_bytes: document.size_bytes,
         sha256: document.sha256,
         extracted_at: document.extracted_at,
+        kmz_inventory_summary: document.kmz_inventory ? {
+          folder_summary: document.kmz_inventory.folder_summary,
+          total_length_m: document.kmz_inventory.total_length_m,
+          disconnected_route_count: document.kmz_inventory.disconnected_route_count,
+          coordinate_system_valid: document.kmz_inventory.coordinate_system.valid,
+          diagnostic_count: document.kmz_inventory.parse_diagnostics.length,
+        } : undefined,
       })),
     },
     reviewed_alignment_associations: reviewedAssociations.map((association) => {
