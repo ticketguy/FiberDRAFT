@@ -14,7 +14,9 @@ import {
   SpacingPresetId,
   SpliceScheduleEntry,
   TopologyJunction,
+  EngineeringCalculationProvenance,
 } from '../types/engineering';
+import { requireApprovedEngineeringRuleProfile } from './engineeringRuleProfiles';
 import { haversineMeters } from './kmzParser';
 import { projectPointOntoRoute } from './utmGeometry';
 
@@ -123,13 +125,11 @@ export function createConfigFromPreset(
 }
 
 /** Extracts fiber core count (e.g., 24, 48, 96, 144, 288) from a cable spec string. */
-export function parseFiberCount(cableSpec: string): number {
+export function parseFiberCount(cableSpec: string): number | null {
   const match = cableSpec.match(/(\d{1,3})\s*(?:F|C|CORE|FIBRE|FIBER)\b/i);
-  if (match) {
-    const n = Number(match[1]);
-    if (Number.isFinite(n) && n >= 4 && n <= 864) return n;
-  }
-  return 96;
+  if (!match) return null;
+  const n = Number(match[1]);
+  return Number.isFinite(n) && n >= 4 && n <= 864 ? n : null;
 }
 
 /**
@@ -143,24 +143,48 @@ export function parseFiberCount(cableSpec: string): number {
  */
 export function calculateCableAndDrumPlan(
   pkg: EngineeringPackage,
-  inputConfig?: Partial<CableCalculatorConfig>
+  inputConfig?: Pick<CableCalculatorConfig, 'manualJointNodeIds' | 'customNodeSlacks'>
 ): CableDrumPlan {
+  const rules = requireApprovedEngineeringRuleProfile(pkg.engineeringRuleProfile);
+  const profile = pkg.engineeringRuleProfile!;
+  const modeParameter = profile.parameters.cable.jointPlacementMode;
+  const jointMode = modeParameter.value;
+  if (jointMode !== 'auto' && jointMode !== 'manual') {
+    throw new Error('Approved rule profile must specify an approved joint placement mode.');
+  }
+  if (pkg.nodes.length === 0) {
+    throw new Error('Cable/drum planning requires reviewed route assets. Importing a KMZ alone does not establish handhole/joint locations.');
+  }
+  if (pkg.nodes.some((node) => !Number.isFinite(node.intervalMeters) || node.intervalMeters < 0)) {
+    throw new Error('Cable/drum planning requires finite, non-negative source or approved node intervals.');
+  }
+
   const config: CableCalculatorConfig = {
-    ...DEFAULT_CABLE_CALCULATOR_CONFIG,
-    ...(pkg.cableConfig || {}),
-    ...(inputConfig || {}),
+    presetId: 'CUSTOM',
+    nominalSpanMeters: rules.cable.nominalSpanMeters,
+    effectiveTrenchSpacingMeters: rules.cable.effectiveTrenchSpacingMeters,
+    drumLengthMeters: rules.cable.drumLengthMeters,
+    chamberSlackMeters: rules.cable.chamberSlackMeters,
+    slackEveryNChambers: rules.cable.slackEveryNChambers,
+    jointSpliceSlackMeters: rules.cable.jointSpliceSlackMeters,
+    odfSiteSlackMeters: rules.cable.odfSiteSlackMeters,
+    trenchSagPercent: rules.cable.trenchSagPercent,
+    drumSafetyReserveMeters: rules.cable.drumSafetyReserveMeters,
+    jointPlacementMode: jointMode,
+    manualJointNodeIds: inputConfig?.manualJointNodeIds ?? pkg.cableConfig?.manualJointNodeIds ?? [],
+    customNodeSlacks: inputConfig?.customNodeSlacks ?? pkg.cableConfig?.customNodeSlacks ?? {},
   };
 
-  const drumCap = Math.max(100, Math.round(config.drumLengthMeters));
-  const reserve = Math.max(0, Math.min(drumCap * 0.4, Math.round(config.drumSafetyReserveMeters)));
-  const usableDrumCap = Math.max(100, drumCap - reserve);
-  const sagFactor = 1 + Math.max(0, config.trenchSagPercent) / 100;
-  const chamberSlack = Math.max(0, Math.round(config.chamberSlackMeters));
-  const slackEveryN = Math.max(1, Math.round(config.slackEveryNChambers));
-  const jointSlack = Math.max(0, Math.round(config.jointSpliceSlackMeters));
+  const drumCap = Math.round(config.drumLengthMeters);
+  const reserve = Math.round(config.drumSafetyReserveMeters);
+  if (reserve >= drumCap) throw new Error('Approved drum safety reserve must be smaller than the approved drum length.');
+  const usableDrumCap = drumCap - reserve;
+  const sagFactor = 1 + config.trenchSagPercent / 100;
+  const chamberSlack = Math.round(config.chamberSlackMeters);
+  const slackEveryN = Math.round(config.slackEveryNChambers);
+  const jointSlack = Math.round(config.jointSpliceSlackMeters);
   const halfJointSlack = Math.round(jointSlack / 2);
-  const odfSlack = Math.max(0, Math.round(config.odfSiteSlackMeters));
-  const jointMode = config.jointPlacementMode || 'auto';
+  const odfSlack = Math.round(config.odfSiteSlackMeters);
   const manualJointSet = new Set(config.manualJointNodeIds || []);
   const customSlacks = config.customNodeSlacks || {};
 
@@ -221,7 +245,8 @@ export function calculateCableAndDrumPlan(
       const withSag = Math.round(trenchInt * sagFactor);
       const isFirst = idx === 0;
       const isLast = idx === legNodes.length - 1;
-      const isOdf = isFirst || isLast || siteNodeIds.has(n.id);
+      // ODF slack applies only where the approved package explicitly associates an ODF site.
+      const isOdf = siteNodeIds.has(n.id);
       const hasCustomSlack =
         typeof customSlacks[n.id] === 'number' && Number.isFinite(customSlacks[n.id]);
       const baseSlack = hasCustomSlack
@@ -392,8 +417,18 @@ export function calculateCableAndDrumPlan(
       ? Number((((totalCableMeters - totalTrenchMeters) / totalTrenchMeters) * 100).toFixed(1))
       : 0;
 
+  const provenance: EngineeringCalculationProvenance = {
+    ruleProfileId: profile.profileId,
+    ruleProfileVersion: profile.version,
+    algorithmId: 'fibredraft.cable-drum-plan',
+    algorithmVersion: '2.0.0',
+    inputPackageId: pkg.id,
+    inputRevisionLabel: pkg.revisionLabel,
+    acceptedRuleProfile: true,
+  };
   return {
     config,
+    provenance,
     totalTrenchMeters: Math.round(totalTrenchMeters),
     totalSagAllowanceMeters: Math.round(totalSagAllowanceMeters),
     totalChamberSlackMeters: Math.round(totalChamberSlackMeters),
