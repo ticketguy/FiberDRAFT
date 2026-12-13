@@ -458,6 +458,14 @@ export const EngineeringSuitePanel: React.FC<EngineeringSuitePanelProps> = ({
       {/* Main Scrollable Content */}
       <div className="flex-1 overflow-y-auto p-4 sm:p-6">
         <div className="max-w-6xl mx-auto space-y-5">
+          <details className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0d1322] p-4">
+            <summary className="cursor-pointer text-xs font-bold text-slate-900 dark:text-white">
+              Project Engineering Rule Profile · Revision {pkg.engineeringRuleProfile?.version ?? "not created"}
+            </summary>
+            <div className="mt-3">
+              <EngineeringRuleProfileEditor pkg={pkg} onUpdatePackage={onUpdatePackage} />
+            </div>
+          </details>
           {showKnowledgeBase && (
             <div className="bg-white dark:bg-[#0d1322] border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-3">
               <div className="flex items-center justify-between gap-2">
@@ -1374,7 +1382,7 @@ export const EngineeringSuitePanel: React.FC<EngineeringSuitePanelProps> = ({
                   <div className="flex items-center gap-2">
                     <Activity className="w-4 h-4 text-blue-700 dark:text-sky-400" />
                     <span className="text-xs font-bold text-slate-900 dark:text-white">
-                      ITU-T G.652D Optical Link Attenuation Budget (1310 nm &amp; 1550 nm)
+                      Optical Link Loss Budget (1310 nm &amp; 1550 nm)
                     </span>
                   </div>
                   <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
@@ -1388,8 +1396,8 @@ export const EngineeringSuitePanel: React.FC<EngineeringSuitePanelProps> = ({
                         <th className="py-2 px-3.5">Route Link</th>
                         <th className="py-2 px-3.5 text-right">Cable (m)</th>
                         <th className="py-2 px-3.5 text-right">Joints</th>
-                        <th className="py-2 px-3.5 text-right">1310 nm (0.35 dB/km)</th>
-                        <th className="py-2 px-3.5 text-right">1550 nm (0.22 dB/km)</th>
+                        <th className="py-2 px-3.5 text-right">1310 nm ({pkg.engineeringRuleProfile?.parameters.optical.attenuation1310DbPerKm.value ?? "—"} dB/km)</th>
+                        <th className="py-2 px-3.5 text-right">1550 nm ({pkg.engineeringRuleProfile?.parameters.optical.attenuation1550DbPerKm.value ?? "—"} dB/km)</th>
                         <th className="py-2 px-3.5 text-right">Splice + Conn + Margin</th>
                         <th className="py-2 px-3.5 text-right">Status</th>
                       </tr>
