@@ -3,6 +3,7 @@ import {
   Braces,
   Calculator,
   Crosshair,
+  MousePointer2,
   ChevronLeft,
   ChevronRight,
   Download,
