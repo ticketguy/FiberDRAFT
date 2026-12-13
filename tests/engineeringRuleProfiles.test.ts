@@ -110,7 +110,7 @@ test("engineering rule profile gate", async (t) => {
     profile.parameters.optical.spliceLossDb.status = "source_explicit";
     profile.parameters.optical.spliceLossDb.sourceEvidence = [];
     assert.equal(validateEngineeringRuleProfile(profile).issues.some((issue) =>
-      issue.parameterPath === "optical.spliceLossDb" && issue.message.includes("source reference")
+      issue.parameterPath === "optical.spliceLossDb" && issue.message.includes("original artifact location")
     ), true);
   });
 
