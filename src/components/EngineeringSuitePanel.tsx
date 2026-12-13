@@ -41,7 +41,7 @@ import { OSP_DESIGN_KNOWLEDGE_BASE } from '../lib/designKnowledgeBase';
 interface EngineeringSuitePanelProps {
   pkg: EngineeringPackage;
   onUpdatePackage: (nextPkg: EngineeringPackage, statusMsg?: string) => void;
-  onApplyCableDrumPlan: (config: CableCalculatorConfig) => void;
+  onApplyCableDrumPlan: () => void;
   onApplySurveyDiff: (report: SurveyDiffReport) => void;
   onPromoteNodeStatus: (nodeId: string, nextStatus: AssetLifecycleStatus, note?: string) => void;
   onExportDxf: () => void;
@@ -529,7 +529,7 @@ export const EngineeringSuitePanel: React.FC<EngineeringSuitePanelProps> = ({
                   </div>
                   <button
                     type="button"
-                    onClick={() => onApplyCableDrumPlan(config)}
+                    onClick={onApplyCableDrumPlan}
                     className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-blue-600 rounded-lg hover:bg-blue-500 transition-colors whitespace-nowrap"
                   >
                     <CheckCircle2 className="w-3.5 h-3.5" />
