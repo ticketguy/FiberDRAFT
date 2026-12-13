@@ -193,6 +193,9 @@ test("KMZ source inventory preserves typed assets, traced roads, crossings and r
   assert.equal(inventory.manholes[0].lifecycle_status, "surveyed");
   assert.equal(inventory.landmarks[0].name, "Market");
   assert.equal(inventory.crossings[0].method, "thrust-bore");
+  assert.equal(inventory.crossings[0].method_basis, "explicit_in_source");
+  assert.equal(inventory.crossings[0].length_basis, "parser_default");
+  assert.equal(inventory.crossings[0].sleeve_basis, "parser_default");
   assert.equal(inventory.crossings[0].source_ref, "Corridor.kmz#crossing=1");
 });
 
@@ -213,4 +216,22 @@ test("topology prompt evidence includes KMZ inventory summaries and source-linke
   assert.equal(inventory.manholes[0].source_ref, "Corridor.kmz#placemark=2");
   assert.equal(inventory.crossings[0].sleeve, "Ø110mm PVC 14m");
   assert.equal(prompt.source_evidence.source_manifest[0].kmz_inventory_summary.coordinate_system_valid, true);
+});
+
+
+test("KMZ inventory flags repeated asset labels without silently merging source records", () => {
+  const parsed = kmzFixture();
+  const firstMh = parsed.placemarks.find((item) => item.name === "MH01")!;
+  parsed.placemarks.push({
+    ...firstMh,
+    lat: firstMh.lat + 0.001,
+    lon: firstMh.lon + 0.001,
+  });
+  const inventory = buildKmzSourceInventory(parsed);
+  assert.equal(inventory.manholes.length, 2);
+  assert.equal(inventory.duplicate_asset_groups.length, 1);
+  assert.equal(inventory.duplicate_asset_groups[0].normalized_label, "MH01");
+  assert.equal(inventory.duplicate_asset_groups[0].coordinate_relation, "different_coordinates");
+  assert.equal(inventory.duplicate_asset_groups[0].source_refs.length, 2);
+  assert.ok(inventory.duplicate_asset_groups[0].max_separation_m > 100);
 });
