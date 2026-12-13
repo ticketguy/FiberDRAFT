@@ -96,6 +96,59 @@ def _validate_full_engineering_target(task_type: str, target: dict[str, Any], li
             seen.add(number)
 
 
+def message_text(content: Any) -> str:
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        return "\\n".join(
+            str(block.get("text", ""))
+            for block in content
+            if isinstance(block, dict) and block.get("type") == "text"
+        )
+    raise ValueError("Chat message content must be text or multimodal content blocks")
+
+
+def validate_image_blocks(content: Any, dataset_root: Path, line_number: int) -> list[str]:
+    if isinstance(content, str):
+        return []
+    if not isinstance(content, list):
+        raise ValueError(f"line {line_number}: user content must be text or a list of image/text blocks")
+    image_paths: list[str] = []
+    seen_text = False
+    for index, block in enumerate(content):
+        if not isinstance(block, dict):
+            raise ValueError(f"line {line_number}: content block {index} must be an object")
+        kind = block.get("type")
+        if kind == "text":
+            if not isinstance(block.get("text"), str):
+                raise ValueError(f"line {line_number}: text block {index} requires string text")
+            seen_text = True
+        elif kind == "image":
+            image_ref = block.get("image")
+            if not isinstance(image_ref, str) or not image_ref.strip():
+                raise ValueError(f"line {line_number}: image block {index} requires a relative media path")
+            relative = Path(image_ref)
+            if relative.is_absolute() or ".." in relative.parts:
+                raise ValueError(f"line {line_number}: image block {index} contains an unsafe media path")
+            resolved = (dataset_root / relative).resolve()
+            try:
+                resolved.relative_to(dataset_root.resolve())
+            except ValueError as exc:
+                raise ValueError(f"line {line_number}: image media path escapes the dataset bundle") from exc
+            if not resolved.is_file():
+                raise ValueError(f"line {line_number}: referenced image is missing from the bundle: {image_ref}")
+            if resolved.suffix.lower() not in {".png", ".jpg", ".jpeg", ".webp"}:
+                raise ValueError(f"line {line_number}: unsupported image file type: {image_ref}")
+            image_paths.append(image_ref)
+        else:
+            raise ValueError(f"line {line_number}: unsupported multimodal content block type '{kind}'")
+    if not seen_text:
+        raise ValueError(f"line {line_number}: a multimodal user message must include a text instruction block")
+    if not image_paths:
+        raise ValueError(f"line {line_number}: a content-block message must include at least one image block")
+    return image_paths
+
+
 def _validate_artifact_separation(
     metadata: dict[str, Any],
     prompt_text: str,
@@ -161,8 +214,11 @@ def read_messages_jsonl(path: Path) -> list[dict[str, Any]]:
                 raise ValueError(f"{path}:{line_number}: every message must be an object")
             if messages[0].get("role") != "user" or messages[-1].get("role") != "assistant":
                 raise ValueError(f"{path}:{line_number}: expected user input followed by assistant target")
-            if not isinstance(messages[0].get("content"), str) or not isinstance(messages[-1].get("content"), str):
-                raise ValueError(f"{path}:{line_number}: user and assistant message content must be text")
+            if not isinstance(messages[-1].get("content"), str):
+                raise ValueError(f"{path}:{line_number}: assistant target content must remain text/JSON")
+            if not isinstance(messages[0].get("content"), (str, list)):
+                raise ValueError(f"{path}:{line_number}: user content must be text or multimodal blocks")
+            validate_image_blocks(messages[0].get("content"), path.parent, line_number)
 
             metadata = row.get("metadata")
             if not isinstance(metadata, dict):
@@ -186,7 +242,7 @@ def read_messages_jsonl(path: Path) -> list[dict[str, Any]]:
                 raise ValueError(f"{path}:{line_number}: source_evidence_complete must be true")
 
             try:
-                prompt_payload = json.loads(messages[0]["content"])
+                prompt_payload = json.loads(message_text(messages[0]["content"]))
                 target_payload = json.loads(messages[-1]["content"])
             except json.JSONDecodeError as exc:
                 raise ValueError(f"{path}:{line_number}: prompt and target content must be JSON objects") from exc
@@ -198,7 +254,7 @@ def read_messages_jsonl(path: Path) -> list[dict[str, Any]]:
             if task_type not in GENERATION_TASKS and task_type not in FULL_ENGINEERING_TASKS:
                 raise ValueError(f"{path}:{line_number}: unsupported task_type '{task_type}'")
 
-            _validate_artifact_separation(metadata, messages[0]["content"], task_type, line_number)
+            _validate_artifact_separation(metadata, message_text(messages[0]["content"]), task_type, line_number)
             if _contains_forbidden_target_fields(target_payload):
                 raise ValueError(f"{path}:{line_number}: model target contains deterministic geometry/calculation fields")
 
