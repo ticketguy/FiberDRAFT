@@ -24,7 +24,7 @@ from local_dataset import (
     read_messages_jsonl,
     validate_project_split_isolation,
 )
-from transformers import AutoModelForMultimodalLM, AutoProcessor
+from transformers import AutoModelForImageTextToText, AutoProcessor
 
 
 DEFAULT_BASE_MODEL = "Qwen/Qwen3.5-0.8B-Base"
@@ -141,7 +141,7 @@ def main() -> int:
         else torch.float16 if torch.cuda.is_available()
         else torch.float32
     )
-    model = AutoModelForMultimodalLM.from_pretrained(
+    model = AutoModelForImageTextToText.from_pretrained(
         args.base_model,
         dtype=dtype,
         device_map="auto" if torch.cuda.is_available() else None,
