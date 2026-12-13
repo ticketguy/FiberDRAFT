@@ -179,16 +179,16 @@ export function validateEngineeringRuleProfile(
   const drumLength = getPathValue(profile, "cable.drumLengthMeters")?.value;
   const drumReserve = getPathValue(profile, "cable.drumSafetyReserveMeters")?.value;
 
-  if (minSiteDrop !== undefined && maxSiteDrop !== undefined && minSiteDrop > maxSiteDrop) {
+  if (minSiteDrop !== undefined && minSiteDrop !== null && maxSiteDrop !== undefined && maxSiteDrop !== null && minSiteDrop > maxSiteDrop) {
     add("optical.minimumFibersPerSiteDrop", "Minimum fibres per site drop cannot exceed the maximum.");
   }
-  if (fiberCount !== undefined && maxSiteDrop !== undefined && maxSiteDrop > fiberCount) {
+  if (fiberCount !== undefined && fiberCount !== null && maxSiteDrop !== undefined && maxSiteDrop !== null && maxSiteDrop > fiberCount) {
     add("optical.maximumFibersPerSiteDrop", "Maximum fibres per site drop cannot exceed total project fibre count.");
   }
-  if (fibersPerTube !== undefined && fibersPerTube !== 12) {
+  if (fibersPerTube !== undefined && fibersPerTube !== null && fibersPerTube !== 12) {
     add("optical.fibersPerTube", "The current fibre colour allocator supports the 12-colour TIA-598 tube sequence only. A different colour plan requires a separate approved allocator.");
   }
-  if (drumLength !== undefined && drumReserve !== undefined && drumReserve >= drumLength) {
+  if (drumLength !== undefined && drumLength !== null && drumReserve !== undefined && drumReserve !== null && drumReserve >= drumLength) {
     add("cable.drumSafetyReserveMeters", "Drum reserve must be smaller than the approved drum length.");
   }
 
