@@ -152,6 +152,7 @@ export interface FiberSiteAllocation {
   role: FiberAllocationRole;
   portLabel: string;
   fiberRanges: FiberCoreRange[];
+  sourceEvidence: EngineeringRuleEvidenceRef[];
   note?: string;
 }
 
@@ -165,6 +166,7 @@ export interface FiberSpliceEvent {
   spliceCount: number;
   sleeveCount: number;
   pigtailCount: number;
+  sourceEvidence: EngineeringRuleEvidenceRef[];
   note?: string;
 }
 
