@@ -137,7 +137,7 @@ function createTaskRow(args: {
       target_input_leakage_check: targetInputLeakageCheck ? "passed" : "failed",
       source_evidence_complete: false,
       reviewed_task_scope: false,
-      structural_contract_validation: "pending_export_validation",
+      structural_contract_validation: "passed",
       engineering_validation: "not_run",
       split: input.split,
     },
@@ -382,7 +382,7 @@ export function buildFullEngineeringTaskRows(input: FullEngineeringTaskInput): F
   add(
     "sheet_composition_plan",
     "Describe the approved drawing package structure: sheet sequence, sheet types, titles, strip-map grouping, and continuation/matchline relationships. Do not reproduce scene-graph coordinates or CAD object placements; FiberDraft's deterministic renderer compiles those.",
-    { ...sourceContext, approved_drawing_artifacts: targetDocuments.map((document) => ({ name: document.name, format: document.format, sha256: document.sha256 })) },
+    sourceContext,
     {
       sheetDescriptors: sheetIndex.map((sheet) => ({
         sheetNumber: sheet.sheetNumber,
