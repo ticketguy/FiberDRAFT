@@ -15,7 +15,14 @@ from typing import Any
 
 import torch
 from peft import PeftModel
-from local_dataset import read_messages_jsonl, validate_project_split_isolation
+from local_dataset import (
+    FULL_ENGINEERING_TASKS,
+    GENERATION_TASKS,
+    _contains_forbidden_target_fields,
+    _validate_full_engineering_target,
+    read_messages_jsonl,
+    validate_project_split_isolation,
+)
 from transformers import AutoModelForMultimodalLM, AutoProcessor
 
 
@@ -75,88 +82,17 @@ def _extract_json(text: str) -> dict[str, Any] | None:
     return parsed if isinstance(parsed, dict) else None
 
 
-def _contains_geometry(value: Any) -> bool:
-    forbidden = {
-        "lat", "lon", "latitude", "longitude", "polyline", "coordinates",
-        "utm_easting", "utm_northing", "easting", "northing", "geometry",
-    }
-    if isinstance(value, dict):
-        return any(str(key).lower() in forbidden or _contains_geometry(item) for key, item in value.items())
-    if isinstance(value, list):
-        return any(_contains_geometry(item) for item in value)
-    return False
-
-
-GEOMETRY_SUPERVISION_TASKS = {
-    "full_project_package",
-    "asset_schedule",
-    "route_geometry",
-    "cad_sheet_layout",
-    "engineering_qa",
-}
-
-
 def _contract_valid(task_type: str, value: dict[str, Any]) -> bool:
-    if _contains_geometry(value) and task_type not in GEOMETRY_SUPERVISION_TASKS:
+    if _contains_forbidden_target_fields(value):
         return False
-    if task_type in {"hld_to_lld", "model_inference_review"}:
-        return (
-            isinstance(value.get("nodeDesigns"), list)
-            and isinstance(value.get("intermediateSites"), list)
-            and isinstance(value.get("routeUpdates"), list)
-        )
-    if task_type == "full_project_package":
-        package = value.get("engineeringPackage")
-        return (
-            isinstance(package, dict)
-            and isinstance(package.get("meta"), dict)
-            and all(isinstance(package.get(field), list) for field in ("routes", "sites", "nodes", "crossings", "landmarks"))
-        )
-    if task_type == "project_profile":
-        return isinstance(value.get("meta"), dict)
-    if task_type == "asset_schedule":
-        return all(isinstance(value.get(field), list) for field in ("routes", "sites", "nodes", "crossings", "landmarks", "tracedRoads"))
-    if task_type == "route_geometry":
-        return isinstance(value.get("polyline"), list) and isinstance(value.get("routeGeometries"), list)
-    if task_type == "cad_sheet_layout":
-        scene_graph = value.get("sheetSceneGraphDocument")
-        return (
-            isinstance(value.get("sheetDescriptors"), list)
-            and isinstance(scene_graph, dict)
-            and isinstance(scene_graph.get("sheets"), list)
-        )
-    if task_type == "cable_drum_plan":
-        plan = value.get("cableDrumPlan")
-        return (
-            isinstance(plan, dict)
-            and isinstance(plan.get("drums"), list)
-            and isinstance(plan.get("nodeAllocations"), list)
-            and isinstance(plan.get("totalCableMeters"), (int, float))
-        )
-    if task_type == "network_topology_analysis":
-        report = value.get("networkTopologyReport")
-        return (
-            isinstance(report, dict)
-            and all(isinstance(report.get(field), list) for field in ("junctions", "spliceSchedule", "linkBudgets"))
-        )
-    if task_type == "boq_generation":
-        report = value.get("boqReport")
-        return isinstance(report, dict) and isinstance(report.get("items"), list)
-    if task_type == "engineering_qa":
-        report = value.get("validationReport")
-        return (
-            isinstance(report, dict)
-            and isinstance(report.get("checks"), list)
-            and isinstance(value.get("qaIssues"), list)
-        )
-    if task_type == "qa_audit":
-        return isinstance(value.get("issues"), list)
-    if task_type in {"instructional_edit", "qa_correction"}:
-        allowed = {
-            "metaPatch", "nodePatches", "routePatches", "addCrossings",
-            "addLandmarks", "fixDuplicateIds", "recalculateChainage",
-        }
-        return any(key in value for key in allowed)
+    if task_type in GENERATION_TASKS:
+        return all(isinstance(value.get(field), list) for field in ("nodeDesigns", "intermediateSites", "routeUpdates"))
+    if task_type in FULL_ENGINEERING_TASKS:
+        try:
+            _validate_full_engineering_target(task_type, value, 0)
+            return True
+        except ValueError:
+            return False
     return False
 
 
@@ -200,7 +136,8 @@ def main() -> int:
     exact_matches = 0
     json_valid = 0
     contract_valid = 0
-    geometry_violations = 0
+    deterministic_target_violations = 0
+    per_task: dict[str, dict[str, int]] = {}
     predicted_keys = 0
     gold_keys = 0
     common_keys = 0
@@ -210,6 +147,8 @@ def main() -> int:
         if len(messages) < 2 or messages[-1].get("role") != "assistant":
             continue
         task_type = row.get("metadata", {}).get("task_type", "unknown")
+        per_task.setdefault(task_type, {"examples": 0, "json_valid": 0, "contract_valid": 0, "exact_match": 0})
+        per_task[task_type]["examples"] += 1
         prompt = _to_text_content(messages[:-1])
         encoded = processor.apply_chat_template(
             prompt,
@@ -238,11 +177,7 @@ def main() -> int:
 
         json_ok = prediction is not None
         contract_ok = bool(prediction is not None and _contract_valid(task_type, prediction))
-        geometry_bad = bool(
-            prediction is not None
-            and _contains_geometry(prediction)
-            and task_type not in GEOMETRY_SUPERVISION_TASKS
-        )
+        deterministic_target_bad = bool(prediction is not None and _contains_forbidden_target_fields(prediction))
         exact = bool(prediction is not None and gold is not None and prediction == gold)
 
         if json_ok:
@@ -253,10 +188,14 @@ def main() -> int:
             predicted = set()
         if contract_ok:
             contract_valid += 1
-        if geometry_bad:
-            geometry_violations += 1
+            per_task[task_type]["contract_valid"] += 1
+        if deterministic_target_bad:
+            deterministic_target_violations += 1
+        if json_ok:
+            per_task[task_type]["json_valid"] += 1
         if exact:
             exact_matches += 1
+            per_task[task_type]["exact_match"] += 1
         gold_set = set(gold.keys()) if gold else set()
         gold_keys += len(gold_set)
         common_keys += len(predicted.intersection(gold_set))
@@ -268,7 +207,7 @@ def main() -> int:
             "task_type": task_type,
             "json_valid": json_ok,
             "contract_valid": contract_ok,
-            "geometry_violation": geometry_bad,
+            "deterministic_target_violation": deterministic_target_bad,
             "exact_match": exact,
             "prediction": prediction,
             "raw_prediction": decoded if prediction is None else None,
@@ -282,12 +221,21 @@ def main() -> int:
         "test_examples": count,
         "json_valid_rate": json_valid / count if count else 0.0,
         "task_contract_rate": contract_valid / count if count else 0.0,
-        "geometry_violation_rate": geometry_violations / count if count else 0.0,
+        "deterministic_target_violation_rate": deterministic_target_violations / count if count else 0.0,
+        "per_task": {
+            task: {
+                **metrics,
+                "json_valid_rate": metrics["json_valid"] / metrics["examples"] if metrics["examples"] else 0.0,
+                "contract_valid_rate": metrics["contract_valid"] / metrics["examples"] if metrics["examples"] else 0.0,
+                "exact_match_rate": metrics["exact_match"] / metrics["examples"] if metrics["examples"] else 0.0,
+            }
+            for task, metrics in sorted(per_task.items())
+        },
         "exact_match_rate": exact_matches / count if count else 0.0,
         "top_level_key_precision": common_keys / predicted_keys if predicted_keys else 0.0,
         "top_level_key_recall": common_keys / gold_keys if gold_keys else 0.0,
         "deployment_status": "not_deployed",
-        "note": "This is a response-format benchmark. It does not replace OSP engineering validation of coordinates, topology, quantities, or CAD drawings.",
+        "note": "This is a model-planning response-contract benchmark. Deterministic geometry, quantities, optical budgets, BoQ, CAD and QA must be evaluated by FiberDraft's engineering tools; they are not model targets.",
     }
 
     output_dir = Path(args.output_dir)
@@ -300,7 +248,7 @@ def main() -> int:
             handle.write(json.dumps(row, ensure_ascii=False) + "\n")
 
     print(json.dumps(report, indent=2, ensure_ascii=False))
-    return 0 if geometry_violations == 0 and contract_valid == count else 2
+    return 0 if deterministic_target_violations == 0 and contract_valid == count else 2
 
 
 if __name__ == "__main__":
