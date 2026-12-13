@@ -11,7 +11,6 @@ import {
   NetworkTopologyReport,
   NodeCableAllocation,
   OpticalLinkBudget,
-  SpacingPresetId,
   SpliceScheduleEntry,
   TopologyJunction,
   EngineeringCalculationProvenance,
@@ -38,92 +37,6 @@ export const TIA_598_COLORS: ReadonlyArray<{ name: string; hex: string }> = [
   { name: 'Aqua', hex: '#06b6d4' },
 ];
 
-export interface SpacingPresetOption {
-  id: SpacingPresetId;
-  label: string;
-  shortLabel: string;
-  nominalSpanMeters: number;
-  effectiveTrenchSpacingMeters: number;
-  chamberSlackMeters: number;
-  slackEveryNChambers: number;
-  description: string;
-}
-
-/**
- * Field-calibrated spacing presets matching real OSP practice:
- * - 480m trench spacing represents a 500m cable span (+20m chamber slack/drop)
- * - 450m trench spacing represents a 500m cable span (+50m chamber slack/drop)
- * - 950m trench spacing represents a 1,000m cable span (+50m chamber slack/drop)
- */
-export const FIELD_SPACING_PRESETS: ReadonlyArray<SpacingPresetOption> = [
-  {
-    id: '480_FOR_500',
-    label: '480 m trench → 500 m cable span (20 m chamber slack)',
-    shortLabel: '480 m (rep. 500 m)',
-    nominalSpanMeters: 500,
-    effectiveTrenchSpacingMeters: 480,
-    chamberSlackMeters: 20,
-    slackEveryNChambers: 1,
-    description: 'Standard urban/metro duct spacing with 20 m slack loop per chamber.',
-  },
-  {
-    id: '450_FOR_500',
-    label: '450 m trench → 500 m cable span (50 m chamber slack)',
-    shortLabel: '450 m (rep. 500 m)',
-    nominalSpanMeters: 500,
-    effectiveTrenchSpacingMeters: 450,
-    chamberSlackMeters: 50,
-    slackEveryNChambers: 1,
-    description: 'High-maintenance metro spacing with 50 m service coil per chamber.',
-  },
-  {
-    id: '950_FOR_1000',
-    label: '950 m trench → 1,000 m cable span (50 m chamber slack)',
-    shortLabel: '950 m (rep. 1,000 m)',
-    nominalSpanMeters: 1000,
-    effectiveTrenchSpacingMeters: 950,
-    chamberSlackMeters: 50,
-    slackEveryNChambers: 1,
-    description: 'Highway / long-haul spacing where 950 m trench equals 1,000 m cable.',
-  },
-];
-
-export const DEFAULT_CABLE_CALCULATOR_CONFIG: CableCalculatorConfig = {
-  presetId: '480_FOR_500',
-  nominalSpanMeters: 500,
-  effectiveTrenchSpacingMeters: 480,
-  drumLengthMeters: 3000,
-  chamberSlackMeters: 20,
-  slackEveryNChambers: 1,
-  jointSpliceSlackMeters: 30,
-  odfSiteSlackMeters: 30,
-  trenchSagPercent: 1.5,
-  drumSafetyReserveMeters: 50,
-};
-
-export function createConfigFromPreset(
-  presetId: SpacingPresetId,
-  overrides?: Partial<CableCalculatorConfig>
-): CableCalculatorConfig {
-  const preset = FIELD_SPACING_PRESETS.find((p) => p.id === presetId);
-  if (!preset) {
-    return {
-      ...DEFAULT_CABLE_CALCULATOR_CONFIG,
-      presetId: 'CUSTOM',
-      ...overrides,
-    };
-  }
-  return {
-    ...DEFAULT_CABLE_CALCULATOR_CONFIG,
-    presetId: preset.id,
-    nominalSpanMeters: preset.nominalSpanMeters,
-    effectiveTrenchSpacingMeters: preset.effectiveTrenchSpacingMeters,
-    chamberSlackMeters: preset.chamberSlackMeters,
-    slackEveryNChambers: preset.slackEveryNChambers,
-    ...overrides,
-  };
-}
-
 /** Extracts fiber core count (e.g., 24, 48, 96, 144, 288) from a cable spec string. */
 export function parseFiberCount(cableSpec: string): number | null {
   const match = cableSpec.match(/(\d{1,3})\s*(?:F|C|CORE|FIBRE|FIBER)\b/i);
@@ -143,7 +56,7 @@ export function parseFiberCount(cableSpec: string): number | null {
  */
 export function calculateCableAndDrumPlan(
   pkg: EngineeringPackage,
-  inputConfig?: Pick<CableCalculatorConfig, 'manualJointNodeIds' | 'customNodeSlacks'>
+  inputConfig?: Pick<CableCalculatorConfig, 'manualJointNodeIds'>
 ): CableDrumPlan {
   const rules = requireApprovedEngineeringRuleProfile(pkg.engineeringRuleProfile);
   const profile = pkg.engineeringRuleProfile!;
@@ -155,8 +68,29 @@ export function calculateCableAndDrumPlan(
   if (pkg.nodes.length === 0) {
     throw new Error('Cable/drum planning requires reviewed route assets. Importing a KMZ alone does not establish handhole/joint locations.');
   }
+  if (!pkg.routeGeometries?.length) {
+    throw new Error('Cable/drum planning requires explicit independent route geometries. A KMZ route alone does not establish cable intervals.');
+  }
+  const geometryIds = new Set<string>();
+  for (const geometry of pkg.routeGeometries) {
+    if (!geometry.id || geometryIds.has(geometry.id)) {
+      throw new Error('Every route geometry must have a unique, non-empty ID.');
+    }
+    geometryIds.add(geometry.id);
+    if (!Number.isFinite(geometry.lengthMeters) || geometry.lengthMeters <= 0 || geometry.points.length < 2) {
+      throw new Error('Route geometry ' + geometry.id + ' has no valid measured length or coordinate sequence.');
+    }
+  }
   if (pkg.nodes.some((node) => !Number.isFinite(node.intervalMeters) || node.intervalMeters < 0)) {
     throw new Error('Cable/drum planning requires finite, non-negative source or approved node intervals.');
+  }
+  for (const node of pkg.nodes) {
+    if (!node.routeGeometryId || !geometryIds.has(node.routeGeometryId)) {
+      throw new Error('Chamber ' + node.id + ' is not assigned to a valid independent route geometry.');
+    }
+    if (!Number.isFinite(node.legChainageMeters) || node.legChainageMeters! < 0) {
+      throw new Error('Chamber ' + node.id + ' requires a measured, non-negative route chainage.');
+    }
   }
 
   const config: CableCalculatorConfig = {
@@ -172,7 +106,7 @@ export function calculateCableAndDrumPlan(
     drumSafetyReserveMeters: rules.cable.drumSafetyReserveMeters,
     jointPlacementMode: jointMode,
     manualJointNodeIds: inputConfig?.manualJointNodeIds ?? pkg.cableConfig?.manualJointNodeIds ?? [],
-    customNodeSlacks: inputConfig?.customNodeSlacks ?? pkg.cableConfig?.customNodeSlacks ?? {},
+    customNodeSlacks: {},
   };
 
   const drumCap = Math.round(config.drumLengthMeters);
@@ -186,7 +120,14 @@ export function calculateCableAndDrumPlan(
   const halfJointSlack = Math.round(jointSlack / 2);
   const odfSlack = Math.round(config.odfSiteSlackMeters);
   const manualJointSet = new Set(config.manualJointNodeIds || []);
-  const customSlacks = config.customNodeSlacks || {};
+  const knownNodeIds = new Set(pkg.nodes.map((node) => node.id));
+  const unknownManualJoints = [...manualJointSet].filter((nodeId) => !knownNodeIds.has(nodeId));
+  if (unknownManualJoints.length) {
+    throw new Error('Manual joint placement references unknown chamber IDs: ' + unknownManualJoints.join(', '));
+  }
+  if (jointMode === 'manual' && manualJointSet.size === 0) {
+    throw new Error('Manual joint placement is approved but no chamber locations have been selected.');
+  }
 
   const siteNodeIds = new Set(
     pkg.sites.filter((s) => s.hasOdf && s.nearNodeId).map((s) => s.nearNodeId!)
@@ -194,21 +135,21 @@ export function calculateCableAndDrumPlan(
 
   // Partition nodes by independent RouteGeometry so disconnected legs never share one continuous drum pull
   const routeGroups: Array<{ routeGeometryId: string; nodes: HandholeNode[] }> = [];
-  if (pkg.routeGeometries && pkg.routeGeometries.length > 0) {
-    for (const rg of pkg.routeGeometries) {
-      const legNodes = pkg.nodes.filter((n) => n.routeGeometryId === rg.id);
-      if (legNodes.length > 0) {
-        routeGroups.push({ routeGeometryId: rg.id, nodes: legNodes });
+  for (const geometry of pkg.routeGeometries) {
+    const legNodes = pkg.nodes
+      .filter((node) => node.routeGeometryId === geometry.id)
+      .sort((a, b) => a.legChainageMeters! - b.legChainageMeters!);
+    if (legNodes.length < 2) {
+      throw new Error('Route geometry ' + geometry.id + ' requires at least two reviewed chamber/site nodes before cable/drum planning.');
+    }
+    for (let index = 1; index < legNodes.length; index++) {
+      if (legNodes[index].legChainageMeters! <= legNodes[index - 1].legChainageMeters!) {
+        throw new Error('Chamber chainage must strictly increase on route geometry ' + geometry.id + '.');
       }
     }
-    const assignedIds = new Set(routeGroups.flatMap((g) => g.nodes.map((n) => n.id)));
-    const unassigned = pkg.nodes.filter((n) => !assignedIds.has(n.id));
-    if (unassigned.length > 0) {
-      routeGroups.push({ routeGeometryId: 'route-default', nodes: unassigned });
-    }
-  } else if (pkg.nodes.length > 0) {
-    routeGroups.push({ routeGeometryId: 'route-default', nodes: pkg.nodes });
+    routeGroups.push({ routeGeometryId: geometry.id, nodes: legNodes });
   }
+  if (!routeGroups.length) throw new Error('No route geometry has a reviewed chamber/site sequence.');
 
   const nodeAllocations: NodeCableAllocation[] = [];
   const drums: DrumSection[] = [];
@@ -241,21 +182,24 @@ export function calculateCableAndDrumPlan(
 
     // Pre-compute each node's base trench & non-joint slack so we can look ahead 1 span before committing a joint box
     const baseIntervals = legNodes.map((n, idx) => {
-      const trenchInt = Math.max(0, Math.round(n.intervalMeters));
+      const derivedInterval = idx === 0
+        ? n.legChainageMeters!
+        : n.legChainageMeters! - legNodes[idx - 1].legChainageMeters!;
+      if (derivedInterval < 0 || !Number.isFinite(derivedInterval)) {
+        throw new Error('Invalid derived interval at chamber ' + n.id + '.');
+      }
+      const trenchInt = Math.round(derivedInterval);
       const withSag = Math.round(trenchInt * sagFactor);
       const isFirst = idx === 0;
       const isLast = idx === legNodes.length - 1;
       // ODF slack applies only where the approved package explicitly associates an ODF site.
       const isOdf = siteNodeIds.has(n.id);
-      const hasCustomSlack =
-        typeof customSlacks[n.id] === 'number' && Number.isFinite(customSlacks[n.id]);
-      const baseSlack = hasCustomSlack
-        ? Math.max(0, Math.round(customSlacks[n.id]))
-        : isOdf
-          ? odfSlack
-          : idx % slackEveryN === 0
-            ? chamberSlack
-            : 0;
+      const hasCustomSlack = false;
+      const baseSlack = isOdf
+        ? odfSlack
+        : idx % slackEveryN === 0
+          ? chamberSlack
+          : 0;
       return {
         node: n,
         trenchInt,
@@ -285,14 +229,14 @@ export function calculateCableAndDrumPlan(
         (provisionalBeforeJoint + halfJointSlack > usableDrumCap ||
           (next !== null && provisionalBeforeJoint + nextStepCost > usableDrumCap));
 
-      const mustPlaceJointHere =
-        jointMode === 'manual'
-          ? !isFirst && !isLast && manualJointSet.has(cur.node.id)
-          : autoNeedsJoint || (!isFirst && !isLast && manualJointSet.has(cur.node.id));
+      const mustPlaceJointHere = jointMode === 'manual'
+        ? !isFirst && !isLast && manualJointSet.has(cur.node.id)
+        : autoNeedsJoint;
 
       if (cur.withSag + cur.baseSlack > drumCap) {
-        warnings.push(
-          `Span into ${cur.node.id} (${cur.trenchInt}m trench / ${cur.withSag + cur.baseSlack}m cable) exceeds single ${drumCap}m drum capacity.`
+        throw new Error(
+          'The cable span into ' + cur.node.id + ' requires ' + (cur.withSag + cur.baseSlack) +
+          'm and exceeds the approved ' + drumCap + 'm drum capacity. Add a reviewed chamber/joint or revise the approved construction plan.'
         );
       }
 
@@ -363,6 +307,9 @@ export function calculateCableAndDrumPlan(
       if (mustPlaceJointHere) {
         // Close out current drum at this Joint Box
         const utilPct = Number(((drumCableUsed / drumCap) * 100).toFixed(1));
+        if (drumCableUsed > drumCap) {
+          throw new Error('Drum ' + assignedDrumNum + ' exceeds its approved capacity by ' + (drumCableUsed - drumCap) + 'm.');
+        }
         drums.push({
           drumNumber: assignedDrumNum,
           routeGeometryId: group.routeGeometryId,
@@ -388,6 +335,9 @@ export function calculateCableAndDrumPlan(
         drumStartNodeId = cur.node.id;
         drumStartLabel = `${cur.node.id} (${jointCode})`;
       } else if (isLast) {
+        if (drumCableUsed > drumCap) {
+          throw new Error('Final cable drum exceeds its approved capacity by ' + (drumCableUsed - drumCap) + 'm.');
+        }
         const endSite = pkg.sites.find((s) => s.nearNodeId === cur.node.id);
         const endLabel = endSite ? `${endSite.siteId} (${cur.node.id})` : cur.node.id;
         const utilPct = Number(((drumCableUsed / drumCap) * 100).toFixed(1));
