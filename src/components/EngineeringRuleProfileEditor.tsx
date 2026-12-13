@@ -127,8 +127,9 @@ export const EngineeringRuleProfileEditor: React.FC<EngineeringRuleProfileEditor
     const loadArtifacts = async () => {
       const record = await getSourceProject(sourceProjectIdForPackage(pkg));
       if (!cancelled) {
+        const evidenceRoles = new Set(["design_input", "change_request", "survey_evidence", "reference_standard"]);
         const items = (record?.source_documents ?? [])
-          .filter((document) => document.artifactRole && document.artifactRole !== "unassigned")
+          .filter((document) => document.artifactRole && evidenceRoles.has(document.artifactRole))
           .map((document) => ({
             id: document.id,
             name: document.name,
@@ -143,7 +144,7 @@ export const EngineeringRuleProfileEditor: React.FC<EngineeringRuleProfileEditor
     };
     void loadArtifacts().catch(() => { if (!cancelled) setSourceArtifacts([]); });
     return () => { cancelled = true; };
-  }, [pkg.id, pkg.meta.fibreCode, pkg.meta.projectTitle, sourceArtifactId]);
+  }, [pkg.id, pkg.meta.fibreCode, pkg.meta.projectTitle]);
 
   const validation = useMemo(() => validateEngineeringRuleProfile(draft), [draft]);
   const missingCount = validation.issues.length;
