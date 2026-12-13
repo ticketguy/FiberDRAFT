@@ -238,6 +238,38 @@ export const SourceBackedDataPipelinePanel: React.FC<SourceBackedDataPipelinePan
     setEvaluation(null);
   };
 
+  const updateVisualSequence = (
+    documentId: string,
+    patch: Partial<NonNullable<ExtractedSourceDocument["visualSequence"]>>,
+  ) => {
+    setProject((previous) => ({
+      ...previous,
+      source_documents: previous.source_documents.map((document) => {
+        if (document.id !== documentId) return document;
+        const existing = document.visualSequence ?? {
+          groupId: previous.project_id + "-google-earth",
+          index: previous.source_documents.filter((item) => item.format === "image").findIndex((item) => item.id === documentId) + 1,
+          viewKind: "google_earth_overview" as const,
+        };
+        const next = { ...existing, ...patch };
+        return {
+          ...document,
+          visualSequence: next,
+          visualAssets: document.visualAssets?.map((asset) => ({
+            ...asset,
+            sequenceGroupId: next.groupId,
+            sequenceIndex: next.index,
+            relatedOutputArtifactId: next.relatedOutputArtifactId,
+            relatedOutputPage: next.relatedOutputPage,
+          })),
+        };
+      }),
+      updated_at: new Date().toISOString(),
+    }));
+    setPrepared(null);
+    setEvaluation(null);
+  };
+
   const loadSavedProject = async (id: string) => {
     if (!id) return;
     setBusy(true); setError(""); setNotice("");
@@ -914,6 +946,43 @@ export const SourceBackedDataPipelinePanel: React.FC<SourceBackedDataPipelinePan
                   <div className="mt-3 space-y-2 border-t border-slate-100 pt-3">
                     <div className="text-[10px] font-semibold text-slate-700">Artifact role: {SOURCE_ARTIFACT_ROLE_LABELS[getArtifactRole(document)]}</div>
                     <div className="break-all text-[9px] text-slate-400">Source fingerprint: {document.sha256}</div>
+                    {document.visualAssets && document.visualAssets.length > 0 && (
+                      <div className="rounded-md border border-slate-200 bg-slate-50 p-2 text-[10px] text-slate-600">
+                        <strong>{document.visualAssets.length} visual asset(s)</strong>
+                        <span className="ml-2">{document.visualAssets.filter((asset) => asset.kind === "drawing_page_render").length} rendered PDF page(s)</span>
+                      </div>
+                    )}
+                    {document.format === "image" && (
+                      <div className="rounded-md border border-slate-200 bg-white p-3 space-y-2">
+                        <div className="text-[10px] font-semibold text-slate-800">Google Earth / visual sequence metadata</div>
+                        <div className="grid grid-cols-1 gap-2 md:grid-cols-3">
+                          <label className="text-[10px] text-slate-600">Sequence group
+                            <input className="mt-1 w-full rounded border px-2 py-1 text-xs" value={document.visualSequence?.groupId ?? project.project_id + "-google-earth"} onChange={(event) => updateVisualSequence(document.id, { groupId: event.target.value })} />
+                          </label>
+                          <label className="text-[10px] text-slate-600">Sequence order
+                            <input type="number" min={1} className="mt-1 w-full rounded border px-2 py-1 text-xs" value={document.visualSequence?.index ?? project.source_documents.filter((item) => item.format === "image").findIndex((item) => item.id === document.id) + 1} onChange={(event) => updateVisualSequence(document.id, { index: Math.max(1, Number(event.target.value) || 1) })} />
+                          </label>
+                          <label className="text-[10px] text-slate-600">View type
+                            <select className="mt-1 w-full rounded border px-2 py-1 text-xs" value={document.visualSequence?.viewKind ?? "google_earth_overview"} onChange={(event) => updateVisualSequence(document.id, { viewKind: event.target.value as NonNullable<ExtractedSourceDocument["visualSequence"]>["viewKind"] })}>
+                              <option value="google_earth_overview">Google Earth overview</option>
+                              <option value="google_earth_closeup">Successive close-up</option>
+                              <option value="ground_level">Ground-level / street view</option>
+                              <option value="other">Other visual evidence</option>
+                            </select>
+                          </label>
+                          <label className="text-[10px] text-slate-600 md:col-span-2">Related approved drawing output
+                            <select className="mt-1 w-full rounded border px-2 py-1 text-xs" value={document.visualSequence?.relatedOutputArtifactId ?? ""} onChange={(event) => updateVisualSequence(document.id, { relatedOutputArtifactId: event.target.value || undefined })}>
+                              <option value="">Not mapped yet</option>
+                              {project.source_documents.filter((item) => getArtifactRole(item) === "design_output").map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+                            </select>
+                          </label>
+                          <label className="text-[10px] text-slate-600">Related drawing page
+                            <input type="number" min={1} className="mt-1 w-full rounded border px-2 py-1 text-xs" value={document.visualSequence?.relatedOutputPage ?? ""} onChange={(event) => updateVisualSequence(document.id, { relatedOutputPage: event.target.value.trim() ? Math.max(1, Number(event.target.value) || 1) : undefined })} />
+                          </label>
+                        </div>
+                        <p className="text-[9px] text-slate-500">The screenshot order and drawing-page relationship are stored as evaluation metadata. The approved output page itself is never attached to the model prompt.</p>
+                      </div>
+                    )}
                     {document.warnings.map((warning, index) => <p key={index} className="text-[10px] text-amber-800">Warning: {warning}</p>)}
                     {document.alignments.map((alignment) => (
                       <div key={alignment.id} className="rounded bg-slate-50 p-2 text-[10px]">
