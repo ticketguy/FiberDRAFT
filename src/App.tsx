@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Braces,
   Calculator,
+  Crosshair,
   ChevronLeft,
   ChevronRight,
   Download,
@@ -14,6 +15,8 @@ import {
   PanelLeftOpen,
   PanelRightClose,
   PanelRightOpen,
+  Pin,
+  PinOff,
   Printer,
   Sun,
   ZoomIn,
@@ -185,12 +188,15 @@ export default function App() {
   });
 
   // Hideable sidebars — open by default on wide desktop (>= 1280px), collapsed on smaller screens
-  const [showLeftSidebar, setShowLeftSidebar] = useState<boolean>(() =>
-    typeof window !== 'undefined' ? window.innerWidth >= 1280 : true
-  );
-  const [showRightSidebar, setShowRightSidebar] = useState<boolean>(() =>
-    typeof window !== 'undefined' ? window.innerWidth >= 1280 : true
-  );
+  const [showLeftSidebar, setShowLeftSidebar] = useState<boolean>(false);
+  const [showRightSidebar, setShowRightSidebar] = useState<boolean>(false);
+  const [autoHidePanels, setAutoHidePanels] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('fibredraft_auto_hide_panels_v1') !== 'false';
+    } catch {
+      return true;
+    }
+  });
 
   const [activeTab, setActiveTab] = useState<WorkspaceTab>('sheets');
   const [activeSheetNumber, setActiveSheetNumber] = useState<number>(5);
@@ -261,6 +267,14 @@ export default function App() {
       // Ignore storage quota errors
     }
   }, [theme]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('fibredraft_auto_hide_panels_v1', String(autoHidePanels));
+    } catch {
+      // Ignore preference storage errors
+    }
+  }, [autoHidePanels]);
 
   useEffect(() => {
     if (activeSheetNumber > sheets.length) {
@@ -1365,7 +1379,7 @@ export default function App() {
       )}
 
       {/* TOP BAR: Modern studio header, responsive across all screen sizes */}
-      <header className="shrink-0 bg-white dark:bg-[#0b1120] border-b border-slate-200 dark:border-slate-800/90 px-3 sm:px-5 no-print">
+      <header className="relative z-30 shrink-0 bg-[#f8fafc] dark:bg-[#080d17] border-b border-slate-200 dark:border-slate-800/90 px-3 sm:px-5 no-print">
         <div className="h-12 sm:h-14 flex items-center justify-between gap-2 sm:gap-4">
           <div className="flex items-center gap-2.5 shrink-0">
             <button
@@ -1418,7 +1432,7 @@ export default function App() {
             </div>
           </div>
 
-          <nav className="hidden lg:flex items-center gap-5 h-full min-w-0 overflow-x-auto">
+          <nav className="hidden lg:flex items-center gap-1 h-10 px-1 rounded-xl border border-slate-200 bg-slate-100/80 dark:border-slate-800 dark:bg-slate-950/70 min-w-0 overflow-x-auto">
             <button
               type="button"
               onClick={() => setActiveTab('sheets')}
@@ -1493,7 +1507,17 @@ export default function App() {
           <div className="shrink-0 flex items-center gap-1.5 sm:gap-2">
             <button
               type="button"
-              onClick={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
+              onClick={() => setAutoHidePanels((value) => !value)}
+              className="hidden sm:inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-[11px] font-semibold text-slate-600 transition hover:border-violet-300 hover:text-violet-700 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:border-violet-800 dark:hover:text-violet-200"
+              title={autoHidePanels ? 'Auto-hide side panels is on. Click to pin panels open.' : 'Side panels are pinned open. Click to enable hover auto-hide.'}
+              aria-label={autoHidePanels ? 'Disable auto-hide side panels' : 'Enable auto-hide side panels'}
+            >
+              {autoHidePanels ? <PinOff className="h-3.5 w-3.5" /> : <Pin className="h-3.5 w-3.5" />}
+              {autoHidePanels ? 'Auto-hide' : 'Pinned'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))
               className="p-1.5 rounded-md border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/70 text-slate-600 dark:text-amber-300 hover:bg-slate-50 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-amber-200 transition-colors"
               title={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
               aria-label={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
@@ -1623,10 +1647,10 @@ export default function App() {
 
       {/* MAIN RESPONSIVE WORKSPACE (Hideable Left CAD Tools | Center Viewport | Hideable Right AI Director) */}
       <div className="flex-1 flex min-h-0 overflow-hidden relative no-print">
-        {/* Mobile/Tablet Backdrop when either sidebar drawer is open */}
+        {/* Mobile drawer backdrop. Desktop panels float above the canvas and retract on pointer leave. */}
         {(showLeftSidebar || showRightSidebar) && (
           <div
-            className="fixed inset-0 bg-slate-900/35 z-30 lg:hidden"
+            className="fixed inset-0 z-30 bg-slate-950/35 backdrop-blur-[2px] lg:hidden"
             onClick={() => {
               setShowLeftSidebar(false);
               setShowRightSidebar(false);
@@ -1635,8 +1659,27 @@ export default function App() {
           />
         )}
 
+        {autoHidePanels && !showLeftSidebar && (
+          <button
+            type="button"
+            onMouseEnter={() => setShowLeftSidebar(true)}
+            onClick={() => setShowLeftSidebar(true)}
+            className="absolute inset-y-0 left-0 z-20 hidden w-3.5 items-center justify-center border-r border-slate-300/60 bg-white/35 text-slate-500 transition hover:w-6 hover:bg-white/80 hover:text-blue-600 dark:border-slate-700/70 dark:bg-slate-950/20 dark:text-slate-500 dark:hover:bg-slate-900/80 dark:hover:text-sky-300 lg:flex"
+            aria-label="Open drawing tools"
+            title="Move pointer here to open drawing tools"
+          >
+            <span className="h-10 w-1 rounded-full bg-current opacity-40" />
+          </button>
+        )}
+
         {showLeftSidebar && (
-          <div className="fixed inset-y-0 left-0 z-40 lg:static lg:z-auto h-full flex shadow-xl lg:shadow-none">
+          <div
+            className="fixed inset-y-0 left-0 z-40 flex h-full shadow-2xl lg:absolute lg:inset-y-0 lg:shadow-[18px_0_50px_-28px_rgba(0,0,0,0.55)]"
+            onMouseEnter={() => setShowLeftSidebar(true)}
+            onMouseLeave={() => {
+              if (autoHidePanels && window.matchMedia('(min-width: 1024px)').matches) setShowLeftSidebar(false);
+            }}
+          >
             <CadToolsSidebar
               pkg={pkg}
               isStripSheet={isStripSheet}
@@ -1667,6 +1710,35 @@ export default function App() {
               onResetSheetEdits={handleResetSheetEdits}
               onConfirmSuggestedLandmark={handleConfirmSuggestedLandmark}
               onDismissSuggestedLandmark={handleDismissSuggestedLandmark}
+              onRequestCorrection={(stripGroup, object, instruction) => {
+                const correctionPrompt = [
+                  'FOCUSED DRAWING CORRECTION REQUEST',
+                  `Current sheet: ${currentSheet.title} (sheet ${currentSheet.sheetNumber}).`,
+                  `Target strip group: ${stripGroup}.`,
+                  `Selected object ID: ${object.id}.`,
+                  `Object type: ${object.type}.`,
+                  `Current label: ${object.label}.`,
+                  `Current source/status: ${object.source}.`,
+                  `Current sheet-local position: x=${object.x}, y=${object.y}.`,
+                  `Current chainage: ${object.chainage} metres.`,
+                  `Engineer instruction: ${instruction}`,
+                  'Apply the smallest valid engineering change to the selected object and only the directly dependent elements required by that change. Preserve all unrelated geometry, approved user edits, route topology, and source provenance. Do not invent field-verified information. If the requested correction cannot be safely represented by the current refinement tools, explain the limitation instead of guessing.',
+                ].join('\\n');
+                void handleRefineWithPrompt(correctionPrompt).finally(() => {
+                  setPkg((previous) => appendDrawingGesture({
+                    ...previous,
+                    updatedAt: new Date().toISOString(),
+                  }, {
+                    sheetGroup: stripGroup,
+                    kind: 'request-correction',
+                    objectId: object.id,
+                    objectType: object.type,
+                    fromX: object.x,
+                    fromY: object.y,
+                    label: instruction,
+                  }));
+                });
+              }}
               onJumpToSheet={(sheetNo) => {
                 setActiveSheetNumber(Math.min(sheets.length, Math.max(1, sheetNo)));
                 setActiveTab('sheets');
@@ -1677,11 +1749,24 @@ export default function App() {
           </div>
         )}
 
+        {autoHidePanels && !showRightSidebar && (
+          <button
+            type="button"
+            onMouseEnter={() => setShowRightSidebar(true)}
+            onClick={() => setShowRightSidebar(true)}
+            className="absolute inset-y-0 right-0 z-20 hidden w-3.5 items-center justify-center border-l border-slate-300/60 bg-white/35 text-slate-500 transition hover:w-6 hover:bg-white/80 hover:text-violet-600 dark:border-slate-700/70 dark:bg-slate-950/20 dark:text-slate-500 dark:hover:bg-slate-900/80 dark:hover:text-violet-300 lg:flex"
+            aria-label="Open AI design director"
+            title="Move pointer here to open AI design director"
+          >
+            <span className="h-10 w-1 rounded-full bg-current opacity-40" />
+          </button>
+        )}
+
         {/* CENTER VIEWPORT */}
         <main className="flex-1 min-w-0 h-full flex flex-col overflow-hidden">
           {activeTab === 'sheets' && (
             <>
-              <div className="h-11 shrink-0 bg-white dark:bg-[#0d1322] border-b border-slate-200 dark:border-slate-800 px-2.5 sm:px-4 flex items-center justify-between gap-2 sm:gap-4">
+              <div className="h-[52px] shrink-0 bg-white/95 dark:bg-[#0b1220]/95 border-b border-slate-200/80 dark:border-slate-800/80 px-3 sm:px-5 flex items-center justify-between gap-2 sm:gap-4 backdrop-blur-xl">
                 <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
                   <button
                     type="button"
@@ -1714,10 +1799,52 @@ export default function App() {
                   </span>
                 </div>
 
-                <div className="flex items-center gap-1 shrink-0">
+                <div className="flex items-center gap-2 shrink-0">
                   <button
                     type="button"
-                    onClick={() => setZoom((z) => Math.max(0.5, Number((z - 0.15).toFixed(2))))}
+                    disabled={!isStripSheet}
+                    onClick={() => {
+                      if (!editMode) setEditMode(true);
+                      setActiveTool('select');
+                      setSelectedObject(null);
+                    }}
+                    className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-[11px] font-bold transition ${
+                      editMode && activeTool === 'select'
+                        ? 'border-blue-500 bg-blue-600 text-white shadow-sm shadow-blue-600/20'
+                        : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-blue-300 hover:bg-blue-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:border-blue-700 dark:hover:bg-blue-950/40'
+                    }`}
+                    title="Select and move drawing objects"
+                  >
+                    <MousePointer2 className="h-3.5 w-3.5" />
+                    <span className="hidden sm:inline">Edit</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!isStripSheet}
+                    onClick={() => {
+                      setEditMode(true);
+                      setActiveTool('correct');
+                      setSelectedObject(null);
+                      setShowLeftSidebar(true);
+                    }}
+                    className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-[11px] font-bold transition ${
+                      editMode && activeTool === 'correct'
+                        ? 'border-violet-500 bg-violet-600 text-white shadow-sm shadow-violet-600/20'
+                        : 'border-violet-200 bg-violet-50 text-violet-800 hover:border-violet-400 hover:bg-violet-100 dark:border-violet-900 dark:bg-violet-950/40 dark:text-violet-200 dark:hover:border-violet-700'
+                    }`}
+                    title="Highlight an object and ask the AI for a focused correction"
+                  >
+                    <Crosshair className="h-3.5 w-3.5" />
+                    <span className="hidden sm:inline">AI Correct</span>
+                  </button>
+                  <span className="hidden md:inline text-[10px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+                    {editMode ? (activeTool === 'correct' ? 'Select an object to correct' : 'Edit mode') : 'Preview'}
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0 border-l border-slate-200 pl-2 dark:border-slate-800">
+                  <button
+                    type="button"
+                    onClick={() => setZoom((z) => Math.max(0.5, Number((z - 0.15).toFixed(2))))
                     className="p-1.5 rounded text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
                     aria-label="Zoom out"
                   >
@@ -1741,14 +1868,14 @@ export default function App() {
                 </div>
               </div>
 
-              <div className="flex-1 overflow-auto drafting-canvas p-2.5 sm:p-5 flex items-start justify-center">
+              <div className="relative flex-1 overflow-auto drafting-canvas p-3 sm:p-6 lg:p-8 flex items-start justify-center">
                 <div
                   ref={activeSheetContainerRef}
                   style={{
                     width: zoom === 1 ? 'min(100%, 1040px)' : `${Math.round(1040 * zoom)}px`,
                     aspectRatio: '1400 / 990',
                   }}
-                  className="bg-white border border-slate-300 dark:border-slate-700 shadow-lg dark:shadow-2xl dark:shadow-black/50 shrink-0 transition-[width] duration-150"
+                  className="relative bg-white border border-slate-300 dark:border-slate-600 shadow-[0_22px_70px_-18px_rgba(15,23,42,0.36)] dark:shadow-[0_28px_90px_-20px_rgba(0,0,0,0.9)] shrink-0 transition-[width] duration-200"
                 >
                   <SheetRenderer
                     pkg={pkg}
@@ -1871,9 +1998,15 @@ export default function App() {
           )}
         </main>
 
-        {/* RIGHT RAIL: Hideable Project Profile, Disposable Workspace & AI Design Director */}
+        {/* RIGHT RAIL: Hover-to-open AI Director and project panel */}
         {showRightSidebar && (
-          <div className="fixed inset-y-0 right-0 z-40 lg:static lg:z-auto h-full flex shadow-xl lg:shadow-none">
+          <div
+            className="fixed inset-y-0 right-0 z-40 flex h-full shadow-2xl lg:absolute lg:inset-y-0 lg:shadow-[-18px_0_50px_-28px_rgba(0,0,0,0.55)]"
+            onMouseEnter={() => setShowRightSidebar(true)}
+            onMouseLeave={() => {
+              if (autoHidePanels && window.matchMedia('(min-width: 1024px)').matches) setShowRightSidebar(false);
+            }}
+          >
             <AiDirectorPanel
               pkg={pkg}
               savedProjects={savedProjects}
