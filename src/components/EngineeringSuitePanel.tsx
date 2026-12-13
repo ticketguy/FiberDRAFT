@@ -22,20 +22,18 @@ import {
   BoqLineItem,
   CableCalculatorConfig,
   EngineeringPackage,
-  SpacingPresetId,
   SurveyDiffReport,
 } from '../types/engineering';
 import {
   BOQ_CATEGORY_LABELS,
   buildNetworkTopologyAndLossBudget,
   calculateCableAndDrumPlan,
-  createConfigFromPreset,
-  DEFAULT_CABLE_CALCULATOR_CONFIG,
   exportBoqToCsv,
-  FIELD_SPACING_PRESETS,
   generateBoqReport,
   TIA_598_COLORS,
 } from '../lib/ospEngineering';
+import { requireApprovedEngineeringRuleProfile } from '../lib/engineeringRuleProfiles';
+import { EngineeringRuleProfileEditor } from './EngineeringRuleProfileEditor';
 import { parseKmzOrKmlFile } from '../lib/kmzParser';
 import { compareDesignToSurveyKmz } from '../lib/asBuiltDiff';
 import { OSP_DESIGN_KNOWLEDGE_BASE } from '../lib/designKnowledgeBase';
@@ -95,18 +93,37 @@ export const EngineeringSuitePanel: React.FC<EngineeringSuitePanelProps> = ({
   const [subTab, setSubTab] = useState<EngSubTab>('cable');
   const [showKnowledgeBase, setShowKnowledgeBase] = useState(false);
 
-  // Fully flexible Cable & Drum Calculator configuration (zero hardcoded limits)
-  const [config, setConfig] = useState<CableCalculatorConfig>(() => ({
-    ...DEFAULT_CABLE_CALCULATOR_CONFIG,
-    ...(pkg.cableConfig || {}),
-  }));
+  // Numeric values come only from a complete, approved project rule profile.
+  const buildApprovedCableConfig = (target: EngineeringPackage): CableCalculatorConfig | null => {
+    try {
+      const rules = requireApprovedEngineeringRuleProfile(target.engineeringRuleProfile);
+      const mode = target.engineeringRuleProfile?.parameters.cable.jointPlacementMode.value;
+      if (mode !== 'auto' && mode !== 'manual') return null;
+      return {
+        presetId: 'CUSTOM',
+        nominalSpanMeters: rules.cable.nominalSpanMeters,
+        effectiveTrenchSpacingMeters: rules.cable.effectiveTrenchSpacingMeters,
+        drumLengthMeters: rules.cable.drumLengthMeters,
+        chamberSlackMeters: rules.cable.chamberSlackMeters,
+        slackEveryNChambers: rules.cable.slackEveryNChambers,
+        jointSpliceSlackMeters: rules.cable.jointSpliceSlackMeters,
+        odfSiteSlackMeters: rules.cable.odfSiteSlackMeters,
+        trenchSagPercent: rules.cable.trenchSagPercent,
+        drumSafetyReserveMeters: rules.cable.drumSafetyReserveMeters,
+        jointPlacementMode: mode,
+        manualJointNodeIds: target.cableConfig?.manualJointNodeIds ?? [],
+        customNodeSlacks: target.cableConfig?.customNodeSlacks ?? {},
+      };
+    } catch {
+      return null;
+    }
+  };
+  const [configState, setConfigState] = useState<CableCalculatorConfig | null>(() => buildApprovedCableConfig(pkg));
+  const config = (configState ?? {}) as CableCalculatorConfig;
 
   useEffect(() => {
-    setConfig({
-      ...DEFAULT_CABLE_CALCULATOR_CONFIG,
-      ...(pkg.cableConfig || {}),
-    });
-  }, [pkg.id, pkg.cableConfig]);
+    setConfigState(buildApprovedCableConfig(pkg));
+  }, [pkg.id, pkg.engineeringRuleProfile?.version]);
 
   // Rich BoQ View filters & custom item form
   const [boqCategoryFilter, setBoqCategoryFilter] = useState<BoqCategory | 'ALL'>('ALL');
@@ -127,28 +144,27 @@ export const EngineeringSuitePanel: React.FC<EngineeringSuitePanelProps> = ({
   const [surveyReport, setSurveyReport] = useState<SurveyDiffReport | null>(null);
   const [surveyError, setSurveyError] = useState<string | null>(null);
 
-  const drumPlan = useMemo(() => calculateCableAndDrumPlan(pkg, config), [pkg, config]);
-  const topology = useMemo(
-    () => buildNetworkTopologyAndLossBudget(pkg, drumPlan),
-    [pkg, drumPlan]
-  );
-  const boq = useMemo(() => generateBoqReport(pkg, drumPlan), [pkg, drumPlan]);
-
-  // Quick-fill helper (optional — never locks any parameter)
-  const handleQuickFillPreset = (presetId: SpacingPresetId) => {
-    setConfig((prev) => ({
-      ...createConfigFromPreset(presetId, {
-        drumLengthMeters: prev.drumLengthMeters,
-        jointSpliceSlackMeters: prev.jointSpliceSlackMeters,
-        odfSiteSlackMeters: prev.odfSiteSlackMeters,
-        trenchSagPercent: prev.trenchSagPercent,
-        drumSafetyReserveMeters: prev.drumSafetyReserveMeters,
-      }),
-      jointPlacementMode: prev.jointPlacementMode,
-      manualJointNodeIds: prev.manualJointNodeIds,
-      customNodeSlacks: prev.customNodeSlacks,
-    }));
-  };
+  const calculation = useMemo(() => {
+    if (!configState) {
+      return { plan: null, topology: null, boq: null, error: "No complete approved project engineering rule profile is available." };
+    }
+    try {
+      const plan = calculateCableAndDrumPlan(pkg, configState);
+      const topology = buildNetworkTopologyAndLossBudget(pkg, plan);
+      const boq = generateBoqReport(pkg, plan);
+      return { plan, topology, boq, error: null };
+    } catch (error) {
+      return {
+        plan: null,
+        topology: null,
+        boq: null,
+        error: error instanceof Error ? error.message : String(error),
+      };
+    }
+  }, [pkg, configState]);
+  const drumPlan = calculation.plan as NonNullable<typeof calculation.plan>;
+  const topology = calculation.topology as NonNullable<typeof calculation.topology>;
+  const boq = calculation.boq as NonNullable<typeof calculation.boq>;
 
   // Toggle any chamber as a custom Joint Box directly in the calculator table
   const handleToggleChamberJoint = (nodeId: string, currentlyJoint: boolean) => {
