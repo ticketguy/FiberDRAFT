@@ -1,4 +1,5 @@
 import type { EngineeringPackage, SheetDescriptor } from "../types/engineering";
+import { summariseDrawingProcess } from "./drawingProcessEngine";
 import { buildSheetIndex } from "./kmzParser";
 import type { ExtractedSourceDocument, ScheduleFragment } from "./routeSourceIngestion";
 import {
@@ -26,6 +27,7 @@ export const FULL_ENGINEERING_TASKS = [
   "route_topology_plan",
   "asset_design_plan",
   "sheet_composition_plan",
+  "drawing_process_plan",
 ] as const;
 
 export type FullEngineeringTaskType = typeof FULL_ENGINEERING_TASKS[number];
@@ -507,6 +509,33 @@ export function buildFullEngineeringTaskRows(input: FullEngineeringTaskInput): F
       })),
     },
   );
+
+  // Drawing-process targets are layer/operation intent only. Exact geometry remains
+  // the responsibility of the deterministic CAD scene compiler.
+  const approvedDrawingTraces = (pkg.drawingProcessTraces ?? []).filter((trace) =>
+    trace.approvalStatus === "engineer_approved" &&
+    trace.sourcePackageUpdatedAt === pkg.updatedAt &&
+    trace.approvedBy?.trim() &&
+    trace.approvedAt?.trim() &&
+    trace.approvalNote?.trim()
+  );
+  for (const trace of approvedDrawingTraces) {
+    add(
+      "drawing_process_plan",
+      "Study the ordered geographical input views and produce the drawing-process plan: layer names and stacking order, operation categories, object classes, and the dependencies between drawing phases. Do not generate coordinates, pixel positions, route geometry, chainage, dimensions, or CAD paths. The deterministic scene compiler resolves all exact geometry. The plan must explain how the drawing is constructed from the source evidence, not reproduce the finished page as a flattened image.",
+      {
+        sourceContext,
+        sheet: {
+          sheetGroup: trace.sheetGroup,
+          sheetNumber: trace.sheetNumber,
+          sheetTitle: trace.sheetTitle,
+        },
+      },
+      {
+        drawingProcessPlan: summariseDrawingProcess(trace),
+      },
+    );
+  }
 
   const seen = new Set<string>();
   for (const row of rows) {
