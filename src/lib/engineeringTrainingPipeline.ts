@@ -121,6 +121,7 @@ function kmzInventoryForModel(inventory: KmzSourceInventory) {
     manholes: inventory.manholes,
     landmarks: inventory.landmarks,
     crossings: inventory.crossings,
+    duplicate_asset_groups: inventory.duplicate_asset_groups,
   };
 }
 
