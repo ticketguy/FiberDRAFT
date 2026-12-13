@@ -6,7 +6,7 @@ from pathlib import Path
 from local_dataset import read_messages_jsonl, validate_project_split_isolation
 
 
-def make_row(project_id: str, pair_id: str) -> dict:
+def make_route_row(project_id: str = "project-route", pair_id: str = "pair-route") -> dict:
     target = {
         "nodeDesigns": [
             {"siteId": "IMO01", "sequence": 1, "routeRole": "origin"},
@@ -26,7 +26,6 @@ def make_row(project_id: str, pair_id: str) -> dict:
     }
     prompt = {
         "task_type": "hld_to_lld",
-        "project_id": project_id,
         "source_evidence": {"source_files": ["route.kmz"]},
     }
     return {
@@ -39,24 +38,50 @@ def make_row(project_id: str, pair_id: str) -> dict:
             "project_id": project_id,
             "task_type": "hld_to_lld",
             "approval_status": "approved",
+            "approved_by": "OSP Engineer",
+            "approved_at": "2026-12-13T00:00:00Z",
             "source_evidence_complete": True,
+            "source_artifact_roles": ["design_input", "survey_evidence"],
         },
     }
 
 
-def make_full_engineering_row(task_type: str, project_id: str = "project-full") -> dict:
+def make_planning_row(task_type: str, project_id: str = "project-full") -> dict:
     targets = {
-        "full_project_package": {"engineeringPackage": {"meta": {}, "routes": [], "sites": [], "nodes": [], "crossings": [], "landmarks": [], "polyline": [[5.0, 7.0]]}},
-        "project_profile": {"meta": {"projectTitle": "Test"}},
-        "asset_schedule": {"routes": [], "sites": [], "nodes": [], "crossings": [], "landmarks": [], "tracedRoads": []},
-        "route_geometry": {"polyline": [[5.0, 7.0], [5.1, 7.1]], "routeGeometries": [{"points": [[5.0, 7.0], [5.1, 7.1]]}]},
-        "cad_sheet_layout": {"sheetDescriptors": [], "sheetSceneGraphDocument": {"sheets": []}},
-        "cable_drum_plan": {"cableDrumPlan": {"drums": [], "nodeAllocations": [], "totalCableMeters": 0}},
-        "network_topology_analysis": {"networkTopologyReport": {"junctions": [], "spliceSchedule": [], "linkBudgets": []}},
-        "boq_generation": {"boqReport": {"items": []}},
-        "engineering_qa": {"validationReport": {"checks": []}, "qaIssues": []},
+        "project_profile": {
+            "profile": {"stage": "LLD", "region": "Imo", "fibreCode": "IMO305"}
+        },
+        "route_topology_plan": {
+            "routes": [
+                {
+                    "routeId": "route-1",
+                    "routeName": "Main Road",
+                    "aEndSiteId": "IMO01",
+                    "bEndSiteId": "IMO02",
+                    "cableType": "GYFTY 96F G.652D",
+                }
+            ]
+        },
+        "asset_design_plan": {
+            "sites": [{"siteId": "IMO01", "role": "A-END"}],
+            "nodes": [{"id": "HH01", "nodeType": "HANDHOLE", "isJointBox": False}],
+            "crossings": [],
+            "landmarks": [],
+        },
+        "sheet_composition_plan": {
+            "sheetDescriptors": [
+                {"sheetNumber": 1, "kind": "cover", "title": "Project Cover"},
+                {"sheetNumber": 2, "kind": "legend", "title": "Symbol Legend"},
+                {"sheetNumber": 3, "kind": "hld-map", "title": "Geographical Overview"},
+            ]
+        },
     }
-    prompt = {"task_type": task_type, "instruction": "Create the requested FiberDraft engineering output.", "input": {}}
+    prompt = {
+        "schema": "fibredraft.full_engineering_task_prompt.v2",
+        "task_type": task_type,
+        "instruction": "Return an approved OSP planning interpretation.",
+        "source_artifacts": [{"id": "source-artifact", "name": "HLD.kmz", "artifactRole": "design_input"}],
+    }
     return {
         "messages": [
             {"role": "user", "content": json.dumps(prompt)},
@@ -66,115 +91,120 @@ def make_full_engineering_row(task_type: str, project_id: str = "project-full") 
             "pair_id": project_id + "-" + task_type,
             "project_id": project_id,
             "task_type": task_type,
+            "dataset_version": "full_engineering_workflow_v2",
             "approval_status": "approved",
+            "approved_by": "OSP Engineer",
+            "approved_at": "2026-12-13T00:00:00Z",
+            "reviewed_task_scope": True,
             "source_evidence_complete": True,
+            "source_artifact_ids": ["source-artifact"],
+            "target_artifact_ids": ["target-artifact"],
+            "source_artifact_roles": ["design_input"],
+            "target_artifact_roles": ["design_output"],
+            "target_input_leakage_check": "passed",
+            "source_artifact_manifest": [
+                {"artifact_id": "source-artifact", "filename": "HLD.kmz", "sha256": "source-hash"}
+            ],
+            "target_artifact_manifest": [
+                {"artifact_id": "target-artifact", "filename": "LLD.vsdx", "sha256": "target-hash"}
+            ],
         },
     }
 
 
 class LocalDatasetTests(unittest.TestCase):
-    def test_reads_approved_source_backed_chat_jsonl(self):
-        with tempfile.TemporaryDirectory() as temp:
-            path = Path(temp) / "train.jsonl"
-            path.write_text(json.dumps(make_row("project-a", "pair-a")) + "\n", encoding="utf-8")
-            rows = read_messages_jsonl(path)
+    def _write_rows(self, rows: list[dict], filename: str = "dataset.jsonl") -> Path:
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        path = Path(temp.name) / filename
+        path.write_text("\n".join(json.dumps(row) for row in rows) + "\n", encoding="utf-8")
+        return path
+
+    def test_reads_approved_source_backed_route_topology_chat_jsonl(self):
+        rows = read_messages_jsonl(self._write_rows([make_route_row()]))
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0]["metadata"]["task_type"], "hld_to_lld")
 
-    def test_rejects_unapproved_target(self):
-        row = make_row("project-a", "pair-a")
+    def test_rejects_unapproved_candidate(self):
+        row = make_route_row()
         row["metadata"]["approval_status"] = "candidate"
-        with tempfile.TemporaryDirectory() as temp:
-            path = Path(temp) / "candidate.jsonl"
-            path.write_text(json.dumps(row) + "\n", encoding="utf-8")
-            with self.assertRaisesRegex(ValueError, "only engineer-approved"):
-                read_messages_jsonl(path)
+        with self.assertRaisesRegex(ValueError, "only engineer-approved"):
+            read_messages_jsonl(self._write_rows([row]))
 
     def test_rejects_incomplete_source_evidence(self):
-        row = make_row("project-a", "pair-a")
+        row = make_route_row()
         row["metadata"]["source_evidence_complete"] = False
-        with tempfile.TemporaryDirectory() as temp:
-            path = Path(temp) / "incomplete.jsonl"
-            path.write_text(json.dumps(row) + "\n", encoding="utf-8")
-            with self.assertRaisesRegex(ValueError, "source_evidence_complete"):
-                read_messages_jsonl(path)
+        with self.assertRaisesRegex(ValueError, "source_evidence_complete"):
+            read_messages_jsonl(self._write_rows([row]))
 
-    def test_rejects_geometry_in_model_target(self):
-        row = make_row("project-a", "pair-a")
-        target = json.loads(row["messages"][-1]["content"])
-        target["nodeDesigns"][0]["lat"] = 5.2
-        row["messages"][-1]["content"] = json.dumps(target)
-        with tempfile.TemporaryDirectory() as temp:
-            path = Path(temp) / "geometry.jsonl"
-            path.write_text(json.dumps(row) + "\n", encoding="utf-8")
-            with self.assertRaisesRegex(ValueError, "geometry/coordinate"):
-                read_messages_jsonl(path)
+    def test_rejects_output_artifact_as_model_input(self):
+        row = make_route_row()
+        row["metadata"]["source_artifact_roles"] = ["design_output"]
+        with self.assertRaisesRegex(ValueError, "output or unassigned"):
+            read_messages_jsonl(self._write_rows([row]))
 
-
-    def test_accepts_all_full_engineering_task_contracts(self):
+    def test_accepts_all_v2_planning_task_contracts(self):
         task_types = (
-            "full_project_package", "project_profile", "asset_schedule", "route_geometry",
-            "cad_sheet_layout", "cable_drum_plan", "network_topology_analysis",
-            "boq_generation", "engineering_qa",
+            "project_profile", "route_topology_plan", "asset_design_plan", "sheet_composition_plan"
         )
-        with tempfile.TemporaryDirectory() as temp:
-            path = Path(temp) / "full-engineering.jsonl"
-            rows = [
-                make_full_engineering_row(task_type, f"project-{index}")
-                for index, task_type in enumerate(task_types)
-            ]
-            path.write_text("\n".join(json.dumps(row) for row in rows) + "\n", encoding="utf-8")
-            loaded = read_messages_jsonl(path)
+        rows = [make_planning_row(task_type, f"project-{index}") for index, task_type in enumerate(task_types)]
+        loaded = read_messages_jsonl(self._write_rows(rows))
         self.assertEqual(len(loaded), len(task_types))
         self.assertEqual({row["metadata"]["task_type"] for row in loaded}, set(task_types))
 
-    def test_allows_supervised_geometry_for_geometry_tasks(self):
-        row = make_full_engineering_row("route_geometry")
-        with tempfile.TemporaryDirectory() as temp:
-            path = Path(temp) / "route-geometry.jsonl"
-            path.write_text(json.dumps(row) + "\n", encoding="utf-8")
-            loaded = read_messages_jsonl(path)
-        self.assertEqual(len(loaded), 1)
+    def test_rejects_empty_placeholder_targets(self):
+        row = make_planning_row("route_topology_plan")
+        row["messages"][-1]["content"] = json.dumps({"routes": []})
+        with self.assertRaisesRegex(ValueError, "at least one route"):
+            read_messages_jsonl(self._write_rows([row]))
 
-    def test_still_rejects_geometry_for_non_geometry_tasks(self):
-        row = make_full_engineering_row("project_profile")
+    def test_rejects_deterministic_numeric_targets(self):
+        row = make_planning_row("route_topology_plan")
         target = json.loads(row["messages"][-1]["content"])
-        target["meta"]["lat"] = 5.2
+        target["totalCableMeters"] = 1234
         row["messages"][-1]["content"] = json.dumps(target)
-        with tempfile.TemporaryDirectory() as temp:
-            path = Path(temp) / "profile-geometry.jsonl"
-            path.write_text(json.dumps(row) + "\n", encoding="utf-8")
-            with self.assertRaisesRegex(ValueError, "geometry/coordinate"):
-                read_messages_jsonl(path)
+        with self.assertRaisesRegex(ValueError, "deterministic geometry/calculation fields"):
+            read_messages_jsonl(self._write_rows([row]))
 
-    def test_rejects_task_type_prompt_metadata_mismatch(self):
-        row = make_full_engineering_row("boq_generation")
+    def test_rejects_target_file_reference_leakage_into_prompt(self):
+        row = make_planning_row("project_profile")
+        prompt = json.loads(row["messages"][0]["content"])
+        prompt["source_artifacts"].append({"filename": "LLD.vsdx"})
+        row["messages"][0]["content"] = json.dumps(prompt)
+        with self.assertRaisesRegex(ValueError, "design-output artifact reference leaked"):
+            read_messages_jsonl(self._write_rows([row]))
+
+    def test_rejects_same_artifact_as_input_and_target(self):
+        row = make_planning_row("asset_design_plan")
+        row["metadata"]["target_artifact_ids"] = ["source-artifact"]
+        with self.assertRaisesRegex(ValueError, "source/target artifact leakage"):
+            read_messages_jsonl(self._write_rows([row]))
+
+    def test_rejects_prompt_task_type_metadata_mismatch(self):
+        row = make_planning_row("sheet_composition_plan")
         prompt = json.loads(row["messages"][0]["content"])
         prompt["task_type"] = "project_profile"
         row["messages"][0]["content"] = json.dumps(prompt)
-        with tempfile.TemporaryDirectory() as temp:
-            path = Path(temp) / "wrong-task.jsonl"
-            path.write_text(json.dumps(row) + "\n", encoding="utf-8")
-            with self.assertRaisesRegex(ValueError, "task_type must match"):
-                read_messages_jsonl(path)
+        with self.assertRaisesRegex(ValueError, "prompt task_type must match"):
+            read_messages_jsonl(self._write_rows([row]))
 
     def test_rejects_project_leakage_between_splits(self):
-        train = [make_row("project-shared", "pair-a")]
-        validation = [make_row("project-shared", "pair-b")]
+        train = [make_route_row("project-shared", "pair-a")]
+        validation = [make_route_row("project-shared", "pair-b")]
         with self.assertRaisesRegex(ValueError, "Project leakage"):
             validate_project_split_isolation({"train": train, "validation": validation, "test": []})
 
     def test_rejects_duplicate_pair_ids_across_splits(self):
-        train = [make_row("project-a", "pair-shared")]
-        test = [make_row("project-b", "pair-shared")]
+        train = [make_route_row("project-a", "pair-shared")]
+        test = [make_route_row("project-b", "pair-shared")]
         with self.assertRaisesRegex(ValueError, "Duplicate pair_id"):
             validate_project_split_isolation({"train": train, "validation": [], "test": test})
 
     def test_accepts_distinct_project_splits(self):
         counts = validate_project_split_isolation({
-            "train": [make_row("project-a", "pair-a")],
-            "validation": [make_row("project-b", "pair-b")],
-            "test": [make_row("project-c", "pair-c")],
+            "train": [make_route_row("project-a", "pair-a")],
+            "validation": [make_route_row("project-b", "pair-b")],
+            "test": [make_route_row("project-c", "pair-c")],
         })
         self.assertEqual(counts, {"train": 1, "validation": 1, "test": 1})
 
