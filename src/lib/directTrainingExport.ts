@@ -948,11 +948,13 @@ function buildComparisonPairRows(
       }),
       chosen: JSON.stringify({
         design: handTarget,
-        diagram_blueprint: handDiagram,
+        ...(handDiagram ? { diagram_blueprint: handDiagram } : {}),
       }),
       rejected: JSON.stringify({
         design: modelTarget,
-        diagram_blueprint: buildDiagramDrawingBlueprint(pair.modelDraft),
+        ...(includeDiagramBlueprint
+          ? { diagram_blueprint: buildDiagramDrawingBlueprint(pair.modelDraft) }
+          : {}),
       }),
       metadata: {
         ...metadata,
