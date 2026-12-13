@@ -162,50 +162,26 @@ export const EngineeringSuitePanel: React.FC<EngineeringSuitePanelProps> = ({
       };
     }
   }, [pkg, configState]);
-  const drumPlan = calculation.plan as NonNullable<typeof calculation.plan>;
-  const topology = calculation.topology as NonNullable<typeof calculation.topology>;
-  const boq = calculation.boq as NonNullable<typeof calculation.boq>;
+  const drumPlan = calculation.plan;
+  const topology = calculation.topology;
+  const boq = calculation.boq;
 
-  // Toggle any chamber as a custom Joint Box directly in the calculator table
+  // Manual joint selection is a project design decision, enabled only when the
+  // project rule profile has an engineer-approved manual placement mode.
   const handleToggleChamberJoint = (nodeId: string, currentlyJoint: boolean) => {
-    setConfigState((prev) => {
-      // Seed manual joints from the current live plan if switching from auto mode
-      const currentJointIds =
-        prev.jointPlacementMode === 'manual'
-          ? new Set(prev.manualJointNodeIds ?? [])
-          : new Set(drumPlan.nodeAllocations.filter((a) => a.isJointBox).map((a) => a.nodeId));
-      if (currentlyJoint) {
-        currentJointIds.delete(nodeId);
-      } else {
-        currentJointIds.add(nodeId);
-      }
-      return {
-        ...prev,
-        presetId: 'CUSTOM',
-        jointPlacementMode: 'manual',
-        manualJointNodeIds: Array.from(currentJointIds),
-      };
-    });
-  };
-
-  // Override slack coil on an individual chamber
-  const handleUpdateChamberSlack = (nodeId: string, valueStr: string) => {
-    setConfigState((prev) => {
-      const nextSlacks = { ...(prev.customNodeSlacks ?? {}) };
-      if (valueStr.trim() === '') {
-        delete nextSlacks[nodeId];
-      } else {
-        const parsed = Number(valueStr);
-        if (Number.isFinite(parsed) && parsed >= 0) {
-          nextSlacks[nodeId] = parsed;
-        }
-      }
-      return {
-        ...prev,
-        presetId: 'CUSTOM',
-        customNodeSlacks: nextSlacks,
-      };
-    });
+    if (!drumPlan || pkg.engineeringRuleProfile?.parameters.cable.jointPlacementMode.value !== 'manual') return;
+    const selected = new Set(pkg.cableConfig?.manualJointNodeIds ?? []);
+    if (currentlyJoint) selected.delete(nodeId);
+    else selected.add(nodeId);
+    const nextConfig: CableCalculatorConfig = {
+      ...configState!,
+      manualJointNodeIds: [...selected],
+    };
+    onUpdatePackage({
+      ...pkg,
+      cableConfig: nextConfig,
+      updatedAt: new Date().toISOString(),
+    }, 'Updated engineer-selected joint-box locations using the approved manual-placement rule.');
   };
 
   // --- Rich Interactive BoQ Persistence Handlers ---
@@ -316,6 +292,7 @@ export const EngineeringSuitePanel: React.FC<EngineeringSuitePanelProps> = ({
   };
 
   const handleDownloadBoqCsv = () => {
+    if (!boq) return;
     const csv = exportBoqToCsv(boq);
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
     const url = URL.createObjectURL(blob);
@@ -374,11 +351,24 @@ export const EngineeringSuitePanel: React.FC<EngineeringSuitePanelProps> = ({
   }, [filteredBoqItems]);
 
   const boqOverrideCount = Object.keys(pkg.boqOverrides ?? {}).length;
-  const customSlackCount = Object.keys(config.customNodeSlacks ?? {}).length;
+  const customSlackCount = 0;
   const verifiedCount = pkg.nodes.filter((n) => n.verified).length;
   const surveyedCount = pkg.nodes.filter(
     (n) => n.assetStatus === 'surveyed' || n.assetStatus === 'installed' || n.verified
   ).length;
+
+  if (!drumPlan || !topology || !boq) {
+    return (
+      <section className="h-full overflow-y-auto space-y-4 rounded-xl border border-amber-300/70 bg-amber-50/50 p-4">
+        <div>
+          <h2 className="text-sm font-bold text-slate-900">Engineering calculations are blocked</h2>
+          <p className="mt-1 text-xs leading-relaxed text-slate-700">{calculation.error || "A valid project engineering rule profile and reviewed route assets are required before calculation or drawing application."}</p>
+        </div>
+        <EngineeringRuleProfileEditor pkg={pkg} onUpdatePackage={onUpdatePackage} />
+        <p className="text-[10px] text-slate-600">No cable, optical or BoQ output has been generated from fallback constants. Once the profile and required source assets are complete, the deterministic calculators will run with that exact profile version.</p>
+      </section>
+    );
+  }
 
   return (
     <div className="w-full h-full flex flex-col bg-slate-50 dark:bg-[#070b14] overflow-hidden">
@@ -1734,20 +1724,7 @@ export const EngineeringSuitePanel: React.FC<EngineeringSuitePanelProps> = ({
                           node.verificationHistory && node.verificationHistory.length > 0
                             ? node.verificationHistory[node.verificationHistory.length - 1]
                             : null;
-                        if (!calculation.plan || !calculation.topology || !calculation.boq) {
-    return (
-      <section className="space-y-4 rounded-xl border border-amber-300/70 bg-amber-50/50 p-4">
-        <div>
-          <h2 className="text-sm font-bold text-slate-900">Engineering calculations are blocked</h2>
-          <p className="mt-1 text-xs leading-relaxed text-slate-700">{calculation.error || "A valid project engineering rule profile is required before calculation or drawing application."}</p>
-        </div>
-        <EngineeringRuleProfileEditor pkg={pkg} onUpdatePackage={onUpdatePackage} />
-        <p className="text-[10px] text-slate-600">No cable, optical or BoQ output has been generated from fallback constants. Once the profile is complete, the deterministic calculators will run with that exact version.</p>
-      </section>
-    );
-  }
-
-  return (
+                        return (
                           <tr
                             key={node.id}
                             className="hover:bg-slate-50 dark:hover:bg-slate-800/40"
