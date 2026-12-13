@@ -58,6 +58,9 @@ export function validateFiberAllocationPlan(
   if (plan.status !== "engineer_approved" || !plan.approvedBy?.trim() || !plan.approvedAt?.trim() || !plan.approvalNote?.trim()) {
     errors.push("The exact site fibre allocation and splice plan must be engineer-approved.");
   }
+  if (!isApprovedEvidence(plan.sourceEvidence, plan.approvedBy, plan.approvedAt, plan.approvalNote)) {
+    errors.push("The fibre allocation plan needs a source artifact reference or a named engineer approval record.");
+  }
   if (!Number.isInteger(plan.version) || plan.version < 1) errors.push("Fibre allocation plan version must be a positive integer.");
   if (plan.fiberCount !== approvedFiberCount) {
     errors.push("Fibre allocation plan count (" + plan.fiberCount + ") does not match the approved project fibre count (" + approvedFiberCount + ").");
@@ -77,6 +80,9 @@ export function validateFiberAllocationPlan(
     const site = pkg.sites.find((item) => item.siteId === allocation.siteId);
     if (site && !site.hasOdf) errors.push("Site " + site.siteId + " has a fibre allocation but is not designated as an ODF site.");
     if (!allocation.portLabel.trim()) errors.push("Allocation " + allocation.id + " needs an explicit ODF port/termination label.");
+    if (!isApprovedEvidence(allocation.sourceEvidence, plan.approvedBy, plan.approvedAt, plan.approvalNote)) {
+      errors.push("Allocation " + allocation.id + " needs its own source reference or the plan's named engineer approval.");
+    }
   }
 
   for (const route of pkg.routes) {
@@ -109,6 +115,16 @@ export function validateFiberAllocationPlan(
     for (const [field, value] of [["sleeveCount", event.sleeveCount], ["pigtailCount", event.pigtailCount]] as const) {
       if (!Number.isInteger(value) || value < 0) errors.push("Splice event " + event.id + " has an invalid " + field + ".");
     }
+    if (!isApprovedEvidence(event.sourceEvidence, plan.approvedBy, plan.approvedAt, plan.approvalNote)) {
+      errors.push("Splice event " + event.id + " needs its own source reference or the plan's named engineer approval.");
+    }
+    const availableRanges = plan.allocations
+      .filter((allocation) => allocation.routeId === event.routeId)
+      .flatMap((allocation) => allocation.fiberRanges);
+    const covered = event.fiberRanges.every((eventRange) => availableRanges.some((allocationRange) =>
+      eventRange.start >= allocationRange.start && eventRange.end <= allocationRange.end
+    ));
+    if (!covered) errors.push("Splice event " + event.id + " uses fibre cores not allocated on its route.");
   }
 
   if (!plan.allocations.length) errors.push("The approved fibre allocation plan has no site allocation rows.");
