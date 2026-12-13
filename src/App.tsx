@@ -8,6 +8,7 @@ import {
   FileCode2,
   FileSpreadsheet,
   Globe2,
+  Layers3,
   Moon,
   PanelLeftClose,
   PanelLeftOpen,
@@ -78,11 +79,12 @@ import {
 } from './components/AiDirectorPanel';
 import { TrainingStudioPanel } from './components/TrainingStudioPanel';
 import { EngineeringSuitePanel } from './components/EngineeringSuitePanel';
+import { DrawingProcessStudio } from './components/DrawingProcessStudio';
 
 const STORAGE_KEY = 'fibredraft_active_package_v3';
 const MODEL_STORAGE_KEY = 'fibredraft_custom_model_id_v1';
 
-type WorkspaceTab = 'sheets' | 'engineering' | 'map' | 'qa' | 'training';
+type WorkspaceTab = 'sheets' | 'drawing-process' | 'engineering' | 'map' | 'qa' | 'training';
 
 function loadSavedPackage(): EngineeringPackage {
   try {
@@ -1363,7 +1365,19 @@ export default function App() {
             </button>
             <button
               type="button"
-              onClick={() => setActiveTab('engineering')}
+              onClick={() => setActiveTab('drawing-process')}
+              className={`h-full inline-flex items-center gap-1.5 text-sm font-medium border-b-2 transition-colors whitespace-nowrap shrink-0 ${
+                activeTab === 'drawing-process'
+                  ? 'border-blue-600 dark:border-sky-400 text-slate-900 dark:text-white'
+                  : 'border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+              }`}
+            >
+              <Layers3 className="w-4 h-4 text-violet-600 dark:text-violet-400" />
+              Drawing Process
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('engineering')
               className={`h-full inline-flex items-center gap-1.5 text-sm font-medium border-b-2 transition-colors whitespace-nowrap shrink-0 ${
                 activeTab === 'engineering'
                   ? 'border-blue-600 dark:border-sky-400 text-slate-900 dark:text-white'
@@ -1481,7 +1495,19 @@ export default function App() {
           </button>
           <button
             type="button"
-            onClick={() => setActiveTab('engineering')}
+            onClick={() => setActiveTab('drawing-process')}
+            className={`py-2.5 inline-flex items-center gap-1 text-xs font-semibold border-b-2 transition-colors whitespace-nowrap shrink-0 ${
+              activeTab === 'drawing-process'
+                ? 'border-blue-600 dark:border-sky-400 text-slate-900 dark:text-white'
+                : 'border-transparent text-slate-600 dark:text-slate-400'
+            }`}
+          >
+            <Layers3 className="w-3.5 h-3.5 text-violet-600 dark:text-violet-400" />
+            Draw Process
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('engineering')
             className={`py-2.5 inline-flex items-center gap-1 text-xs font-semibold border-b-2 transition-colors whitespace-nowrap shrink-0 ${
               activeTab === 'engineering'
                 ? 'border-blue-600 dark:border-sky-400 text-slate-900 dark:text-white'
@@ -1665,6 +1691,29 @@ export default function App() {
                 </div>
               </div>
             </>
+          )}
+
+          {activeTab === 'drawing-process' && (
+            <DrawingProcessStudio
+              pkg={pkg}
+              sheetGroup={currentSheet.kind === 'strip-map'
+                ? (currentSheet.stripGroupIndex || 1)
+                : (pkg.nodes[0]?.sheetGroup ?? 1)}
+              sheetNumber={currentSheet.kind === 'strip-map' ? currentSheet.sheetNumber : undefined}
+              onSaveTrace={(trace) => {
+                const nextTraces = [
+                  ...(pkg.drawingProcessTraces ?? []).filter((item) => item.id !== trace.id),
+                  trace,
+                ];
+                commitPackageChange({
+                  ...pkg,
+                  drawingProcessTraces: nextTraces,
+                  updatedAt: pkg.updatedAt,
+                }, trace.approvalStatus === 'engineer_approved'
+                  ? 'Drawing-process sequence approved for reviewed training use.'
+                  : 'Candidate drawing-process sequence saved to this project.');
+              }}
+            />
           )}
 
           {activeTab === 'engineering' && (
