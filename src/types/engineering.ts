@@ -99,6 +99,7 @@ export interface EngineeringRuleProfile {
       fiberCount: EngineeringRuleParameter<number>;
     };
     cable: {
+      jointPlacementMode: EngineeringRuleParameter<"auto" | "manual">;
       nominalSpanMeters: EngineeringRuleParameter<number>;
       effectiveTrenchSpacingMeters: EngineeringRuleParameter<number>;
       drumLengthMeters: EngineeringRuleParameter<number>;
