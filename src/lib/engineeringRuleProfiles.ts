@@ -111,6 +111,22 @@ export function validateEngineeringRuleProfile(
     add("cable.jointPlacementMode", "Joint placement mode is not approved.");
   }
 
+  const integerParameters = new Set<RequiredParameterPath>([
+    "construction.hdpeDuctCount",
+    "construction.fiberCount",
+    "cable.slackEveryNChambers",
+    "optical.fibersPerTube",
+    "optical.minimumFibersPerSiteDrop",
+    "optical.maximumFibersPerSiteDrop",
+    "optical.connectorPairsPerLink",
+    "optical.endpointOdfSplicesPerLink",
+    "boq.minimumDuctCouplers",
+    "boq.ductEntriesPerChamber",
+    "boq.routeMarkersPerCrossing",
+    "boq.minimumRouteMarkers",
+    "boq.maximumPigtailsPerSite",
+  ]);
+
   for (const path of REQUIRED_PARAMETER_PATHS) {
     const parameter = getPathValue(profile, path);
     if (!parameter) {
@@ -122,6 +138,9 @@ export function validateEngineeringRuleProfile(
       continue;
     }
     if (!parameter.unit.trim()) add(path, "Parameter unit is required.");
+    if (integerParameters.has(path) && !Number.isInteger(parameter.value)) {
+      add(path, "This engineering parameter must be an integer.");
+    }
     if (isPositiveParameter(path) && parameter.value <= 0) {
       add(path, "Parameter must be greater than zero.");
     }
@@ -151,6 +170,26 @@ export function validateEngineeringRuleProfile(
     } else {
       add(path, "Parameter is not approved. Candidate or missing values cannot be used in calculations.");
     }
+  }
+
+  const fiberCount = getPathValue(profile, "construction.fiberCount")?.value;
+  const fibersPerTube = getPathValue(profile, "optical.fibersPerTube")?.value;
+  const minSiteDrop = getPathValue(profile, "optical.minimumFibersPerSiteDrop")?.value;
+  const maxSiteDrop = getPathValue(profile, "optical.maximumFibersPerSiteDrop")?.value;
+  const drumLength = getPathValue(profile, "cable.drumLengthMeters")?.value;
+  const drumReserve = getPathValue(profile, "cable.drumSafetyReserveMeters")?.value;
+
+  if (minSiteDrop !== undefined && maxSiteDrop !== undefined && minSiteDrop > maxSiteDrop) {
+    add("optical.minimumFibersPerSiteDrop", "Minimum fibres per site drop cannot exceed the maximum.");
+  }
+  if (fiberCount !== undefined && maxSiteDrop !== undefined && maxSiteDrop > fiberCount) {
+    add("optical.maximumFibersPerSiteDrop", "Maximum fibres per site drop cannot exceed total project fibre count.");
+  }
+  if (fibersPerTube !== undefined && fibersPerTube !== 12) {
+    add("optical.fibersPerTube", "The current fibre colour allocator supports the 12-colour TIA-598 tube sequence only. A different colour plan requires a separate approved allocator.");
+  }
+  if (drumLength !== undefined && drumReserve !== undefined && drumReserve >= drumLength) {
+    add("cable.drumSafetyReserveMeters", "Drum reserve must be smaller than the approved drum length.");
   }
 
   // Ratios represent proportions and must be in the inclusive 0..1 range.
