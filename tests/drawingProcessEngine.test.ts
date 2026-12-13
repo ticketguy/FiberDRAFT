@@ -56,7 +56,7 @@ test("drawing-process model targets accept ordered layers and reject invalid lay
     messages: [
       { role: "user", content: JSON.stringify({ task_type: "drawing_process_plan" }) },
       { role: "assistant", content: JSON.stringify({
-        drawingProcessPlan: {
+        drawingProcessPlans: [{
           layers: [
             { id: "roads", name: "Roads and Geography", order: 1 },
             { id: "route", name: "Fibre Cable Route", order: 2 },
@@ -65,19 +65,30 @@ test("drawing-process model targets accept ordered layers and reject invalid lay
             { index: 0, layerId: "roads", kind: "draw-road" },
             { index: 1, layerId: "route", kind: "draw-route" },
           ],
-        },
+        }],
       }) },
     ],
     metadata: {
       pair_id: "drawing-process-test",
+      project_id: "drawing-process-project",
       task_type: "drawing_process_plan",
+      source_artifact_ids: ["source-1"],
+      target_artifact_ids: ["target-1"],
+      source_artifact_roles: ["design_input"],
+      target_artifact_roles: ["design_output"],
+      target_input_leakage_check: "passed",
+      target_artifact_manifest: [{
+        artifact_id: "target-1",
+        sha256: "target-hash",
+        filename: "approved-output.pdf",
+      }],
     },
   } as unknown as RouteTopologyRow;
 
   assert.doesNotThrow(() => validateFullEngineeringTaskContract(valid));
   const invalid = structuredClone(valid);
   const target = JSON.parse((invalid.messages[1].content as string));
-  target.drawingProcessPlan.operations[1].layerId = "missing-layer";
+  target.drawingProcessPlans[0].operations[1].layerId = "missing-layer";
   invalid.messages[1].content = JSON.stringify(target);
   assert.throws(() => validateFullEngineeringTaskContract(invalid), /unknown layer/i);
 });
