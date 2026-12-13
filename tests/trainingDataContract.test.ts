@@ -16,6 +16,12 @@ import {
 } from "../src/lib/engineeringTrainingPipeline";
 import type { ExtractedSourceDocument } from "../src/lib/routeSourceIngestion";
 
+function messageText(content: string | Array<Record<string, unknown>>): string {
+  if (typeof content === "string") return content;
+  return content.filter((block) => block.type === "text" && typeof block.text === "string")
+    .map((block) => String(block.text)).join("\\n");
+}
+
 function sourceDocument(
   id: string,
   name: string,
@@ -91,8 +97,8 @@ test("full-workflow capture creates planning-only candidates and never places de
   assert.ok(built.rows.every((row) => row.metadata.reviewed_task_scope === false));
 
   for (const row of built.rows) {
-    const prompt = row.messages[0].content;
-    const target = JSON.parse(row.messages[1].content);
+    const prompt = messageText(row.messages[0].content);
+    const target = JSON.parse(messageText(row.messages[1].content));
     assert.ok(prompt.includes("Ogbaku_HLD.kmz"));
     assert.ok(!prompt.includes("Ogbaku_Approved_AsBuilt.vsdx"));
     assert.ok(!prompt.includes("Ogbaku_Approved_AsBuilt.pdf"));
