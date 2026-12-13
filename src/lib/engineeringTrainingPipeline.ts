@@ -1,31 +1,31 @@
-import {
-  BoqReport,
-  CableDrumPlan,
-  EngineeringPackage,
-  NetworkTopologyReport,
-  SheetDescriptor,
-  ValidationReport,
-} from "../types/engineering";
+import type { EngineeringPackage, SheetDescriptor } from "../types/engineering";
 import { buildSheetIndex } from "./kmzParser";
-import {
-  buildNetworkTopologyAndLossBudget,
-  calculateCableAndDrumPlan,
-  generateBoqReport,
-} from "./ospEngineering";
-import { exportPackageSceneGraphJson, validateEngineeringPackage } from "./utmGeometry";
 import type { ExtractedSourceDocument, ScheduleFragment } from "./routeSourceIngestion";
-import { buildRouteTopologyDataset, type PreparedRouteTopologyDataset, type RouteTopologyRow, type RouteTopologySplit, type SourceEvidenceAudit } from "./routeTopologyPipeline";
+import {
+  buildArtifactEvidenceManifest,
+  getArtifactRole,
+  getDesignTargetDocuments,
+  getModelInputDocuments,
+  validateFullWorkflowArtifactRoles,
+} from "./trainingDataContract";
+import {
+  buildRouteTopologyDataset,
+  type PreparedRouteTopologyDataset,
+  type RouteTopologyRow,
+  type RouteTopologySplit,
+  type SourceEvidenceAudit,
+} from "./routeTopologyPipeline";
 
+/**
+ * Only model-planning/interpreting tasks belong in SFT.
+ * Numeric calculations, exact GIS geometry and CAD compilation are deterministic
+ * operations. They are deliberately not assistant targets in v2.
+ */
 export const FULL_ENGINEERING_TASKS = [
-  "full_project_package",
   "project_profile",
-  "asset_schedule",
-  "route_geometry",
-  "cad_sheet_layout",
-  "cable_drum_plan",
-  "network_topology_analysis",
-  "boq_generation",
-  "engineering_qa",
+  "route_topology_plan",
+  "asset_design_plan",
+  "sheet_composition_plan",
 ] as const;
 
 export type FullEngineeringTaskType = typeof FULL_ENGINEERING_TASKS[number];
@@ -45,20 +45,7 @@ export interface FullEngineeringTaskInput {
 export interface FullEngineeringTaskBuild {
   rows: RouteTopologyRow[];
   taskCounts: Record<FullEngineeringTaskType, number>;
-  derived: {
-    sheetIndex: SheetDescriptor[];
-    cableDrumPlan: CableDrumPlan;
-    networkTopology: NetworkTopologyReport;
-    boq: BoqReport;
-    validation: ValidationReport;
-  };
-}
-
-function cleanPackage(pkg: EngineeringPackage): Record<string, unknown> {
-  const cloned = JSON.parse(JSON.stringify(pkg)) as Record<string, unknown>;
-  delete cloned.id;
-  delete cloned.updatedAt;
-  return cloned;
+  sheetIndex: SheetDescriptor[];
 }
 
 function cleanSourceDocument(document: ExtractedSourceDocument): Record<string, unknown> {
@@ -73,41 +60,57 @@ function ensureObject(value: unknown, label: string): Record<string, unknown> {
   return value as Record<string, unknown>;
 }
 
-function createTaskRow(
-  input: FullEngineeringTaskInput,
-  taskType: FullEngineeringTaskType,
-  instruction: string,
-  sourceInput: Record<string, unknown>,
-  target: Record<string, unknown>,
-  sourceFiles: Array<Record<string, unknown>>,
-  geometryIncluded: boolean,
-): RouteTopologyRow {
-  const parsedRevision = Date.parse(input.package.updatedAt || "");
-  const revisionId = Number.isFinite(parsedRevision)
-    ? parsedRevision.toString(36)
-    : String(input.package.revisionLabel || "initial").toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 24);
+function parsedPackageRevision(pkg: EngineeringPackage): string {
+  const timestamp = Date.parse(pkg.updatedAt || "");
+  return Number.isFinite(timestamp)
+    ? timestamp.toString(36)
+    : String(pkg.revisionLabel || "initial").toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 24);
+}
+
+function createTaskRow(args: {
+  input: FullEngineeringTaskInput;
+  taskType: FullEngineeringTaskType;
+  instruction: string;
+  modelInputDocuments: ExtractedSourceDocument[];
+  targetDocuments: ExtractedSourceDocument[];
+  sourceInput: Record<string, unknown>;
+  target: Record<string, unknown>;
+}): RouteTopologyRow {
+  const { input, taskType, instruction, modelInputDocuments, targetDocuments, sourceInput, target } = args;
+  const revisionId = parsedPackageRevision(input.package);
   const pairId = input.projectId + "-" + taskType + "-" + revisionId;
+  const sourceManifest = buildArtifactEvidenceManifest(modelInputDocuments);
+  const targetManifest = buildArtifactEvidenceManifest(targetDocuments);
+  const sourceArtifactIds = modelInputDocuments.map((document) => document.id);
+  const targetArtifactIds = targetDocuments.map((document) => document.id);
+  const targetInputLeakageCheck = sourceArtifactIds.every((id) => !targetArtifactIds.includes(id));
+
+  if (!targetInputLeakageCheck) {
+    throw new Error(pairId + ": an artifact cannot be both model input and design target.");
+  }
+
+  // Only source-side artifacts enter messages. Output drawings are kept as
+  // target evidence in metadata and in the portable source bundle.
+  const prompt = {
+    schema: "fibredraft.full_engineering_task_prompt.v2",
+    task_type: taskType,
+    instruction,
+    project: {
+      project_id: input.projectId,
+      project_name: input.projectName,
+    },
+    source_artifacts: modelInputDocuments.map(cleanSourceDocument),
+    manual_source_transcriptions: input.manualEvidence.filter((fragment) =>
+      modelInputDocuments.some((document) => document.name === fragment.source_file)
+    ),
+    engineering_observations: input.engineeringObservations ?? [],
+    input: sourceInput,
+    response_format: "Return one JSON object matching the task contract. Do not invent coordinates, measurements, chainage, cable quantities, optical-loss values, material quantities, or CAD geometry. Select or describe engineering intent only.",
+  };
+
   return {
     messages: [
-      {
-        role: "user",
-        content: JSON.stringify({
-          schema: "fibredraft.full_engineering_task_prompt.v1",
-          task_type: taskType,
-          instruction,
-          project: {
-            project_id: input.projectId,
-            project_name: input.projectName,
-            design_stage: input.package.meta.stage,
-            fibre_code: input.package.meta.fibreCode,
-          },
-          source_documents: input.sourceDocuments.map(cleanSourceDocument),
-          manual_source_transcriptions: input.manualEvidence,
-          engineering_observations: input.engineeringObservations ?? [],
-          input: sourceInput,
-          response_format: "Return one JSON object matching the required output fields. Do not add commentary.",
-        }),
-      },
+      { role: "user", content: JSON.stringify(prompt) },
       { role: "assistant", content: JSON.stringify(target) },
     ],
     metadata: {
@@ -115,189 +118,73 @@ function createTaskRow(
       project_id: input.projectId,
       project_name: input.projectName,
       task_type: taskType,
-      dataset_version: "full_engineering_workflow_v1",
-      task_schema: "fibredraft.full_engineering_task.v1",
+      dataset_version: "full_engineering_workflow_v2",
+      task_schema: "fibredraft.model_planning_task.v2",
       project_revision_id: revisionId,
-      approval_status: "approved",
-      approved_by: input.reviewer,
-      approved_at: input.approvedAt,
-      source_files: sourceFiles,
-      source_evidence_complete: true,
+      capture_status: "candidate",
+      review_status: "needs_engineering_review",
+      approval_status: "candidate",
+      captured_by: input.reviewer,
+      captured_at: input.approvedAt || new Date().toISOString(),
+      approved_by: null,
+      approved_at: null,
+      source_artifact_manifest: sourceManifest,
+      target_artifact_manifest: targetManifest,
+      source_artifact_ids: sourceArtifactIds,
+      target_artifact_ids: targetArtifactIds,
+      source_artifact_roles: modelInputDocuments.map((document) => getArtifactRole(document)),
+      target_artifact_roles: targetDocuments.map((document) => getArtifactRole(document)),
+      target_input_leakage_check: targetInputLeakageCheck ? "passed" : "failed",
+      source_evidence_complete: false,
+      reviewed_task_scope: false,
+      structural_contract_validation: "pending_export_validation",
+      engineering_validation: "not_run",
       split: input.split,
-      reviewed_active_package: true,
-      geometry_target_included: geometryIncluded,
-      requires_deterministic_engine_validation: geometryIncluded,
     },
   };
 }
 
-/**
- * Turns one engineer-reviewed FiberDraft project into multiple task-specific
- * supervised examples. Geometry and sheet layout are included as model targets;
- * live generated geometry must still pass the deterministic engineering engine.
- */
-export function buildFullEngineeringTaskRows(input: FullEngineeringTaskInput): FullEngineeringTaskBuild {
-  if (!input.projectId.trim() || !input.projectName.trim()) {
-    throw new Error("A stable source project ID and project name are required.");
+function validatePlanningTarget(
+  taskType: FullEngineeringTaskType,
+  target: Record<string, unknown>,
+  pairId: string,
+): void {
+  const fail = (message: string) => { throw new Error(pairId + ": " + message); };
+  if (taskType === "project_profile") {
+    const profile = target.profile;
+    if (!profile || typeof profile !== "object" || Array.isArray(profile) || Object.keys(profile as object).length < 3) {
+      fail("profile must contain a non-empty structured project profile.");
+    }
+  } else if (taskType === "route_topology_plan") {
+    const routes = target.routes;
+    if (!Array.isArray(routes) || routes.length === 0) fail("routes must be a non-empty array.");
+    for (const [index, route] of routes.entries()) {
+      if (!route || typeof route !== "object" ||
+          !String((route as Record<string, unknown>).routeId ?? "").trim() ||
+          !String((route as Record<string, unknown>).aEndSiteId ?? "").trim() ||
+          !String((route as Record<string, unknown>).bEndSiteId ?? "").trim()) {
+        fail("route " + (index + 1) + " must preserve its route ID and directed endpoint site IDs.");
+      }
+    }
+  } else if (taskType === "asset_design_plan") {
+    for (const key of ["sites", "nodes", "crossings", "landmarks"]) {
+      if (!Array.isArray(target[key])) fail(key + " must be an array.");
+    }
+    if ((target.sites as unknown[]).length + (target.nodes as unknown[]).length === 0) {
+      fail("asset design plan cannot contain only empty placeholder arrays.");
+    }
+  } else if (taskType === "sheet_composition_plan") {
+    const sheets = target.sheetDescriptors;
+    if (!Array.isArray(sheets) || sheets.length < 2) fail("sheetDescriptors must contain the cover/legend/map or other project sheet sequence.");
+    const seen = new Set<number>();
+    for (const [index, sheet] of sheets.entries()) {
+      if (!sheet || typeof sheet !== "object") fail("sheet descriptor " + (index + 1) + " must be an object.");
+      const number = Number((sheet as Record<string, unknown>).sheetNumber);
+      if (!Number.isInteger(number) || number < 1 || seen.has(number)) fail("sheet descriptors must have unique positive sheet numbers.");
+      seen.add(number);
+    }
   }
-  if (!input.reviewer.trim()) throw new Error("An engineer/reviewer is required.");
-  if (!input.sourceDocuments.length) {
-    throw new Error("Upload the original source documents before capturing the full engineering workflow.");
-  }
-  if (input.sourceDocuments.some((document) => !document.sha256 || !document.original_file || document.original_file.size === 0)) {
-    throw new Error("Every source document must remain available in the browser archive before it can be included in a training bundle.");
-  }
-  const pkg = input.package;
-  if (!pkg?.meta || !Array.isArray(pkg.routes) || !Array.isArray(pkg.nodes) || !Array.isArray(pkg.sites)) {
-    throw new Error("The active FiberDraft package is incomplete and cannot be captured as a full engineering example.");
-  }
-
-  const packageSnapshot = cleanPackage(pkg);
-  const sourceFiles = input.sourceDocuments.map((document) => ({
-    source_file: document.name,
-    source_format: document.format,
-    sha256: document.sha256,
-    size_bytes: document.size_bytes,
-  }));
-  const cableDrumPlan = calculateCableAndDrumPlan(pkg);
-  const networkTopology = buildNetworkTopologyAndLossBudget(pkg, cableDrumPlan);
-  const boq = generateBoqReport(pkg, cableDrumPlan);
-  const validation = validateEngineeringPackage(pkg);
-  const sheetIndex = buildSheetIndex(pkg);
-  const sceneGraph = JSON.parse(exportPackageSceneGraphJson(pkg)) as Record<string, unknown>;
-  const allSourceDocuments = input.sourceDocuments.map(cleanSourceDocument);
-  const sourceContext = {
-    schema: "fibredraft.full_engineering_source_context.v1",
-    project_profile: {
-      stage: pkg.meta.stage,
-      region: pkg.meta.region,
-      fibre_code: pkg.meta.fibreCode,
-      cable_spec: pkg.meta.cableSpec,
-      hdpe_spec: pkg.meta.hdpeSpec,
-      trench_width_mm: pkg.meta.trenchWidthMm,
-      trench_depth_mm: pkg.meta.trenchDepthMm,
-    },
-    source_documents: allSourceDocuments,
-    manual_source_transcriptions: input.manualEvidence,
-  };
-  const base = { ...input, approvedAt: input.approvedAt || new Date().toISOString() };
-  const rows: RouteTopologyRow[] = [];
-  const taskCounts = Object.fromEntries(FULL_ENGINEERING_TASKS.map((task) => [task, 0])) as Record<FullEngineeringTaskType, number>;
-
-  const add = (
-    task: FullEngineeringTaskType,
-    instruction: string,
-    sourceInput: Record<string, unknown>,
-    target: Record<string, unknown>,
-    geometryIncluded = false,
-  ) => {
-    ensureObject(target, task + " target");
-    rows.push(createTaskRow(base, task, instruction, sourceInput, target, sourceFiles, geometryIncluded));
-    taskCounts[task] += 1;
-  };
-
-  add(
-    "full_project_package",
-    "Create the complete FiberDraft OSP engineering package from the supplied original source documents. Produce the project profile, route schedule, site and asset design, route geometries, sheet-ready engineering data and all project metadata in the FiberDraft EngineeringPackage structure.",
-    sourceContext,
-    { engineeringPackage: packageSnapshot },
-    true,
-  );
-  add(
-    "project_profile",
-    "Extract and structure the correct OSP project profile and drawing metadata from the original project sources.",
-    { source_documents: allSourceDocuments, current_project_context: { project_name: input.projectName, fibre_code: pkg.meta.fibreCode, region: pkg.meta.region } },
-    { meta: pkg.meta as unknown as Record<string, unknown> },
-  );
-  add(
-    "asset_schedule",
-    "Produce the verified engineering asset schedule for this project: routes, tower/ODF sites, handholes, manholes, joint boxes, crossings, landmarks and traced roads. Preserve source identifiers and asset status.",
-    { ...sourceContext, route_geometry: { routeGeometries: pkg.routeGeometries ?? [], polyline: pkg.polyline } },
-    {
-      routes: pkg.routes,
-      sites: pkg.sites,
-      nodes: pkg.nodes,
-      crossings: pkg.crossings,
-      landmarks: pkg.landmarks,
-      tracedRoads: pkg.tracedRoads ?? [],
-    },
-    true,
-  );
-  add(
-    "route_geometry",
-    "Create the complete route geometry and route-leg structure from the named geographic source alignments and the reviewed engineering route endpoints. Preserve disconnected legs independently and use the same coordinate order as the source.",
-    {
-      source_documents: allSourceDocuments,
-      reviewed_route_endpoints: pkg.routes.map((route) => ({
-        routeId: route.routeId,
-        routeName: route.routeName,
-        aEndSiteId: route.aEndSiteId,
-        bEndSiteId: route.bEndSiteId,
-        lengthMeters: route.lengthMeters,
-        routeGeometryId: route.routeGeometryId,
-      })),
-      coordinate_system: pkg.coordinateSystem ?? null,
-    },
-    {
-      polyline: pkg.polyline,
-      routeGeometries: pkg.routeGeometries ?? [],
-    },
-    true,
-  );
-  add(
-    "cad_sheet_layout",
-    "Compile the complete drawing-sheet index and strip-map scene graphs from the approved engineering package. Match the FiberDraft sheet descriptors and scene-graph object layout, including geometry, labels, placement, rotation, matchlines and sheet chainage.",
-    { engineeringPackage: packageSnapshot },
-    {
-      sheetDescriptors: sheetIndex,
-      sheetSceneGraphDocument: sceneGraph,
-    },
-    true,
-  );
-  add(
-    "cable_drum_plan",
-    "Calculate the engineering cable, trench, slack, drum allocation, drum sections and joint-box placement plan from the approved project package and its cable configuration.",
-    { engineeringPackage: packageSnapshot },
-    { cableDrumPlan },
-  );
-  add(
-    "network_topology_analysis",
-    "Produce the network topology report, junction classification, TIA-598 tube/core allocation, splice schedule and optical link-loss budgets using the project package and cable/drum plan.",
-    { engineeringPackage: packageSnapshot, cableDrumPlan },
-    { networkTopologyReport: networkTopology },
-  );
-  add(
-    "boq_generation",
-    "Generate the complete bill of quantities and material take-off from the approved engineering package and calculated cable/drum plan. Preserve item codes, descriptions, specifications, units, quantities and engineering notes.",
-    { engineeringPackage: packageSnapshot, cableDrumPlan },
-    { boqReport: boq },
-  );
-  add(
-    "engineering_qa",
-    "Review the complete engineering package against FiberDraft's deterministic engineering validation rules. Return the validation report and the engineer-recorded QA issues without inventing corrections.",
-    { engineeringPackage: packageSnapshot },
-    {
-      validationReport: validation,
-      qaIssues: pkg.qaIssues,
-      coordinateSystem: pkg.coordinateSystem ?? null,
-      parseDiagnostics: pkg.parseDiagnostics ?? [],
-    },
-    true,
-  );
-
-  const seen = new Set<string>();
-  for (const row of rows) {
-    const pairId = String(row.metadata.pair_id);
-    if (seen.has(pairId)) throw new Error("Duplicate full-workflow task identifier: " + pairId);
-    seen.add(pairId);
-  }
-  return {
-    rows,
-    taskCounts,
-    derived: { sheetIndex, cableDrumPlan, networkTopology, boq, validation },
-  };
 }
-
 
 function parseTaskPayload(row: RouteTopologyRow, role: "user" | "assistant"): Record<string, unknown> {
   const message = row.messages?.find((item) => item.role === role);
@@ -308,79 +195,231 @@ function parseTaskPayload(row: RouteTopologyRow, role: "user" | "assistant"): Re
   try { value = JSON.parse(message.content); } catch {
     throw new Error(String(row.metadata?.pair_id ?? "Unknown row") + ": " + role + " message is not valid JSON.");
   }
-  return ensureObject(value, role + " message");
+  return ensureObject(value, role + " payload");
 }
 
-function hasArray(value: Record<string, unknown>, key: string): boolean {
-  return Array.isArray(value[key]);
-}
+export function validateFullEngineeringTaskContract(row: RouteTopologyRow): void {
+  const pairId = String(row.metadata?.pair_id ?? "Unknown row");
+  const taskType = String(row.metadata?.task_type ?? "") as FullEngineeringTaskType;
+  if (!(FULL_ENGINEERING_TASKS as readonly string[]).includes(taskType)) {
+    throw new Error(pairId + ": unsupported v2 planning task.");
+  }
+  const prompt = parseTaskPayload(row, "user");
+  const target = parseTaskPayload(row, "assistant");
+  if (prompt.task_type !== taskType) throw new Error(pairId + ": prompt and metadata task_type do not match.");
+  validatePlanningTarget(taskType, target, pairId);
 
-function validateFullTaskContract(taskType: FullEngineeringTaskType, target: Record<string, unknown>, pairId: string): void {
-  const fail = (detail: string) => { throw new Error(pairId + ": " + detail); };
-  if (taskType === "full_project_package") {
-    const pkg = target.engineeringPackage;
-    if (!pkg || typeof pkg !== "object" || Array.isArray(pkg)) fail("engineeringPackage must be an object.");
-    const value = pkg as Record<string, unknown>;
-    if (!value.meta || !Array.isArray(value.routes) || !Array.isArray(value.sites) || !Array.isArray(value.nodes)) {
-      fail("engineeringPackage must contain meta, routes, sites and nodes.");
+  const forbiddenKeys = new Set([
+    "lat", "lon", "latitude", "longitude", "polyline", "coordinates", "geometry",
+    "utm_easting", "utm_northing", "easting", "northing", "intervalmeters",
+    "cumulativemeters", "lengthmeters", "borelengthmeters", "chainage", "cablemeters",
+    "totalcablemeters", "loss1310db", "loss1550db", "spliceLossDb".toLowerCase(),
+    "connectorlossdb", "safetymargindb", "quantity",
+  ]);
+  const walk = (value: unknown): void => {
+    if (Array.isArray(value)) { value.forEach(walk); return; }
+    if (!value || typeof value !== "object") return;
+    for (const [key, child] of Object.entries(value as Record<string, unknown>)) {
+      if (forbiddenKeys.has(key.toLowerCase())) {
+        throw new Error(pairId + ": planning target contains deterministic geometry/calculation field '" + key + "'.");
+      }
+      walk(child);
     }
-  } else if (taskType === "project_profile") {
-    if (!target.meta || typeof target.meta !== "object" || Array.isArray(target.meta)) fail("meta must be an object.");
-  } else if (taskType === "asset_schedule") {
-    for (const key of ["routes", "sites", "nodes", "crossings", "landmarks", "tracedRoads"]) {
-      if (!hasArray(target, key)) fail(key + " must be an array.");
-    }
-  } else if (taskType === "route_geometry") {
-    if (!hasArray(target, "polyline") || !hasArray(target, "routeGeometries")) fail("polyline and routeGeometries must be arrays.");
-  } else if (taskType === "cad_sheet_layout") {
-    if (!hasArray(target, "sheetDescriptors")) fail("sheetDescriptors must be an array.");
-    const doc = target.sheetSceneGraphDocument;
-    if (!doc || typeof doc !== "object" || Array.isArray(doc) || !Array.isArray((doc as Record<string, unknown>).sheets)) {
-      fail("sheetSceneGraphDocument.sheets must be an array.");
-    }
-  } else if (taskType === "cable_drum_plan") {
-    const plan = target.cableDrumPlan;
-    if (!plan || typeof plan !== "object" || Array.isArray(plan)) fail("cableDrumPlan must be an object.");
-    const value = plan as Record<string, unknown>;
-    if (!hasArray(value, "drums") || !hasArray(value, "nodeAllocations") || !Number.isFinite(Number(value.totalCableMeters))) {
-      fail("cableDrumPlan must contain drums, nodeAllocations and totalCableMeters.");
-    }
-  } else if (taskType === "network_topology_analysis") {
-    const report = target.networkTopologyReport;
-    if (!report || typeof report !== "object" || Array.isArray(report)) fail("networkTopologyReport must be an object.");
-    const value = report as Record<string, unknown>;
-    if (!hasArray(value, "junctions") || !hasArray(value, "spliceSchedule") || !hasArray(value, "linkBudgets")) {
-      fail("networkTopologyReport must contain junctions, spliceSchedule and linkBudgets.");
-    }
-  } else if (taskType === "boq_generation") {
-    const report = target.boqReport;
-    if (!report || typeof report !== "object" || Array.isArray(report) || !Array.isArray((report as Record<string, unknown>).items)) {
-      fail("boqReport.items must be an array.");
-    }
-  } else if (taskType === "engineering_qa") {
-    const report = target.validationReport;
-    if (!report || typeof report !== "object" || Array.isArray(report) || !Array.isArray((report as Record<string, unknown>).checks)) {
-      fail("validationReport.checks must be an array.");
-    }
-    if (!hasArray(target, "qaIssues")) fail("qaIssues must be an array.");
+  };
+  walk(target);
+
+  const sourceIds = row.metadata.source_artifact_ids;
+  const targetIds = row.metadata.target_artifact_ids;
+  if (!Array.isArray(sourceIds) || sourceIds.length === 0) {
+    throw new Error(pairId + ": source artifact IDs are required.");
+  }
+  if (!Array.isArray(targetIds) || targetIds.length === 0) {
+    throw new Error(pairId + ": approved design-output artifact IDs are required.");
+  }
+  const sourceSet = new Set(sourceIds.map(String));
+  if (targetIds.some((id) => sourceSet.has(String(id)))) {
+    throw new Error(pairId + ": source/target artifact leakage detected.");
+  }
+  if (row.metadata.target_input_leakage_check !== "passed") {
+    throw new Error(pairId + ": target/input leakage check has not passed.");
   }
 }
 
-async function sha256Text(value: string): Promise<string> {
-  const digest = await globalThis.crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
-  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+/**
+ * Captures four model-planning targets from a reviewed package while keeping
+ * deterministic calculations out of assistant replies. The project and source
+ * artifacts are not considered approved merely because capture was requested:
+ * every generated row starts as a candidate and requires task-scoped review.
+ */
+export function buildFullEngineeringTaskRows(input: FullEngineeringTaskInput): FullEngineeringTaskBuild {
+  if (!input.projectId.trim() || !input.projectName.trim()) {
+    throw new Error("A stable source project ID and project name are required.");
+  }
+  if (!input.reviewer.trim()) throw new Error("An engineer/reviewer is required.");
+  const roleCheck = validateFullWorkflowArtifactRoles(input.sourceDocuments);
+  if (roleCheck.errors.length) throw new Error(roleCheck.errors.join("\n"));
+
+  const pkg = input.package;
+  if (!pkg?.meta || !Array.isArray(pkg.routes) || !Array.isArray(pkg.nodes) || !Array.isArray(pkg.sites)) {
+    throw new Error("The active FiberDraft package is incomplete and cannot be captured as a planning example.");
+  }
+  const modelInputDocuments = roleCheck.modelInputs as ExtractedSourceDocument[];
+  const targetDocuments = roleCheck.designTargets as ExtractedSourceDocument[];
+  const sourceContext = {
+    source_alignment_records: modelInputDocuments.flatMap((document) => document.alignments),
+    source_site_identifiers: [...new Set(modelInputDocuments.flatMap((document) => document.named_site_ids))],
+    source_schedule_fragments: modelInputDocuments.flatMap((document) => document.schedules),
+  };
+  const base = { ...input, approvedAt: input.approvedAt || new Date().toISOString() };
+  const sheetIndex = buildSheetIndex(pkg);
+  const taskCounts = Object.fromEntries(FULL_ENGINEERING_TASKS.map((task) => [task, 0])) as Record<FullEngineeringTaskType, number>;
+  const rows: RouteTopologyRow[] = [];
+
+  const add = (
+    taskType: FullEngineeringTaskType,
+    instruction: string,
+    sourceInput: Record<string, unknown>,
+    target: Record<string, unknown>,
+  ) => {
+    ensureObject(target, taskType + " target");
+    const row = createTaskRow({
+      input: base,
+      taskType,
+      instruction,
+      modelInputDocuments,
+      targetDocuments,
+      sourceInput,
+      target,
+    });
+    validateFullPlanningTaskTarget(row);
+    rows.push(row);
+    taskCounts[taskType] += 1;
+  };
+
+  add(
+    "project_profile",
+    "Interpret the supplied project sources and return the project profile fields that are explicitly supported by the evidence. Preserve uncertainty and do not invent missing client, contractor, fibre, cable, duct, or construction specifications.",
+    sourceContext,
+    {
+      profile: {
+        stage: pkg.meta.stage,
+        region: pkg.meta.region,
+        fibreCode: pkg.meta.fibreCode,
+        clientName: pkg.meta.clientName,
+        partnerName: pkg.meta.partnerName,
+        contractorName: pkg.meta.contractorName,
+        cableSpec: pkg.meta.cableSpec,
+        hdpeSpec: pkg.meta.hdpeSpec,
+        trenchDepthMm: pkg.meta.trenchDepthMm,
+        trenchWidthMm: pkg.meta.trenchWidthMm,
+        titleBlockStyle: pkg.meta.titleBlockStyle,
+        draftingStyle: pkg.meta.draftingStyle,
+        nodePrefix: pkg.meta.nodePrefix,
+        distributionStyle: pkg.meta.distributionStyle,
+      },
+    },
+  );
+  add(
+    "route_topology_plan",
+    "Interpret the source route evidence and produce the approved directed route graph. Preserve each independent route leg, endpoint identity, route name, and network relationships. Do not generate coordinates, lengths, chainage, or geometry.",
+    sourceContext,
+    {
+      routes: pkg.routes.map((route) => ({
+        routeId: route.routeId,
+        routeName: route.routeName,
+        aEndSiteId: route.aEndSiteId,
+        bEndSiteId: route.bEndSiteId,
+        cableType: route.cableType,
+        routeGeometryId: route.routeGeometryId,
+      })),
+    },
+  );
+  add(
+    "asset_design_plan",
+    "Interpret the source evidence and return the approved asset-design intent: site roles, chamber/manhole/handhole identities and types, joint locations, crossing methods/specifications, and landmark associations. Do not generate coordinates, chainage, distances, or material quantities.",
+    sourceContext,
+    {
+      sites: pkg.sites.map((site) => ({
+        siteId: site.siteId,
+        displayCode: site.displayCode,
+        role: site.role,
+        hasOdf: site.hasOdf,
+        nearNodeId: site.nearNodeId,
+        assetStatus: site.assetStatus,
+      })),
+      nodes: pkg.nodes.map((node) => ({
+        id: node.id,
+        nodeType: node.nodeType,
+        isJointBox: node.isJointBox,
+        jointCode: node.jointCode,
+        jointSerial: node.jointSerial,
+        roadName: node.roadName,
+        sheetGroup: node.sheetGroup,
+        routeGeometryId: node.routeGeometryId,
+        assetStatus: node.assetStatus,
+      })),
+      crossings: pkg.crossings.map((crossing) => ({
+        id: crossing.id,
+        afterNodeId: crossing.afterNodeId,
+        pvcSpec: crossing.pvcSpec,
+        hdpeSpec: crossing.hdpeSpec,
+        crossingKind: crossing.crossingKind,
+        method: crossing.method,
+        sleeve: crossing.sleeve,
+        assetStatus: crossing.assetStatus,
+      })),
+      landmarks: pkg.landmarks.map((landmark) => ({
+        id: landmark.id,
+        name: landmark.name,
+        category: landmark.category,
+        nearNodeId: landmark.nearNodeId,
+        side: landmark.side,
+        confirmed: landmark.confirmed,
+        assetStatus: landmark.assetStatus,
+      })),
+    },
+  );
+  add(
+    "sheet_composition_plan",
+    "Describe the approved drawing package structure: sheet sequence, sheet types, titles, strip-map grouping, and continuation/matchline relationships. Do not reproduce scene-graph coordinates or CAD object placements; FiberDraft's deterministic renderer compiles those.",
+    { ...sourceContext, approved_drawing_artifacts: targetDocuments.map((document) => ({ name: document.name, format: document.format, sha256: document.sha256 })) },
+    {
+      sheetDescriptors: sheetIndex.map((sheet) => ({
+        sheetNumber: sheet.sheetNumber,
+        totalSheets: sheet.totalSheets,
+        kind: sheet.kind,
+        title: sheet.title,
+        subtitle: sheet.subtitle,
+        stripGroupIndex: sheet.stripGroupIndex,
+        matchIn: sheet.matchIn,
+        matchOut: sheet.matchOut,
+      })),
+    },
+  );
+
+  const seen = new Set<string>();
+  for (const row of rows) {
+    const pairId = String(row.metadata.pair_id);
+    if (seen.has(pairId)) throw new Error("Duplicate full-workflow task identifier: " + pairId);
+    seen.add(pairId);
+  }
+  return { rows, taskCounts, sheetIndex };
+}
+
+/** Alias retained for the capture builder's internal structural check. */
+function validateFullPlanningTaskTarget(row: RouteTopologyRow): void {
+  validateFullEngineeringTaskContract(row);
 }
 
 /**
- * Prepares a mixed-task dataset. Route-topology rows keep their detailed
- * source audit; full-engineering rows use their task-specific output contracts.
- * Every task from one project is kept in the same project-level data split.
+ * Prepares a mixed v2 dataset. Legacy route-topology extraction rows remain
+ * supported, while new full-workflow rows must have passed task-scoped review.
  */
 export async function buildEngineeringTrainingDataset(
   sourceSplits: Record<RouteTopologySplit, RouteTopologyRow[]>,
   options: { requireCompleteEvidence?: boolean } = {},
 ): Promise<PreparedRouteTopologyDataset> {
-  const taskSplits: Record<RouteTopologySplit, Record<FullEngineeringTaskType, number>> = {
+  const taskCounts: Record<RouteTopologySplit, Record<FullEngineeringTaskType, number>> = {
     train: Object.fromEntries(FULL_ENGINEERING_TASKS.map((task) => [task, 0])) as Record<FullEngineeringTaskType, number>,
     validation: Object.fromEntries(FULL_ENGINEERING_TASKS.map((task) => [task, 0])) as Record<FullEngineeringTaskType, number>,
     test: Object.fromEntries(FULL_ENGINEERING_TASKS.map((task) => [task, 0])) as Record<FullEngineeringTaskType, number>,
@@ -409,35 +448,45 @@ export async function buildEngineeringTrainingDataset(
       }
 
       if (taskType === "hld_to_lld" || taskType === "model_inference_review") {
+        if (!Array.isArray(metadata.source_artifact_roles) || metadata.source_artifact_roles.length === 0) {
+          throw new Error(pairId + ": source artifact roles are missing. Re-capture this legacy row after classifying its files.");
+        }
+        if (metadata.source_artifact_roles.some((role: unknown) => !["design_input", "change_request", "survey_evidence", "reference_standard"].includes(String(role)))) {
+          throw new Error(pairId + ": output/reference artifacts must not be included in an HLD-to-LLD model input.");
+        }
         routeSplits[split].push(row);
         continue;
       }
+
       if (!(FULL_ENGINEERING_TASKS as readonly string[]).includes(taskType)) {
-        throw new Error(pairId + ": unsupported full-workflow task_type '" + taskType + "'.");
+        throw new Error(pairId + ": unsupported task_type '" + taskType + "'. Legacy numeric calculation targets must not be used for v2 SFT.");
       }
       if (!Array.isArray(row.messages) || row.messages.length !== 2 ||
           row.messages[0]?.role !== "user" || row.messages[1]?.role !== "assistant") {
         throw new Error(pairId + ": expected exactly one user message and one assistant target.");
       }
-      if (metadata.approval_status !== "approved" || metadata.source_evidence_complete !== true) {
-        throw new Error(pairId + ": only approved, source-complete engineering targets can be exported.");
+      if (metadata.approval_status !== "approved" ||
+          metadata.source_evidence_complete !== true ||
+          metadata.reviewed_task_scope !== true ||
+          !String(metadata.approved_by ?? "").trim() ||
+          !String(metadata.approved_at ?? "").trim()) {
+        throw new Error(pairId + ": candidate rows require explicit task-scoped engineer review before export.");
       }
+      validateFullEngineeringTaskContract(row);
       const prompt = parseTaskPayload(row, "user");
       const target = parseTaskPayload(row, "assistant");
       if (prompt.task_type !== taskType) throw new Error(pairId + ": prompt task_type does not match metadata.");
-      validateFullTaskContract(taskType as FullEngineeringTaskType, target, pairId);
       genericSplits[split].push({
         ...row,
         metadata: {
           ...metadata,
-          dataset_version: "full_engineering_workflow_v1",
-          model_supervision_schema: "fibredraft.full_engineering_task.v1",
-          geometry_policy: metadata.geometry_target_included === true
-            ? "supervised_geometry_with_deterministic_engine_validation"
-            : "structured_engineering_output",
+          dataset_version: "full_engineering_workflow_v2",
+          model_supervision_schema: "fibredraft.model_planning_task.v2",
+          deterministic_calculation_targets_included: false,
         },
       });
-      taskSplits[split][taskType as FullEngineeringTaskType] += 1;
+      taskCounts[split][taskType as FullEngineeringTaskType] += 1;
+      void target;
     }
   }
 
@@ -455,19 +504,21 @@ export async function buildEngineeringTrainingDataset(
     for (const row of genericSplits[split]) {
       const metadata = row.metadata;
       const taskType = String(metadata.task_type);
-      const stubAudit: SourceEvidenceAudit = {
-        schema: "fibredraft.engineering_task_approval_audit.v1",
+      const audit: SourceEvidenceAudit = {
+        schema: "fibredraft.engineering_task_approval_audit.v2",
         model_target_fields: {
           nodeDesigns: [],
           routeUpdates: [],
-          intermediateSites: { present_in_source: true },
+          intermediateSites: { present_in_source: false },
         },
         derived_qa_excluded_from_model: {
           task_type: taskType,
           reviewer_approval_recorded: true,
-          source_manifest_present: Array.isArray(metadata.source_files) && metadata.source_files.length > 0,
-          geometry_target_included: metadata.geometry_target_included === true,
-          deterministic_engine_validation_required: metadata.requires_deterministic_engine_validation === true,
+          engineer_reviewed_task_scope: true,
+          source_artifact_manifest_present: Array.isArray(metadata.source_artifact_manifest) && metadata.source_artifact_manifest.length > 0,
+          target_artifact_manifest_present: Array.isArray(metadata.target_artifact_manifest) && metadata.target_artifact_manifest.length > 0,
+          target_input_leakage_check: metadata.target_input_leakage_check === "passed",
+          deterministic_calculation_targets_included: false,
         },
         complete: true,
       };
@@ -476,7 +527,7 @@ export async function buildEngineeringTrainingDataset(
         project_id: String(metadata.project_id),
         split,
         complete: true,
-        audit: stubAudit,
+        audit,
       });
     }
   }
@@ -494,9 +545,9 @@ export async function buildEngineeringTrainingDataset(
   const allTaskCounts = Object.fromEntries(FULL_ENGINEERING_TASKS.map((task) => [
     task,
     {
-      train: taskSplits.train[task] + routeSplits.train.filter((row) => row.metadata.task_type === task).length,
-      validation: taskSplits.validation[task] + routeSplits.validation.filter((row) => row.metadata.task_type === task).length,
-      test: taskSplits.test[task] + routeSplits.test.filter((row) => row.metadata.task_type === task).length,
+      train: taskCounts.train[task],
+      validation: taskCounts.validation[task],
+      test: taskCounts.test[task],
     },
   ]));
   allTaskCounts["hld_to_lld"] = {
@@ -505,33 +556,39 @@ export async function buildEngineeringTrainingDataset(
     test: routeSplits.test.length,
   };
   const manifest = {
-    dataset: "FiberDraft Full Engineering Workflow v1",
-    schema: "fibredraft.full_engineering_task.v1",
+    dataset: "FiberDraft Model Planning Workflow v2",
+    schema: "fibredraft.model_planning_task.v2",
     task_types: ["hld_to_lld", ...FULL_ENGINEERING_TASKS],
     task_counts: allTaskCounts,
     example_counts: { train: splits.train.length, validation: splits.validation.length, test: splits.test.length },
     project_groups: projectGroups,
     project_assignments: Object.fromEntries(projectAssignments),
     project_leakage_prevented: true,
-    engineering_target_validation: "passed",
-    source_evidence_normalization: "source_preserved_per_task",
     source_evidence_complete_examples: audits.filter((item) => item.complete).length,
     source_evidence_incomplete_examples: audits.filter((item) => !item.complete).length,
-    source_evidence_audit_file: "source_evidence_audit.json",
     split_sha256: hashes,
-    geometry_supervision: {
-      included: true,
-      task_types: ["full_project_package", "asset_schedule", "route_geometry", "cad_sheet_layout", "engineering_qa"],
-      policy: "Model geometry is supervised from reviewed engineering outputs; generated geometry remains subject to FiberDraft deterministic coordinate, chainage and CAD validation before use.",
-    },
-    deterministic_outputs: ["cable_drum_plan", "network_topology_analysis", "boq_generation", "engineering_qa"],
+    deterministic_tools: [
+      "crs_and_route_geometry",
+      "chainage_and_asset_geometry",
+      "cable_and_drum_calculation",
+      "network_topology_and_splice_allocation",
+      "optical_link_budget",
+      "boq_material_takeoff",
+      "cad_sheet_compilation",
+      "engineering_qa",
+    ],
     policy: {
-      only_engineer_approved_labels_are_exported: true,
-      original_source_files_are_preserved: true,
+      only_engineer_approved_task_scopes_are_exported: true,
+      output_artifacts_are_never_model_inputs: true,
+      numeric_engineering_calculations_are_not_sft_targets: true,
       project_level_train_validation_test_isolation: true,
-      derived_engineering_calculations_are_recorded_as_supervised_targets: true,
-      held_out_projects_must_not_be_moved_into_training: true,
+      candidate_rows_are_excluded: true,
     },
   };
   return { splits, audit: audits, manifest, errors: [] };
+}
+
+async function sha256Text(value: string): Promise<string> {
+  const digest = await globalThis.crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }
