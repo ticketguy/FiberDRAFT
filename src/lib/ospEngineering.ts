@@ -15,8 +15,10 @@ import {
   SpliceScheduleEntry,
   TopologyJunction,
   EngineeringCalculationProvenance,
+  FiberCoreRange,
 } from '../types/engineering';
 import { requireApprovedEngineeringRuleProfile } from './engineeringRuleProfiles';
+import { validateFiberAllocationPlan, validateRoadSurfaceSections, buildSurfaceReinstatementBoqItems } from './ospDesignEvidence';
 import { haversineMeters } from './kmzParser';
 import { projectPointOntoRoute } from './utmGeometry';
 
@@ -512,10 +514,12 @@ export function buildNetworkTopologyAndLossBudget(
   const plan = existingPlan || calculateCableAndDrumPlan(pkg);
   const fiberCount = rules.construction.fiberCount;
   if (pkg.sites.length === 0) throw new Error('Optical topology analysis requires explicit ODF/site records.');
-  if (rules.optical.minimumFibersPerSiteDrop > rules.optical.maximumFibersPerSiteDrop) {
-    throw new Error('Rule profile minimum fibre drop cannot exceed maximum fibre drop.');
-  }
   if (pkg.routes.length === 0) throw new Error('Optical topology analysis requires approved route records.');
+  const fibrePlan = pkg.fiberAllocationPlan;
+  const fibrePlanErrors = validateFiberAllocationPlan(pkg, fibrePlan, fiberCount);
+  if (fibrePlanErrors.length) {
+    throw new Error('Optical analysis is blocked by the reviewed fibre/splice plan:\\n' + fibrePlanErrors.join('\\n'));
+  }
   const siteById = new Map(pkg.sites.map((site) => [site.siteId, site]));
   for (const route of pkg.routes) {
     if (!route.routeGeometryId || !pkg.routeGeometries?.some((geometry) => geometry.id === route.routeGeometryId)) {
@@ -630,84 +634,54 @@ export function buildNetworkTopologyAndLossBudget(
     topologyType = 'MULTI_SEGMENT';
   }
 
-  // 2. Build TIA-598 Fiber Core Allocation & Splice Schedule
+  // 2. Read the exact engineer-approved fibre/site allocations and splice events.
   const spliceSchedule: SpliceScheduleEntry[] = [];
-  const odfSites = pkg.sites.filter((site) => site.hasOdf);
-  if (odfSites.length === 0 || odfSites.length > fiberCount) {
-    throw new Error('The number of explicitly designated ODF sites must be between one and the approved fibre count.');
-  }
-  if (rules.optical.minimumFibersPerSiteDrop > fiberCount ||
-      rules.optical.maximumFibersPerSiteDrop > fiberCount) {
-    throw new Error('Approved site-drop fibre allocation exceeds the available fibre count.');
-  }
-  const baseFibersPerSite = Math.floor(fiberCount / odfSites.length);
-  const remainingFibers = fiberCount % odfSites.length;
-  const assignedRanges: Array<{ site: TowerSite; fiberStart: number; fiberEnd: number }> = [];
-  let nextFiber = 1;
-  for (let index = 0; index < odfSites.length; index++) {
-    const siteFiberCount = baseFibersPerSite + (index < remainingFibers ? 1 : 0);
-    if (siteFiberCount < rules.optical.minimumFibersPerSiteDrop ||
-        siteFiberCount > rules.optical.maximumFibersPerSiteDrop) {
-      throw new Error(
-        'The approved fibre drop limits cannot distribute ' + fiberCount +
-        ' fibres across ' + odfSites.length + ' ODF sites. Revise the site plan or approved drop limits.'
-      );
-    }
-    assignedRanges.push({
-      site: odfSites[index],
-      fiberStart: nextFiber,
-      fiberEnd: nextFiber + siteFiberCount - 1,
-    });
-    nextFiber += siteFiberCount;
-  }
-  if (nextFiber !== fiberCount + 1) {
-    throw new Error('The ODF fibre allocation did not account for every approved fibre core.');
-  }
+  const siteFiberAllocations = fibrePlan!.allocations;
 
-  for (const { site, fiberStart, fiberEnd } of assignedRanges) {
-    let cursor = fiberStart;
-    while (cursor <= fiberEnd) {
-      const tubeIndex = Math.floor((cursor - 1) / rules.optical.fibersPerTube);
-      const tubeStart = tubeIndex * rules.optical.fibersPerTube + 1;
-      const tubeEnd = Math.min(fiberCount, (tubeIndex + 1) * rules.optical.fibersPerTube);
-      const rangeEnd = Math.min(fiberEnd, tubeEnd);
-      const startColor = TIA_598_COLORS[(cursor - tubeStart) % TIA_598_COLORS.length].name;
-      const endColor = TIA_598_COLORS[(rangeEnd - tubeStart) % TIA_598_COLORS.length].name;
-      spliceSchedule.push({
-        locationId: site.siteId,
-        locationType: 'ODF_SITE',
-        label: `${site.siteId} (${site.role} · ODF Port ${site.port})`,
-        tubeNumber: tubeIndex + 1,
-        tubeColor: TIA_598_COLORS[tubeIndex % TIA_598_COLORS.length].name,
-        fiberStart: cursor,
-        fiberEnd: rangeEnd,
-        fiberColorRange: `${startColor}–${endColor}`,
-        action: site.role === 'INTERMEDIATE' ? 'BRANCH_DROP' : 'TERMINATE_ODF',
-        spliceCount: rangeEnd - cursor + 1,
-      });
-      cursor = rangeEnd + 1;
-    }
-  }
-
-  const jointNodeIds = new Set([
-    ...pkg.nodes.filter((node) => node.isJointBox).map((node) => node.id),
-    ...plan.nodeAllocations.filter((allocation) => allocation.isJointBox).map((allocation) => allocation.nodeId),
-  ]);
-  const jointNodes = pkg.nodes.filter((node) => jointNodeIds.has(node.id));
-  jointNodes.forEach((jn) => {
+  for (const event of fibrePlan!.spliceEvents) {
+    const site = event.locationType === 'ODF_SITE'
+      ? pkg.sites.find((item) => item.siteId === event.locationId)
+      : undefined;
+    const node = event.locationType === 'JOINT_BOX'
+      ? pkg.nodes.find((item) => item.id === event.locationId)
+      : undefined;
+    const label = site
+      ? site.siteId + ' (' + site.role + ' · ODF Port ' + site.port + ')'
+      : node
+        ? node.id + ' · ' + (node.jointCode || 'JO') + ' (' + node.roadName + ')'
+        : event.locationId;
+    const firstCore = Math.min(...event.fiberRanges.map((range) => range.start));
+    const lastCore = Math.max(...event.fiberRanges.map((range) => range.end));
+    const firstTube = Math.floor((firstCore - 1) / rules.optical.fibersPerTube) + 1;
+    const lastTube = Math.floor((lastCore - 1) / rules.optical.fibersPerTube) + 1;
+    const tubeColors = [...new Set(Array.from(
+      { length: lastTube - firstTube + 1 },
+      (_, index) => TIA_598_COLORS[(firstTube + index - 1) % TIA_598_COLORS.length].name
+    ))];
+    const action: SpliceScheduleEntry['action'] =
+      event.operation === 'ODF_TERMINATION' ? 'TERMINATE_ODF' :
+      event.operation === 'BRANCH_DROP' ? 'BRANCH_DROP' : 'STRAIGHT_SPLICE';
+    const rangeLabel = event.fiberRanges.map((range) => range.start === range.end
+      ? String(range.start)
+      : range.start + '–' + range.end
+    ).join(', ');
     spliceSchedule.push({
-      locationId: jn.id,
-      locationType: 'JOINT_BOX',
-      label: `${jn.id} · ${jn.jointCode || 'JO'} (${jn.roadName})`,
-      tubeNumber: 1,
-      tubeColor: `Tubes 1–${tubeCount}`,
-      fiberStart: 1,
-      fiberEnd: fiberCount,
-      fiberColorRange: 'All Cores (1:1 Straight)',
-      action: 'STRAIGHT_SPLICE',
-      spliceCount: fiberCount,
+      routeId: event.routeId,
+      locationId: event.locationId,
+      locationType: event.locationType,
+      label,
+      tubeNumber: firstTube,
+      tubeColor: tubeColors.join(', '),
+      fiberStart: firstCore,
+      fiberEnd: lastCore,
+      fiberRanges: event.fiberRanges.map((range) => ({ ...range })),
+      fiberColorRange: rangeLabel,
+      action,
+      spliceCount: event.spliceCount,
+      sleeveCount: event.sleeveCount,
+      pigtailCount: event.pigtailCount,
     });
-  });
+  }
 
   // 3. Optical link budgets use only the approved project profile.
   const routeGeometryTrenchTotals = new Map<string, number>();
@@ -720,9 +694,11 @@ export function buildNetworkTopologyAndLossBudget(
   }
 
   const linkBudgets: OpticalLinkBudget[] = pkg.routes.map((r) => {
-    const legJoints = pkg.nodes.filter(
-      (node) => node.isJointBox && node.routeGeometryId === r.routeGeometryId
-    ).length;
+    const routeSpliceEvents = fibrePlan!.spliceEvents.filter((event) => event.routeId === r.routeId);
+    const routeSpliceCount = routeSpliceEvents.reduce((sum, event) => sum + event.spliceCount, 0);
+    const legJoints = new Set(routeSpliceEvents
+      .filter((event) => event.locationType === 'JOINT_BOX')
+      .map((event) => event.locationId)).size;
     const geometryCableMeters = plan.routeCableLengths[r.routeGeometryId!];
     const geometryTrenchMeters = routeGeometryTrenchTotals.get(r.routeGeometryId!);
     if (geometryCableMeters === undefined || geometryTrenchMeters === undefined || geometryTrenchMeters <= 0) {
@@ -737,7 +713,7 @@ export function buildNetworkTopologyAndLossBudget(
 
     const fiberLoss1310 = Number((cableKm * rules.optical.attenuation1310DbPerKm).toFixed(2));
     const fiberLoss1550 = Number((cableKm * rules.optical.attenuation1550DbPerKm).toFixed(2));
-    const spliceCount = legJoints + rules.optical.endpointOdfSplicesPerLink;
+    const spliceCount = routeSpliceCount;
     const spliceLoss = Number((spliceCount * rules.optical.spliceLossDb).toFixed(2));
     const connectorLoss = Number((connectorPairs * rules.optical.connectorLossDb).toFixed(2));
 
@@ -753,6 +729,7 @@ export function buildNetworkTopologyAndLossBudget(
       trenchMeters: r.lengthMeters,
       cableMeters,
       jointCount: legJoints,
+      spliceCount: routeSpliceCount,
       connectorPairs,
       loss1310Db: total1310,
       loss1550Db: total1550,
@@ -780,6 +757,7 @@ export function buildNetworkTopologyAndLossBudget(
     fiberCount,
     tubeCount,
     junctions,
+    siteFiberAllocations,
     spliceSchedule,
     linkBudgets,
   };
