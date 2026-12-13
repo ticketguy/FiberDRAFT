@@ -593,11 +593,15 @@ export default function App() {
 
   // --- Milestone 2 & 3 Deterministic Engineering Handlers ---
   const handleApplyCableDrumPlan = (config: CableCalculatorConfig) => {
-    const { pkg: nextPkg, plan } = applyCableDrumPlanToPackage(pkg, config);
-    commitPackageChange(
-      nextPkg,
-      `Applied cable & drum plan: ${plan.totalCableMeters.toLocaleString()}m cable across ${plan.drumsRequired} drum(s) with ${plan.predictedJointCount} Joint Box(es).`
-    );
+    try {
+      const { pkg: nextPkg, plan } = applyCableDrumPlanToPackage(pkg, config);
+      commitPackageChange(
+        nextPkg,
+        `Applied profile-backed cable & drum plan: ${plan.totalCableMeters.toLocaleString()}m cable across ${plan.drumsRequired} drum(s) with ${plan.predictedJointCount} Joint Box(es).`
+      );
+    } catch (error) {
+      setErrorMessage(error instanceof Error ? error.message : String(error));
+    }
   };
 
   const handleApplySurveyDiff = (report: SurveyDiffReport) => {
@@ -1229,16 +1233,20 @@ export default function App() {
   };
 
   const handleExportDxf = () => {
-    const plan = calculateCableAndDrumPlan(pkg);
-    const dxf = exportPackageToDxf(pkg, plan);
-    const blob = new Blob([dxf], { type: 'application/dxf;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${(pkg.meta.fibreCode || pkg.meta.projectTitle).replace(/\s+/g, '_')}_${pkg.meta.stage}.dxf`;
-    a.click();
-    URL.revokeObjectURL(url);
-    setStatusMessage('Exported layered metric AutoCAD (.dxf) file in UTM coordinates.');
+    try {
+      const plan = calculateCableAndDrumPlan(pkg);
+      const dxf = exportPackageToDxf(pkg, plan);
+      const blob = new Blob([dxf], { type: 'application/dxf;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${(pkg.meta.fibreCode || pkg.meta.projectTitle).replace(/\s+/g, '_')}_${pkg.meta.stage}.dxf`;
+      a.click();
+      URL.revokeObjectURL(url);
+      setStatusMessage('Exported profile-backed metric AutoCAD (.dxf) file in UTM coordinates.');
+    } catch (error) {
+      setErrorMessage(error instanceof Error ? error.message : String(error));
+    }
   };
 
   const editCallbacks: StripCanvasEditCallbacks = useMemo(
