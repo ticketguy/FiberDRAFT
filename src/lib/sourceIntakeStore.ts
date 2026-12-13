@@ -56,8 +56,14 @@ export function sourceProjectIdForPackage(pkg: EngineeringPackage): string {
 
 export async function listSourceArtifactsForPackage(pkg: EngineeringPackage): Promise<SourceArtifactRegistryEntry[]> {
   const project = await getSourceProject(sourceProjectIdForPackage(pkg));
+  const evidenceRoles = new Set<SourceArtifactRole>([
+    "design_input",
+    "change_request",
+    "survey_evidence",
+    "reference_standard",
+  ]);
   return (project?.source_documents ?? [])
-    .filter((document) => document.artifactRole && document.artifactRole !== "unassigned")
+    .filter((document) => document.artifactRole && evidenceRoles.has(document.artifactRole))
     .map((document) => ({
       id: document.id,
       name: document.name,
