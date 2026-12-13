@@ -618,24 +618,28 @@ export function buildNetworkTopologyAndLossBudget(
       rules.optical.maximumFibersPerSiteDrop > fiberCount) {
     throw new Error('Approved site-drop fibre allocation exceeds the available fibre count.');
   }
-  const dropFibersPerSite = Math.min(
-    rules.optical.maximumFibersPerSiteDrop,
-    Math.max(rules.optical.minimumFibersPerSiteDrop, Math.floor(fiberCount / odfSites.length))
-  );
-  const assignedRanges = odfSites.map((site, index) => ({
-    site,
-    fiberStart: index * dropFibersPerSite + 1,
-    fiberEnd: index === odfSites.length - 1
-      ? fiberCount
-      : Math.min(fiberCount, (index + 1) * dropFibersPerSite),
-  }));
-  const assignedTotal = assignedRanges.reduce(
-    (sum, range) => sum + Math.max(0, range.fiberEnd - range.fiberStart + 1),
-    0
-  );
-  if (assignedTotal !== fiberCount ||
-      assignedRanges.some((range) => range.fiberStart > range.fiberEnd)) {
-    throw new Error('The approved per-site fibre drop rules cannot allocate every fibre exactly once. Adjust the rule profile or ODF/site plan.');
+  const baseFibersPerSite = Math.floor(fiberCount / odfSites.length);
+  const remainingFibers = fiberCount % odfSites.length;
+  const assignedRanges: Array<{ site: TowerSite; fiberStart: number; fiberEnd: number }> = [];
+  let nextFiber = 1;
+  for (let index = 0; index < odfSites.length; index++) {
+    const siteFiberCount = baseFibersPerSite + (index < remainingFibers ? 1 : 0);
+    if (siteFiberCount < rules.optical.minimumFibersPerSiteDrop ||
+        siteFiberCount > rules.optical.maximumFibersPerSiteDrop) {
+      throw new Error(
+        'The approved fibre drop limits cannot distribute ' + fiberCount +
+        ' fibres across ' + odfSites.length + ' ODF sites. Revise the site plan or approved drop limits.'
+      );
+    }
+    assignedRanges.push({
+      site: odfSites[index],
+      fiberStart: nextFiber,
+      fiberEnd: nextFiber + siteFiberCount - 1,
+    });
+    nextFiber += siteFiberCount;
+  }
+  if (nextFiber !== fiberCount + 1) {
+    throw new Error('The ODF fibre allocation did not account for every approved fibre core.');
   }
 
   for (const { site, fiberStart, fiberEnd } of assignedRanges) {
