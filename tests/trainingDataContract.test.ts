@@ -172,7 +172,7 @@ test("planning target validation rejects empty placeholder targets and determini
   assert.throws(() => validateFullEngineeringTaskContract(badRouteRow), /non-empty array/);
 
   const calculationRow = structuredClone(routeRow);
-  const badTarget = JSON.parse(calculationRow.messages[1].content);
+  const badTarget = JSON.parse(messageText(calculationRow.messages[1].content));
   badTarget.totalCableMeters = 12345;
   calculationRow.messages[1].content = JSON.stringify(badTarget);
   assert.throws(() => validateFullEngineeringTaskContract(calculationRow), /deterministic geometry\/calculation field/);
