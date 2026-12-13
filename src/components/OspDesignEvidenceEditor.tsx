@@ -78,10 +78,6 @@ function parseRanges(text: string): FiberCoreRange[] {
   });
 }
 
-function rangeCount(ranges: FiberCoreRange[]): number {
-  return ranges.reduce((sum, range) => sum + range.end - range.start + 1, 0);
-}
-
 function evidenceFor(
   artifact: SourceArtifactRegistryEntry | undefined,
   sourceRef: string,
@@ -314,6 +310,8 @@ export const OspDesignEvidenceEditor: React.FC<Props> = ({ pkg, onUpdatePackage 
   const saveSurfaceCandidate = () => {
     setError("");
     try {
+      const profile = pkg.engineeringRuleProfile;
+      if (!profile) throw new Error("An approved project rule profile is required before road-surface evidence can be saved.");
       const sections: RoadSurfaceSection[] = surfaceRows.map((row) => {
         const start = Number(row.chainageStartMeters);
         const end = Number(row.chainageEndMeters);
@@ -329,6 +327,8 @@ export const OspDesignEvidenceEditor: React.FC<Props> = ({ pkg, onUpdatePackage 
           id: row.id,
           routeId: row.routeId,
           routeGeometryId: routeGeometryIdFor(row.routeId),
+          ruleProfileId: profile.profileId,
+          ruleProfileVersion: profile.version,
           chainageStartMeters: start,
           chainageEndMeters: end,
           surfaceType: row.surfaceType,
@@ -441,14 +441,14 @@ export const OspDesignEvidenceEditor: React.FC<Props> = ({ pkg, onUpdatePackage 
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h4 className="text-xs font-bold text-slate-900">B. Explicit splice events</h4>
-            <p className="text-[10px] text-slate-500">Splice count is derived only from each event's stated fibre ranges; sleeve and pigtail counts are explicit inputs.</p>
+            <p className="text-[10px] text-slate-500">Fibre ranges, splice count, sleeve count and pigtail count are separate engineer-reviewed inputs; none is inferred from another.</p>
           </div>
           <button type="button" onClick={addSpliceEvent} disabled={!routes.length} className="rounded-md border border-slate-300 px-3 py-2 text-[11px] font-semibold disabled:opacity-40">Add splice event</button>
         </div>
         {spliceRows.map((row) => {
           const locationOptions = row.locationType === "ODF_SITE" ? odfSites.map((site) => site.siteId) : nodes.map((node) => node.id);
           return (
-            <div key={row.id} className="grid grid-cols-1 gap-2 rounded-md border border-slate-200 p-3 md:grid-cols-8">
+            <div key={row.id} className="grid grid-cols-1 gap-2 rounded-md border border-slate-200 p-3 md:grid-cols-9">
               <select className="rounded border px-2 py-1 text-xs" value={row.routeId} onChange={(event) => updateSplice(row.id, { routeId: event.target.value })}>
                 <option value="">Route</option>{routes.map((route) => <option key={route.routeId} value={route.routeId}>{route.routeId}</option>)}
               </select>
@@ -469,7 +469,7 @@ export const OspDesignEvidenceEditor: React.FC<Props> = ({ pkg, onUpdatePackage 
                 <input type="number" min={0} className="min-w-0 flex-1 rounded border px-2 py-1 text-xs" value={row.pigtailCount} onChange={(event) => updateSplice(row.id, { pigtailCount: event.target.value })} placeholder="Pigtails" />
                 <button type="button" onClick={() => setSpliceRows((previous) => previous.filter((item) => item.id !== row.id))} className="rounded border border-red-200 px-2 text-xs text-red-700">×</button>
               </div>
-              <div className="md:col-span-7 text-[10px] text-slate-500">{row.note}</div>
+              <div className="md:col-span-9 text-[10px] text-slate-500">{row.note}</div>
             </div>
           );
         })}
