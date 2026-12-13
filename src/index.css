@@ -168,9 +168,21 @@
   background: rgba(255, 255, 255, 0.32);
 }
 
-/* Multi-page vector landscape PDF print layout */
+/* Multi-page vector landscape PDF print layout. A3 is the standard default. */
 @page {
   size: A3 landscape;
+  margin: 0;
+}
+@page a3 {
+  size: A3 landscape;
+  margin: 0;
+}
+@page a2 {
+  size: A2 landscape;
+  margin: 0;
+}
+@page a4 {
+  size: A4 landscape;
   margin: 0;
 }
 
@@ -197,6 +209,7 @@
   }
 
   .print-sheet {
+    page: a3;
     width: 420mm !important;
     height: 297mm !important;
     page-break-after: always !important;
@@ -210,6 +223,18 @@
     align-items: center !important;
     justify-content: center !important;
     background: #ffffff !important;
+  }
+
+  .print-sheet--a2 {
+    page: a2;
+    width: 594mm !important;
+    height: 420mm !important;
+  }
+
+  .print-sheet--a4 {
+    page: a4;
+    width: 297mm !important;
+    height: 210mm !important;
   }
 
   .print-sheet:last-child {
