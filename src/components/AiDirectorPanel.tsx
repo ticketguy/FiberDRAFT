@@ -9,6 +9,7 @@ import {
   Sparkles,
   Trash2,
   Upload,
+  X,
 } from 'lucide-react';
 import {
   CableCalculatorConfig,
@@ -78,6 +79,7 @@ interface AiDirectorPanelProps {
   onDeleteSavedProject: (projectId: string) => void;
   onChangeStage: (stage: DesignStage) => void;
   onUpdateTemplateStyle: (patch: TemplateStylePatch) => void;
+  onClose?: () => void;
 }
 
 const QUICK_PROMPTS = [
@@ -104,6 +106,7 @@ export const AiDirectorPanel: React.FC<AiDirectorPanelProps> = ({
   onDeleteSavedProject,
   onChangeStage,
   onUpdateTemplateStyle,
+  onClose,
 }) => {
   const [activeMode, setActiveMode] = useState<'director' | 'kmz'>('director');
   const [promptInput, setPromptInput] = useState('');
@@ -203,33 +206,44 @@ export const AiDirectorPanel: React.FC<AiDirectorPanelProps> = ({
   const currentDraftingStyle: DraftingStyle = pkg.meta.draftingStyle || 'VECTOR_URBAN';
 
   return (
-    <aside className="w-[356px] shrink-0 bg-white border-l border-slate-200 flex flex-col h-full overflow-hidden no-print">
+    <aside className="w-[340px] sm:w-[356px] max-w-[92vw] shrink-0 bg-white dark:bg-[#0b1120] border-l border-slate-200 dark:border-slate-800/90 flex flex-col h-full overflow-hidden no-print">
       {/* Mode Switch Header */}
-      <div className="p-3.5 border-b border-slate-200 shrink-0">
-        <div className="grid grid-cols-2 p-0.5 bg-slate-100 rounded-md border border-slate-200">
+      <div className="p-3 border-b border-slate-200 dark:border-slate-800/90 shrink-0 flex items-center gap-2 bg-slate-50/60 dark:bg-slate-900/50">
+        <div className="grid grid-cols-2 flex-1 p-0.5 bg-slate-100 dark:bg-slate-950 rounded-md border border-slate-200 dark:border-slate-800">
           <button
             type="button"
             onClick={() => setActiveMode('director')}
-            className={`px-2.5 py-1.5 text-xs font-semibold rounded transition-colors whitespace-nowrap ${
+            className={`px-2 py-1.5 text-xs font-semibold rounded transition-colors whitespace-nowrap ${
               activeMode === 'director'
-                ? 'bg-white text-slate-900 shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
+                ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
+                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
             }`}
           >
-            Project &amp; AI Director
+            AI Director
           </button>
           <button
             type="button"
             onClick={() => setActiveMode('kmz')}
-            className={`px-2.5 py-1.5 text-xs font-semibold rounded transition-colors whitespace-nowrap ${
+            className={`px-2 py-1.5 text-xs font-semibold rounded transition-colors whitespace-nowrap ${
               activeMode === 'kmz'
-                ? 'bg-white text-slate-900 shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
+                ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
+                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
             }`}
           >
             New Project (KMZ)
           </button>
         </div>
+        {onClose && (
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-1.5 rounded text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-slate-800 transition-colors shrink-0"
+            title="Hide Project & AI Director sidebar"
+            aria-label="Hide Project & AI Director sidebar"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        )}
       </div>
 
       {/* Live Status / Error Banner */}
@@ -237,8 +251,8 @@ export const AiDirectorPanel: React.FC<AiDirectorPanelProps> = ({
         <div
           className={`px-4 py-2.5 text-xs border-b shrink-0 ${
             errorMessage
-              ? 'bg-red-50 text-red-800 border-red-200'
-              : 'bg-blue-50 text-blue-900 border-blue-200'
+              ? 'bg-rose-50 dark:bg-rose-950/50 text-rose-800 dark:text-rose-200 border-rose-200 dark:border-rose-800'
+              : 'bg-blue-50 dark:bg-blue-950/40 text-blue-900 dark:text-sky-200 border-blue-200 dark:border-blue-800'
           }`}
         >
           {errorMessage || statusMessage}
@@ -252,21 +266,21 @@ export const AiDirectorPanel: React.FC<AiDirectorPanelProps> = ({
             {/* Active Stage Switch */}
             <div>
               <div className="flex items-center justify-between mb-1.5">
-                <label className="text-xs font-semibold text-slate-800">
+                <label className="text-xs font-semibold text-slate-800 dark:text-slate-200">
                   Drawing Package Stage
                 </label>
                 {canUndo && (
                   <button
                     type="button"
                     onClick={onUndo}
-                    className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-600 hover:text-slate-900"
+                    className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
                   >
                     <RotateCcw className="w-3 h-3" />
                     Undo
                   </button>
                 )}
               </div>
-              <div className="grid grid-cols-3 p-0.5 bg-slate-100 rounded-md border border-slate-200">
+              <div className="grid grid-cols-3 p-0.5 bg-slate-100 dark:bg-slate-950 rounded-md border border-slate-200 dark:border-slate-800">
                 {(['HLD', 'LLD', 'AS-BUILT'] as DesignStage[]).map((st) => (
                   <button
                     key={st}
@@ -274,8 +288,8 @@ export const AiDirectorPanel: React.FC<AiDirectorPanelProps> = ({
                     onClick={() => onChangeStage(st)}
                     className={`py-1.5 text-[11px] font-semibold rounded transition-colors whitespace-nowrap ${
                       pkg.meta.stage === st
-                        ? 'bg-white text-slate-900 shadow-xs'
-                        : 'text-slate-600 hover:text-slate-900'
+                        ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                     }`}
                   >
                     {st}
@@ -285,15 +299,15 @@ export const AiDirectorPanel: React.FC<AiDirectorPanelProps> = ({
             </div>
 
             {/* Per-Project Custom Profile (No fixed MTN/ICHIEM lock!) */}
-            <div className="border-t border-slate-200 pt-3.5 space-y-2.5">
+            <div className="border-t border-slate-200 dark:border-slate-800 pt-3.5 space-y-2.5">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-slate-800">
+                <span className="text-xs font-semibold text-slate-800 dark:text-slate-200">
                   Active Project Profile
                 </span>
                 <button
                   type="button"
                   onClick={onSaveProjectSnapshot}
-                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-700 hover:underline"
+                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-700 dark:text-sky-400 hover:underline"
                 >
                   <Save className="w-3 h-3" />
                   Save Snapshot
@@ -302,7 +316,7 @@ export const AiDirectorPanel: React.FC<AiDirectorPanelProps> = ({
 
               <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <label className="block text-[10.5px] font-medium text-slate-500 mb-0.5">
+                  <label className="block text-[10.5px] font-medium text-slate-500 dark:text-slate-400 mb-0.5">
                     Client / Owner
                   </label>
                   <input
@@ -314,11 +328,11 @@ export const AiDirectorPanel: React.FC<AiDirectorPanelProps> = ({
                         titleBlockStyle: 'CUSTOM',
                       })
                     }
-                    className="w-full px-2 py-1 text-[11px] bg-white border border-slate-300 rounded"
+                    className="w-full px-2 py-1 text-[11px] bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-blue-500"
                   />
                 </div>
                 <div>
-                  <label className="block text-[10.5px] font-medium text-slate-500 mb-0.5">
+                  <label className="block text-[10.5px] font-medium text-slate-500 dark:text-slate-400 mb-0.5">
                     Contractor / Partner
                   </label>
                   <input
@@ -331,14 +345,14 @@ export const AiDirectorPanel: React.FC<AiDirectorPanelProps> = ({
                         titleBlockStyle: 'CUSTOM',
                       })
                     }
-                    className="w-full px-2 py-1 text-[11px] bg-white border border-slate-300 rounded"
+                    className="w-full px-2 py-1 text-[11px] bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-blue-500"
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <label className="block text-[10.5px] font-medium text-slate-500 mb-0.5">
+                  <label className="block text-[10.5px] font-medium text-slate-500 dark:text-slate-400 mb-0.5">
                     Title Block Layout
                   </label>
                   <select
@@ -348,7 +362,7 @@ export const AiDirectorPanel: React.FC<AiDirectorPanelProps> = ({
                         titleBlockStyle: e.target.value as TitleBlockStyle,
                       })
                     }
-                    className="w-full px-2 py-1.5 text-[11px] bg-white border border-slate-300 rounded-md font-medium"
+                    className="w-full px-2 py-1.5 text-[11px] bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-md font-medium text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-blue-500"
                   >
                     <option value="CUSTOM">Custom Project (Dynamic)</option>
                     <option value="MTN_BAYOBAB">Ref Layout A (MTN/BYB)</option>
@@ -356,7 +370,7 @@ export const AiDirectorPanel: React.FC<AiDirectorPanelProps> = ({
                   </select>
                 </div>
                 <div>
-                  <label className="block text-[10.5px] font-medium text-slate-500 mb-0.5">
+                  <label className="block text-[10.5px] font-medium text-slate-500 dark:text-slate-400 mb-0.5">
                     Strip Map Style
                   </label>
                   <select
@@ -371,7 +385,7 @@ export const AiDirectorPanel: React.FC<AiDirectorPanelProps> = ({
                             : 'INLINE',
                       });
                     }}
-                    className="w-full px-2 py-1.5 text-[11px] bg-white border border-slate-300 rounded-md font-medium"
+                    className="w-full px-2 py-1.5 text-[11px] bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-md font-medium text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-blue-500"
                   >
                     <option value="VECTOR_URBAN">Urban Vector</option>
                     <option value="HIGHWAY_LONGHAUL">Highway Long-Haul</option>
@@ -381,7 +395,7 @@ export const AiDirectorPanel: React.FC<AiDirectorPanelProps> = ({
 
               <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <label className="block text-[10.5px] font-medium text-slate-500 mb-0.5">
+                  <label className="block text-[10.5px] font-medium text-slate-500 dark:text-slate-400 mb-0.5">
                     Chamber Prefix (Any)
                   </label>
                   <div className="flex gap-1">
@@ -390,7 +404,7 @@ export const AiDirectorPanel: React.FC<AiDirectorPanelProps> = ({
                       value={prefixDraft}
                       onChange={(e) => setPrefixDraft(e.target.value)}
                       placeholder="HH, MH, CH-…"
-                      className="w-full px-2 py-1 text-[11px] font-mono bg-white border border-slate-300 rounded"
+                      className="w-full px-2 py-1 text-[11px] font-mono bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
                     />
                     <button
                       type="button"
@@ -398,14 +412,14 @@ export const AiDirectorPanel: React.FC<AiDirectorPanelProps> = ({
                         const clean = prefixDraft.trim();
                         if (clean) onUpdateTemplateStyle({ nodePrefix: clean });
                       }}
-                      className="px-2 py-1 text-[10.5px] font-semibold bg-slate-100 border border-slate-300 rounded hover:bg-slate-200"
+                      className="px-2 py-1 text-[10.5px] font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700 rounded hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors"
                     >
                       Set
                     </button>
                   </div>
                 </div>
                 <div>
-                  <label className="block text-[10.5px] font-medium text-slate-500 mb-0.5">
+                  <label className="block text-[10.5px] font-medium text-slate-500 dark:text-slate-400 mb-0.5">
                     Reference Samples (Learn)
                   </label>
                   <select
@@ -423,7 +437,7 @@ export const AiDirectorPanel: React.FC<AiDirectorPanelProps> = ({
                         );
                       }
                     }}
-                    className="w-full px-2 py-1.5 text-[11px] bg-white border border-slate-300 rounded-md"
+                    className="w-full px-2 py-1.5 text-[11px] bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-blue-500"
                   >
                     <option value="">Active Custom Project</option>
                     {loadableRefs.map((bp) => (
@@ -438,9 +452,9 @@ export const AiDirectorPanel: React.FC<AiDirectorPanelProps> = ({
 
             {/* Disposable Multi-Project Workspace ("if I'm done with it, it is gone") */}
             {savedProjects.length > 0 && (
-              <div className="border-t border-slate-200 pt-3.5 space-y-2">
-                <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-800">
-                  <FolderKanban className="w-3.5 h-3.5 text-slate-500" />
+              <div className="border-t border-slate-200 dark:border-slate-800 pt-3.5 space-y-2">
+                <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-800 dark:text-slate-200">
+                  <FolderKanban className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
                   Saved Projects ({savedProjects.length})
                 </div>
                 <div className="space-y-1.5 max-h-32 overflow-y-auto pr-0.5">
@@ -449,10 +463,10 @@ export const AiDirectorPanel: React.FC<AiDirectorPanelProps> = ({
                     return (
                       <div
                         key={rec.id}
-                        className={`flex items-center justify-between gap-2 px-2.5 py-1.5 rounded border text-[11px] ${
+                        className={`flex items-center justify-between gap-2 px-2.5 py-1.5 rounded border text-[11px] transition-colors ${
                           isCurrent
-                            ? 'bg-blue-50 border-blue-200'
-                            : 'bg-slate-50 border-slate-200 hover:bg-slate-100'
+                            ? 'bg-blue-50 dark:bg-blue-950/50 border-blue-200 dark:border-blue-800'
+                            : 'bg-slate-50 dark:bg-slate-900/60 border-slate-200 dark:border-slate-800 hover:bg-slate-100 dark:hover:bg-slate-800/70'
                         }`}
                       >
                         <button
@@ -460,10 +474,10 @@ export const AiDirectorPanel: React.FC<AiDirectorPanelProps> = ({
                           onClick={() => onLoadSavedProject(rec)}
                           className="text-left min-w-0 flex-1"
                         >
-                          <div className="font-semibold text-slate-900 truncate">
+                          <div className="font-semibold text-slate-900 dark:text-white truncate">
                             {rec.projectTitle}
                           </div>
-                          <div className="text-[10px] font-mono text-slate-500 truncate">
+                          <div className="text-[10px] font-mono tabular-nums text-slate-500 dark:text-slate-400 truncate">
                             {rec.clientName} · {rec.stage} · {(rec.routeMeters / 1000).toFixed(2)}km
                           </div>
                         </button>
@@ -471,7 +485,7 @@ export const AiDirectorPanel: React.FC<AiDirectorPanelProps> = ({
                           type="button"
                           onClick={() => onDeleteSavedProject(rec.id)}
                           title="Done with project — delete permanently"
-                          className="p-1 text-slate-400 hover:text-red-700 rounded"
+                          className="p-1 text-slate-400 dark:text-slate-500 hover:text-rose-600 dark:hover:text-rose-400 rounded transition-colors"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
@@ -483,25 +497,25 @@ export const AiDirectorPanel: React.FC<AiDirectorPanelProps> = ({
             )}
 
             {/* Model Design Summary */}
-            <div className="border-t border-slate-200 pt-3.5">
+            <div className="border-t border-slate-200 dark:border-slate-800 pt-3.5">
               <div className="flex items-center justify-between mb-1">
-                <span className="text-xs font-semibold text-slate-900">
+                <span className="text-xs font-semibold text-slate-900 dark:text-white">
                   Latest Model Output
                 </span>
-                <span className="text-[11px] font-mono text-slate-500">
+                <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
                   {pkg.nodes.length} nodes · {pkg.routes.length} leg
                   {pkg.routes.length === 1 ? '' : 's'}
                 </span>
               </div>
-              <p className="text-xs text-slate-600 leading-relaxed">
+              <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
                 {pkg.aiSummary ||
                   'Package ready. Use the prompt box below or the Engineering & BoQ tab to calculate drums, slacks, joint boxes, and QA fixes.'}
               </p>
             </div>
 
             {/* Suggested One-Click Engineering Commands */}
-            <div className="border-t border-slate-200 pt-3.5">
-              <div className="text-xs font-semibold text-slate-800 mb-2">
+            <div className="border-t border-slate-200 dark:border-slate-800 pt-3.5">
+              <div className="text-xs font-semibold text-slate-800 dark:text-slate-200 mb-2">
                 Engineering Commands
               </div>
               <div className="space-y-1.5">
@@ -511,10 +525,10 @@ export const AiDirectorPanel: React.FC<AiDirectorPanelProps> = ({
                     type="button"
                     disabled={isRefining}
                     onClick={() => onRefineWithPrompt(cmd)}
-                    className="w-full text-left px-3 py-2 text-xs text-slate-700 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-md transition-colors flex items-center justify-between gap-2 disabled:opacity-50"
+                    className="w-full text-left px-3 py-2 text-xs text-slate-700 dark:text-slate-200 bg-slate-50 dark:bg-slate-900/70 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-800 rounded-md transition-colors flex items-center justify-between gap-2 disabled:opacity-50"
                   >
                     <span className="leading-snug">{cmd}</span>
-                    <ArrowRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                    <ArrowRight className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500 shrink-0" />
                   </button>
                 ))}
               </div>
@@ -524,11 +538,11 @@ export const AiDirectorPanel: React.FC<AiDirectorPanelProps> = ({
           {/* Docked Natural-Language Engineering Prompt Bar */}
           <form
             onSubmit={handleSendPrompt}
-            className="p-3.5 border-t border-slate-200 bg-slate-50 shrink-0"
+            className="p-3.5 border-t border-slate-200 dark:border-slate-800/90 bg-slate-50 dark:bg-slate-900/60 shrink-0"
           >
             <label
               htmlFor="ai-prompt"
-              className="block text-xs font-semibold text-slate-800 mb-1.5"
+              className="block text-xs font-semibold text-slate-800 dark:text-slate-200 mb-1.5"
             >
               Instruct OSP Design Model
             </label>
@@ -544,12 +558,12 @@ export const AiDirectorPanel: React.FC<AiDirectorPanelProps> = ({
                 }
               }}
               placeholder="e.g. Add 32m thrustboring after HH03, change cable to 144F, set 3 chambers per sheet…"
-              className="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600 resize-none"
+              className="w-full px-3 py-2 text-xs bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500 resize-none"
             />
             <button
               type="submit"
               disabled={!promptInput.trim() || isRefining}
-              className="mt-2 w-full inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-blue-700 rounded-md hover:bg-blue-800 disabled:opacity-50 transition-colors"
+              className="mt-2 w-full inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-blue-600 rounded-md hover:bg-blue-500 disabled:opacity-50 transition-colors"
             >
               {isRefining ? (
                 <>
@@ -573,13 +587,13 @@ export const AiDirectorPanel: React.FC<AiDirectorPanelProps> = ({
         >
           <div>
             <div className="flex items-center justify-between mb-1.5">
-              <span className="text-xs font-semibold text-slate-900">
+              <span className="text-xs font-semibold text-slate-900 dark:text-white">
                 1. Upload Route File (.kmz or .kml)
               </span>
               <button
                 type="button"
                 onClick={handleLoadSampleKmz}
-                className="text-[11px] font-semibold text-blue-700 hover:underline"
+                className="text-[11px] font-semibold text-blue-700 dark:text-sky-400 hover:underline"
               >
                 Load Sample KML
               </button>
@@ -600,8 +614,8 @@ export const AiDirectorPanel: React.FC<AiDirectorPanelProps> = ({
               onClick={() => fileInputRef.current?.click()}
               className={`border border-dashed rounded-lg p-4 text-center cursor-pointer transition-colors ${
                 isDragOver
-                  ? 'border-blue-600 bg-blue-50'
-                  : 'border-slate-300 bg-slate-50 hover:border-slate-400'
+                  ? 'border-blue-500 bg-blue-50 dark:bg-blue-950/40'
+                  : 'border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/60 hover:border-slate-400 dark:hover:border-slate-500'
               }`}
             >
               <input
@@ -616,17 +630,17 @@ export const AiDirectorPanel: React.FC<AiDirectorPanelProps> = ({
               />
               {parsedKmz ? (
                 <div className="space-y-1">
-                  <FileUp className="w-5 h-5 text-blue-700 mx-auto" />
-                  <div className="text-xs font-semibold text-slate-900 truncate">
+                  <FileUp className="w-5 h-5 text-blue-600 dark:text-sky-400 mx-auto" />
+                  <div className="text-xs font-semibold text-slate-900 dark:text-white truncate">
                     {parsedKmz.fileName}
                   </div>
-                  <div className="text-[11px] font-mono text-slate-600 tabular-nums">
+                  <div className="text-[11px] font-mono text-slate-600 dark:text-slate-300 tabular-nums">
                     {(parsedKmz.totalLengthMeters / 1000).toFixed(2)} km ·{' '}
                     {parsedKmz.polylines.length} route
                     {parsedKmz.polylines.length === 1 ? '' : 's'} · {parsedKmz.placemarks.length}{' '}
                     pins
                   </div>
-                  <div className="text-[10.5px] font-mono text-slate-500">
+                  <div className="text-[10.5px] font-mono text-slate-500 dark:text-slate-400">
                     UTM {parsedKmz.coordinateSystem.utmZones.join('/')}
                     {parsedKmz.coordinateSystem.hemispheres.join('/')}
                     {parsedKmz.disconnectedRouteCount > 0
@@ -636,21 +650,23 @@ export const AiDirectorPanel: React.FC<AiDirectorPanelProps> = ({
                 </div>
               ) : (
                 <div className="space-y-1">
-                  <Upload className="w-5 h-5 text-slate-400 mx-auto" />
-                  <div className="text-xs font-medium text-slate-700">
+                  <Upload className="w-5 h-5 text-slate-400 dark:text-slate-500 mx-auto" />
+                  <div className="text-xs font-medium text-slate-700 dark:text-slate-200">
                     Drop Google Earth KMZ / KML here
                   </div>
-                  <div className="text-[11px] text-slate-500">
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400">
                     Clean per-project setup — zero fixed MTN/ICHIEM presets
                   </div>
                 </div>
               )}
             </div>
-            {parseError && <p className="text-[11px] text-red-700 mt-1.5">{parseError}</p>}
+            {parseError && (
+              <p className="text-[11px] text-rose-700 dark:text-rose-400 mt-1.5">{parseError}</p>
+            )}
           </div>
 
-          <div className="space-y-3 border-t border-slate-200 pt-3.5">
-            <span className="block text-xs font-semibold text-slate-900">
+          <div className="space-y-3 border-t border-slate-200 dark:border-slate-800 pt-3.5">
+            <span className="block text-xs font-semibold text-slate-900 dark:text-white">
               2. Custom Project Details &amp; Cable Spacing
             </span>
 
@@ -662,8 +678,8 @@ export const AiDirectorPanel: React.FC<AiDirectorPanelProps> = ({
                   onClick={() => setTargetStage(st)}
                   className={`py-1.5 text-xs font-semibold rounded border transition-colors ${
                     targetStage === st
-                      ? 'bg-slate-900 text-white border-slate-900'
-                      : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                      ? 'bg-slate-900 dark:bg-blue-600 text-white border-slate-900 dark:border-blue-600'
+                      : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800'
                   }`}
                 >
                   {st === 'LLD' ? 'LLD Drawing' : 'As-Built Package'}
@@ -672,7 +688,7 @@ export const AiDirectorPanel: React.FC<AiDirectorPanelProps> = ({
             </div>
 
             <div>
-              <label className="block text-[11px] font-medium text-slate-600 mb-1">
+              <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
                 Project Title
               </label>
               <input
@@ -680,13 +696,13 @@ export const AiDirectorPanel: React.FC<AiDirectorPanelProps> = ({
                 value={projectTitle}
                 onChange={(e) => setProjectTitle(e.target.value)}
                 placeholder="e.g. Victoria Island Metro Backbone"
-                className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-md"
+                className="w-full px-2.5 py-1.5 text-xs bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
               />
             </div>
 
             <div className="grid grid-cols-2 gap-2.5">
               <div>
-                <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
                   Client / Operator
                 </label>
                 <input
@@ -694,11 +710,11 @@ export const AiDirectorPanel: React.FC<AiDirectorPanelProps> = ({
                   value={clientName}
                   onChange={(e) => setClientName(e.target.value)}
                   placeholder="Enter client name"
-                  className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-md"
+                  className="w-full px-2.5 py-1.5 text-xs bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
                 />
               </div>
               <div>
-                <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
                   Contractor / Firm
                 </label>
                 <input
@@ -706,19 +722,19 @@ export const AiDirectorPanel: React.FC<AiDirectorPanelProps> = ({
                   value={contractor}
                   onChange={(e) => setContractor(e.target.value)}
                   placeholder="Enter contractor"
-                  className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-md"
+                  className="w-full px-2.5 py-1.5 text-xs bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
                 />
               </div>
             </div>
 
             <div>
-              <label className="block text-[11px] font-medium text-slate-600 mb-1">
+              <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
                 Chamber Trench Spacing (Field Cable Allowance)
               </label>
               <select
                 value={spacingPreset}
                 onChange={(e) => setSpacingPreset(e.target.value as SpacingPresetId)}
-                className="w-full px-2 py-1.5 text-xs bg-white border border-slate-300 rounded-md font-mono"
+                className="w-full px-2 py-1.5 text-xs bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-md font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-blue-500"
               >
                 {FIELD_SPACING_PRESETS.map((p) => (
                   <option key={p.id} value={p.id}>
@@ -731,7 +747,7 @@ export const AiDirectorPanel: React.FC<AiDirectorPanelProps> = ({
 
             {spacingPreset === 'CUSTOM' && (
               <div>
-                <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
                   Custom Trench Spacing (m)
                 </label>
                 <input
@@ -739,21 +755,23 @@ export const AiDirectorPanel: React.FC<AiDirectorPanelProps> = ({
                   min={50}
                   max={3000}
                   value={customSpacingMeters}
-                  onChange={(e) => setCustomSpacingMeters(Math.max(50, Number(e.target.value) || 480))}
-                  className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-md font-mono"
+                  onChange={(e) =>
+                    setCustomSpacingMeters(Math.max(50, Number(e.target.value) || 480))
+                  }
+                  className="w-full px-2.5 py-1.5 text-xs bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-md font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-blue-500"
                 />
               </div>
             )}
 
             <div className="grid grid-cols-2 gap-2.5">
               <div>
-                <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
                   Cable Drum Length
                 </label>
                 <select
                   value={drumLengthMeters}
                   onChange={(e) => setDrumLengthMeters(Number(e.target.value))}
-                  className="w-full px-2 py-1.5 text-xs bg-white border border-slate-300 rounded-md font-mono"
+                  className="w-full px-2 py-1.5 text-xs bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-md font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-blue-500"
                 >
                   <option value={2000}>2,000 m Drum</option>
                   <option value={3000}>3,000 m Drum</option>
@@ -761,7 +779,7 @@ export const AiDirectorPanel: React.FC<AiDirectorPanelProps> = ({
                 </select>
               </div>
               <div>
-                <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
                   Chamber Prefix
                 </label>
                 <input
@@ -769,14 +787,14 @@ export const AiDirectorPanel: React.FC<AiDirectorPanelProps> = ({
                   value={kmzNodePrefix}
                   onChange={(e) => setKmzNodePrefix(e.target.value)}
                   placeholder="HH, MH, CH-"
-                  className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-md font-mono"
+                  className="w-full px-2.5 py-1.5 text-xs bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-md font-mono text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
                 />
               </div>
             </div>
 
             <div className="grid grid-cols-2 gap-2.5">
               <div>
-                <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
                   Region / City
                 </label>
                 <input
@@ -784,31 +802,31 @@ export const AiDirectorPanel: React.FC<AiDirectorPanelProps> = ({
                   value={region}
                   onChange={(e) => setRegion(e.target.value)}
                   placeholder="e.g. Lagos Island"
-                  className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-md"
+                  className="w-full px-2.5 py-1.5 text-xs bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
                 />
               </div>
               <div>
-                <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
                   Cable Spec
                 </label>
                 <input
                   type="text"
                   value={cableSpec}
                   onChange={(e) => setCableSpec(e.target.value)}
-                  className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-md font-mono"
+                  className="w-full px-2.5 py-1.5 text-xs bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-md font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-blue-500"
                 />
               </div>
             </div>
 
             <div className="grid grid-cols-2 gap-2.5">
               <div>
-                <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
                   Title Block
                 </label>
                 <select
                   value={kmzTitleBlock}
                   onChange={(e) => setKmzTitleBlock(e.target.value as TitleBlockStyle)}
-                  className="w-full px-2 py-1.5 text-xs bg-white border border-slate-300 rounded-md"
+                  className="w-full px-2 py-1.5 text-xs bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-blue-500"
                 >
                   <option value="CUSTOM">Custom (Dynamic)</option>
                   <option value="MTN_BAYOBAB">Ref Layout A</option>
@@ -816,13 +834,13 @@ export const AiDirectorPanel: React.FC<AiDirectorPanelProps> = ({
                 </select>
               </div>
               <div>
-                <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
                   Strip Map Style
                 </label>
                 <select
                   value={kmzDraftingStyle}
                   onChange={(e) => setKmzDraftingStyle(e.target.value as DraftingStyle)}
-                  className="w-full px-2 py-1.5 text-xs bg-white border border-slate-300 rounded-md"
+                  className="w-full px-2 py-1.5 text-xs bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-blue-500"
                 >
                   <option value="VECTOR_URBAN">Urban Vector</option>
                   <option value="HIGHWAY_LONGHAUL">Highway Long-Haul</option>
@@ -831,7 +849,7 @@ export const AiDirectorPanel: React.FC<AiDirectorPanelProps> = ({
             </div>
 
             <div>
-              <label className="block text-[11px] font-medium text-slate-600 mb-1">
+              <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
                 Field Survey / Crossing Notes (Optional)
               </label>
               <textarea
@@ -839,7 +857,7 @@ export const AiDirectorPanel: React.FC<AiDirectorPanelProps> = ({
                 value={designBrief}
                 onChange={(e) => setDesignBrief(e.target.value)}
                 placeholder="e.g. Culvert GI crossings at river bridges, extra slack at highway junctions…"
-                className="w-full px-2.5 py-2 text-xs bg-white border border-slate-300 rounded-md resize-none focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
+                className="w-full px-2.5 py-2 text-xs bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 resize-none focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500"
               />
             </div>
           </div>
@@ -847,7 +865,7 @@ export const AiDirectorPanel: React.FC<AiDirectorPanelProps> = ({
           <button
             type="submit"
             disabled={!parsedKmz || isGenerating}
-            className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-semibold text-white bg-blue-700 rounded-md hover:bg-blue-800 disabled:opacity-50 transition-colors"
+            className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-semibold text-white bg-blue-600 rounded-md hover:bg-blue-500 disabled:opacity-50 transition-colors"
           >
             {isGenerating ? (
               <>

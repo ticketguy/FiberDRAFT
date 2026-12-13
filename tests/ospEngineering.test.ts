@@ -295,3 +295,73 @@ test('6. Field Survey -> As-Built Diff detects shifts and audited chamber verifi
   assert.equal(verifiedN2.assetStatus, 'verified');
   assert.ok((verifiedN2.verificationHistory?.length || 0) >= 2);
 });
+
+test('7. Flexible calculator supports arbitrary drum length, manual joint placement, custom per-chamber slack, and rich 8-section BoQ', () => {
+  const kmz = parseKmlString(makeLongCorridorKml(10), 'custom_flex.kml');
+  const pkg = buildBaselineFromKmz(kmz, {
+    stage: 'LLD',
+    spacingMeters: 480,
+    cableSpec: 'GYFTY 96F G.652D',
+    region: 'Enugu',
+    contractor: 'FlexNet Engineering',
+    titleBlockStyle: 'CUSTOM',
+  });
+
+  const targetJointNode = pkg.nodes[3].id;
+  const customSlackNode = pkg.nodes[1].id;
+  const plan = calculateCableAndDrumPlan(pkg, {
+    presetId: 'CUSTOM',
+    effectiveTrenchSpacingMeters: 375,
+    nominalSpanMeters: 400,
+    drumLengthMeters: 2500, // Custom non-fixed drum length
+    chamberSlackMeters: 15,
+    slackEveryNChambers: 1,
+    jointSpliceSlackMeters: 40,
+    odfSiteSlackMeters: 25,
+    trenchSagPercent: 2.5,
+    drumSafetyReserveMeters: 35,
+    jointPlacementMode: 'manual',
+    manualJointNodeIds: [targetJointNode],
+    customNodeSlacks: { [customSlackNode]: 65 },
+  });
+
+  assert.equal(plan.config.drumLengthMeters, 2500);
+  assert.equal(plan.predictedJointCount, 1);
+  const jointAlloc = plan.nodeAllocations.find((a) => a.nodeId === targetJointNode)!;
+  assert.equal(jointAlloc.isJointBox, true);
+  const customSlackAlloc = plan.nodeAllocations.find((a) => a.nodeId === customSlackNode)!;
+  assert.equal(customSlackAlloc.slackMeters, 65);
+
+  const enrichedPkg = {
+    ...pkg,
+    boqCurrency: 'USD',
+    boqOverrides: {
+      'OSP-CAB-01': { quantity: plan.totalCableMeters + 100, unitRate: 2.5 },
+    },
+    customBoqItems: [
+      {
+        itemCode: 'OSP-CUS-01',
+        category: 'CUSTOM' as const,
+        description: 'Rock Trenching & Pneumatic Breaking',
+        specification: 'Hard laterite rock corridor',
+        unit: 'm',
+        quantity: 250,
+        unitRate: 18,
+        notes: 'Field observation from globe',
+        isCustom: true,
+      },
+    ],
+  };
+
+  const boq = generateBoqReport(enrichedPkg, plan);
+  assert.ok(boq.items.length >= 20, `Expected rich telecom BoQ (>=20 items), got ${boq.items.length}`);
+  assert.ok(boq.categorySummary.length >= 8, `Expected >=8 BoQ sections, got ${boq.categorySummary.length}`);
+  assert.equal(boq.currency, 'USD');
+  const cabItem = boq.items.find((i) => i.itemCode === 'OSP-CAB-01')!;
+  assert.equal(cabItem.quantity, plan.totalCableMeters + 100);
+  assert.equal(cabItem.isModified, true);
+  const customItem = boq.items.find((i) => i.itemCode === 'OSP-CUS-01')!;
+  assert.equal(customItem.totalCost, 4500);
+  assert.ok(boq.estimatedTotalCost > 4500);
+});
+

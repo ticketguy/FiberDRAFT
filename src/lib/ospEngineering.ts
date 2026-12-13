@@ -1,4 +1,6 @@
 import {
+  BoqCategory,
+  BoqCategorySummary,
   BoqLineItem,
   BoqReport,
   CableCalculatorConfig,
@@ -149,15 +151,18 @@ export function calculateCableAndDrumPlan(
     ...(inputConfig || {}),
   };
 
-  const drumCap = Math.max(500, Math.round(config.drumLengthMeters));
-  const reserve = Math.max(0, Math.min(drumCap * 0.25, Math.round(config.drumSafetyReserveMeters)));
-  const usableDrumCap = Math.max(400, drumCap - reserve);
+  const drumCap = Math.max(100, Math.round(config.drumLengthMeters));
+  const reserve = Math.max(0, Math.min(drumCap * 0.4, Math.round(config.drumSafetyReserveMeters)));
+  const usableDrumCap = Math.max(100, drumCap - reserve);
   const sagFactor = 1 + Math.max(0, config.trenchSagPercent) / 100;
   const chamberSlack = Math.max(0, Math.round(config.chamberSlackMeters));
   const slackEveryN = Math.max(1, Math.round(config.slackEveryNChambers));
   const jointSlack = Math.max(0, Math.round(config.jointSpliceSlackMeters));
   const halfJointSlack = Math.round(jointSlack / 2);
   const odfSlack = Math.max(0, Math.round(config.odfSiteSlackMeters));
+  const jointMode = config.jointPlacementMode || 'auto';
+  const manualJointSet = new Set(config.manualJointNodeIds || []);
+  const customSlacks = config.customNodeSlacks || {};
 
   const siteNodeIds = new Set(
     pkg.sites.filter((s) => s.hasOdf && s.nearNodeId).map((s) => s.nearNodeId!)
@@ -217,11 +222,15 @@ export function calculateCableAndDrumPlan(
       const isFirst = idx === 0;
       const isLast = idx === legNodes.length - 1;
       const isOdf = isFirst || isLast || siteNodeIds.has(n.id);
-      const baseSlack = isOdf
-        ? odfSlack
-        : idx % slackEveryN === 0
-          ? chamberSlack
-          : 0;
+      const hasCustomSlack =
+        typeof customSlacks[n.id] === 'number' && Number.isFinite(customSlacks[n.id]);
+      const baseSlack = hasCustomSlack
+        ? Math.max(0, Math.round(customSlacks[n.id]))
+        : isOdf
+          ? odfSlack
+          : idx % slackEveryN === 0
+            ? chamberSlack
+            : 0;
       return {
         node: n,
         trenchInt,
@@ -229,6 +238,7 @@ export function calculateCableAndDrumPlan(
         sagDelta: Math.max(0, withSag - trenchInt),
         isOdf,
         baseSlack,
+        hasCustomSlack,
       };
     });
 
@@ -244,11 +254,16 @@ export function calculateCableAndDrumPlan(
 
       // Look ahead: will continuing to the next chamber (plus reserve/joint tail) exceed usable drum capacity?
       const nextStepCost = next ? next.withSag + next.baseSlack + halfJointSlack : 0;
-      const mustPlaceJointHere =
+      const autoNeedsJoint =
         !isFirst &&
         !isLast &&
         (provisionalBeforeJoint + halfJointSlack > usableDrumCap ||
           (next !== null && provisionalBeforeJoint + nextStepCost > usableDrumCap));
+
+      const mustPlaceJointHere =
+        jointMode === 'manual'
+          ? !isFirst && !isLast && manualJointSet.has(cur.node.id)
+          : autoNeedsJoint || (!isFirst && !isLast && manualJointSet.has(cur.node.id));
 
       if (cur.withSag + cur.baseSlack > drumCap) {
         warnings.push(
@@ -690,9 +705,22 @@ export function buildNetworkTopologyAndLossBudget(
   };
 }
 
+export const BOQ_CATEGORY_LABELS: Record<BoqCategory, string> = {
+  PRELIMINARIES: '01. Survey, Permits & Preliminaries',
+  CIVIL: '02. Civil Works & Trenching',
+  DUCTS: '03. HDPE Ducts & Sub-Duct Hardware',
+  CHAMBERS: '04. Handholes, Manholes & Joint Chambers',
+  CROSSINGS: '05. Road, Culvert & Special Crossings',
+  CABLE: '06. Optical Fiber Cable & Blowing',
+  SPLICING: '07. Splicing, Closures & ODF Termination',
+  TERMINATION: '07. Splicing, Closures & ODF Termination',
+  TESTING: '08. Testing, Commissioning & As-Built',
+  CUSTOM: '09. Project-Specific Custom Items',
+};
+
 /**
- * Generates a deterministic Bill of Quantities (BoQ / Material Take-Off) from the
- * EngineeringPackage and CableDrumPlan.
+ * Generates a rich, deterministic 8-section Telecom OSP Bill of Quantities (BoQ / Material Take-Off)
+ * from the EngineeringPackage, live CableDrumPlan, and any engineer BoQ overrides or custom line items.
  */
 export function generateBoqReport(
   pkg: EngineeringPackage,
@@ -706,7 +734,8 @@ export function generateBoqReport(
     plan.predictedJointCount
   );
   const standardChamberCount = Math.max(0, pkg.nodes.length - jointBoxCount);
-  const odfSiteCount = pkg.sites.filter((s) => s.hasOdf).length;
+  const totalChambers = Math.max(pkg.nodes.length, standardChamberCount + jointBoxCount);
+  const odfSiteCount = Math.max(1, pkg.sites.filter((s) => s.hasOdf).length || pkg.sites.length);
 
   const thrustBoreCrossings = pkg.crossings.filter(
     (c) => c.method !== 'open-cut' && c.crossingKind !== 'CULVERT' && c.crossingKind !== 'DRAINAGE'
@@ -717,31 +746,63 @@ export function generateBoqReport(
 
   const thrustBoreMeters = thrustBoreCrossings.reduce((s, c) => s + (c.boreLengthMeters || 12), 0);
   const openCutMeters = openCutCrossings.reduce((s, c) => s + (c.boreLengthMeters || 10), 0);
+  const totalCrossingMeters = thrustBoreMeters + openCutMeters;
 
   // Extract duct multiplier from hdpeSpec (e.g. "3X Ø40mm HDPE pipe" -> 3)
   const ductMultMatch = pkg.meta.hdpeSpec.match(/(\d+)\s*[xX×]/);
-  const hdpeDuctCount = ductMultMatch ? Math.max(1, Number(ductMultMatch[1])) : 3;
-  const totalHdpeMeters = Math.round(plan.totalTrenchMeters * hdpeDuctCount);
+  const hdpeDuctCount = ductMultMatch ? Math.max(1, Number(ductMultMatch[1])) : 2;
+  const totalHdpeMeters = Math.round(plan.totalTrenchMeters * hdpeDuctCount * 1.02); // +2% overlap/coupler allowance
+  const ductCouplers = Math.max(1, Math.ceil(totalHdpeMeters / 100)); // 1 coupler per 100m coil
+  const ductEndSeals = Math.max(2, totalChambers * hdpeDuctCount * 2); // entry + exit per chamber
+  const routeMarkers = Math.max(2, Math.ceil(plan.totalTrenchMeters / 200) + pkg.crossings.length * 2);
+  const softTrenchMeters = Math.max(0, plan.totalTrenchMeters - totalCrossingMeters);
+  const asphaltConcreteReinstatementMeters = Math.round(
+    totalCrossingMeters + (pkg.meta.draftingStyle === 'VECTOR_URBAN' ? softTrenchMeters * 0.15 : softTrenchMeters * 0.04)
+  );
+  const sandBeddingM3 = Number(
+    ((plan.totalTrenchMeters * (pkg.meta.trenchWidthMm / 1000) * 0.25)).toFixed(1)
+  );
+  const slackStorageBrackets = Math.max(
+    1,
+    plan.nodeAllocations.filter((a) => a.slackMeters > 0).length || totalChambers
+  );
+  const totalFusionSplices = jointBoxCount * fiberCount + odfSiteCount * Math.min(fiberCount, 24);
+  const spliceSleeves = Math.ceil(totalFusionSplices * 1.1); // +10% spare sleeves
+  const patchCordsAndPigtails = odfSiteCount * Math.min(fiberCount, 24);
+  const routeKm = Number((plan.totalTrenchMeters / 1000).toFixed(2));
+  const globeNoteCount = pkg.globeNotes?.length || 0;
 
-  const items: BoqLineItem[] = [
+  const baseItems: BoqLineItem[] = [
+    // 01. PRELIMINARIES
     {
-      itemCode: 'OSP-CAB-01',
-      category: 'CABLE',
-      description: 'Single-Mode Optical Fiber Cable (Supply & Blowing/Pulling)',
-      specification: `${pkg.meta.cableSpec} (${plan.config.drumLengthMeters}m standard drum)`,
-      unit: 'm',
-      quantity: plan.totalCableMeters,
-      notes: `Trench ${plan.totalTrenchMeters.toLocaleString()}m + ${plan.slackOverheadPercent}% sag & chamber/joint/ODF slack across ${plan.drumsRequired} drum(s).`,
+      itemCode: 'OSP-PRE-01',
+      category: 'PRELIMINARIES',
+      description: 'Physical Route Survey, Pegging & Utility Scanning',
+      specification: 'RTK GPS corridor stakeout & existing utility locating',
+      unit: 'km',
+      quantity: routeKm,
+      notes: `${pkg.routes.length} route segment(s)${globeNoteCount > 0 ? ` · ${globeNoteCount} field globe observation note(s) logged` : ''}.`,
     },
     {
-      itemCode: 'OSP-CAB-02',
-      category: 'CABLE',
-      description: 'Cable Drums Required',
-      specification: `${plan.config.drumLengthMeters}m Drum Length`,
-      unit: 'drums',
-      quantity: plan.drumsRequired,
-      notes: `Reserve buffer ${plan.config.drumSafetyReserveMeters}m/drum.`,
+      itemCode: 'OSP-PRE-02',
+      category: 'PRELIMINARIES',
+      description: 'Right-of-Way (ROW) Permits, Wayleave & Traffic Management',
+      specification: 'Safety cones, reflective barriers, flagmen & municipal permits',
+      unit: 'lot',
+      quantity: 1,
+      notes: `${pkg.meta.region} corridor safety & statutory compliance.`,
     },
+    {
+      itemCode: 'OSP-PRE-03',
+      category: 'PRELIMINARIES',
+      description: 'Engineering Design Drawings (HLD / LLD / Redline As-Built)',
+      specification: `${pkg.meta.stage} CAD Package + KML/DXF/PDF Submission`,
+      unit: 'set',
+      quantity: 1,
+      notes: 'Complete cover, SLD, strip maps, crossing profiles & coordinate schedules.',
+    },
+
+    // 02. CIVIL WORKS & TRENCHING
     {
       itemCode: 'OSP-CIV-01',
       category: 'CIVIL',
@@ -754,80 +815,206 @@ export function generateBoqReport(
     {
       itemCode: 'OSP-CIV-02',
       category: 'CIVIL',
-      description: 'HDPE Sub-Duct Supply & Installation',
-      specification: pkg.meta.hdpeSpec,
+      description: 'Asphalt / Concrete Surface Saw-Cutting & Permanent Reinstatement',
+      specification: 'Bituminous asphalt / Grade C25 concrete restoration',
       unit: 'm',
-      quantity: totalHdpeMeters,
-      notes: `${hdpeDuctCount} parallel sub-ducts along ${plan.totalTrenchMeters.toLocaleString()}m trench.`,
+      quantity: asphaltConcreteReinstatementMeters,
+      notes: 'Driveways, urban kerb sections, and open-cut crossing reinstatement.',
     },
     {
       itemCode: 'OSP-CIV-03',
       category: 'CIVIL',
+      description: 'Imported Clean River Sand Bedding & Compaction',
+      specification: '100mm bottom bed + 150mm top duct surround',
+      unit: 'm³',
+      quantity: sandBeddingM3,
+      notes: `Calculated for ${pkg.meta.trenchWidthMm}mm trench width along ${plan.totalTrenchMeters.toLocaleString()}m.`,
+    },
+    {
+      itemCode: 'OSP-CIV-04',
+      category: 'CIVIL',
       description: 'Underground Fiber Optic Warning Tape',
-      specification: 'Yellow/Red Detectable Tape (300mm depth)',
+      specification: 'Yellow/Red Detectable Tape laid at 300mm depth',
       unit: 'm',
       quantity: plan.totalTrenchMeters,
-      notes: 'Continuous along entire excavated trench corridor.',
+      notes: 'Continuous warning strip along entire excavated trench corridor.',
     },
+    {
+      itemCode: 'OSP-CIV-05',
+      category: 'CIVIL',
+      description: 'Concrete Route Marker Posts & Electronic Marker Balls',
+      specification: 'Stamped fiber route markers every 200m + crossing points',
+      unit: 'nos',
+      quantity: routeMarkers,
+      notes: `Includes markers at all ${pkg.crossings.length} crossing(s) and major route bends.`,
+    },
+
+    // 03. DUCTS & SUB-DUCT HARDWARE
+    {
+      itemCode: 'OSP-DCT-01',
+      category: 'DUCTS',
+      description: 'HDPE Sub-Duct Supply & Installation',
+      specification: pkg.meta.hdpeSpec,
+      unit: 'm',
+      quantity: totalHdpeMeters,
+      notes: `${hdpeDuctCount} parallel sub-duct(s) along ${plan.totalTrenchMeters.toLocaleString()}m trench (+2% coil overlap).`,
+    },
+    {
+      itemCode: 'OSP-DCT-02',
+      category: 'DUCTS',
+      description: 'High-Pressure Air-Tight HDPE Duct Couplers',
+      specification: 'Compression / push-fit couplers matching sub-duct OD (16 bar)',
+      unit: 'nos',
+      quantity: ductCouplers,
+      notes: '1 coupler per 100m HDPE duct coil.',
+    },
+    {
+      itemCode: 'OSP-DCT-03',
+      category: 'DUCTS',
+      description: 'Watertight Duct End-Plugs & Simplex Cable Duct Seals',
+      specification: 'Gas/water-tight mechanical duct seals at chamber entries',
+      unit: 'nos',
+      quantity: ductEndSeals,
+      notes: `${hdpeDuctCount} ducts × 2 entries across ${totalChambers} chamber(s).`,
+    },
+    {
+      itemCode: 'OSP-DCT-04',
+      category: 'DUCTS',
+      description: 'Pre-Installed Polypropylene Draw Rope / Pull Cord',
+      specification: '6mm braided draw rope in occupied & spare sub-ducts',
+      unit: 'm',
+      quantity: totalHdpeMeters,
+      notes: 'For cable hauling and future spare-duct utilization.',
+    },
+
+    // 04. CHAMBERS & MANHOLES
     {
       itemCode: 'OSP-CHM-01',
       category: 'CHAMBERS',
-      description: 'Standard Handhole / Inspection Chamber (Precast Concrete + Cover)',
-      specification: `${pkg.meta.nodePrefix || 'HH'} series (${plan.config.effectiveTrenchSpacingMeters}m eff. spacing rep. ${plan.config.nominalSpanMeters}m)`,
+      description: 'Standard Handhole / Inspection Chamber (Precast Concrete + Heavy Cover)',
+      specification: `${pkg.meta.nodePrefix || 'HH'} series (D400 / B125 lockable frame & cover)`,
       unit: 'nos',
       quantity: standardChamberCount,
-      notes: `${plan.config.chamberSlackMeters}m maintenance coil every ${plan.config.slackEveryNChambers} chamber(s).`,
+      notes: `Configured spacing ${plan.config.effectiveTrenchSpacingMeters}m · ${plan.config.chamberSlackMeters}m coil every ${plan.config.slackEveryNChambers} chamber(s).`,
     },
     {
       itemCode: 'OSP-CHM-02',
       category: 'CHAMBERS',
-      description: 'Splice / Joint Manhole Chamber',
-      specification: `Heavy-duty chamber with ${plan.config.jointSpliceSlackMeters}m splice loop`,
+      description: 'Heavy-Duty Splice / Joint Manhole Chamber',
+      specification: `Reinforced joint chamber with ${plan.config.jointSpliceSlackMeters}m splice loop capacity`,
       unit: 'nos',
       quantity: jointBoxCount,
-      notes: 'Placed at deterministic drum-length splice boundaries (JO1..JOn).',
+      notes: `${plan.config.jointPlacementMode === 'manual' ? 'Engineer-selected' : 'Drum-boundary'} joint locations (JO1..JO${Math.max(1, jointBoxCount)}).`,
     },
     {
       itemCode: 'OSP-CHM-03',
       category: 'CHAMBERS',
-      description: 'IP68 Dome Optical Fiber Splice Closure (with Trays & Heat Shrinks)',
-      specification: `${fiberCount}F Capacity Dome Joint Closure`,
+      description: 'Chamber Concrete Collar Apron, Sump & Permanent ID Stenciling',
+      specification: 'Grade C25 surround apron + engraved chamber tag',
+      unit: 'nos',
+      quantity: totalChambers,
+      notes: `Covers all ${totalChambers} handholes and joint chambers.`,
+    },
+
+    // 05. CROSSINGS (Dynamic)
+    ...(thrustBoreCrossings.length > 0
+      ? [
+          {
+            itemCode: 'OSP-CRS-01',
+            category: 'CROSSINGS' as BoqCategory,
+            description: 'Horizontal Directional Drilling / Thrust Boring + Ø110mm Sleeve',
+            specification: '≥1500mm cover depth under paved roads / highways',
+            unit: 'm',
+            quantity: thrustBoreMeters,
+            notes: `${thrustBoreCrossings.length} thrust-bore road crossing(s).`,
+          },
+        ]
+      : []),
+    ...(openCutCrossings.length > 0
+      ? [
+          {
+            itemCode: 'OSP-CRS-02',
+            category: 'CROSSINGS' as BoqCategory,
+            description: 'Culvert / Bridge / Drainage Protection (Ø110mm GI Pipe + Concrete)',
+            specification: 'Galvanized Iron Pipe Sleeve + Steel Saddle Clamps + Encasement',
+            unit: 'm',
+            quantity: openCutMeters,
+            notes: `${openCutCrossings.length} culvert/drainage/open-cut crossing(s).`,
+          },
+        ]
+      : []),
+
+    // 06. OPTICAL FIBER CABLE & BLOWING
+    {
+      itemCode: 'OSP-CAB-01',
+      category: 'CABLE',
+      description: 'Single-Mode Optical Fiber Cable (Supply)',
+      specification: `${pkg.meta.cableSpec} (${plan.config.drumLengthMeters.toLocaleString()}m drum)`,
+      unit: 'm',
+      quantity: plan.totalCableMeters,
+      notes: `Trench ${plan.totalTrenchMeters.toLocaleString()}m + ${plan.slackOverheadPercent}% sag & chamber/joint/ODF slack across ${plan.drumsRequired} drum(s).`,
+    },
+    {
+      itemCode: 'OSP-CAB-02',
+      category: 'CABLE',
+      description: 'Optical Fiber Cable Drums Required',
+      specification: `${plan.config.drumLengthMeters.toLocaleString()}m Drum Length`,
+      unit: 'drums',
+      quantity: plan.drumsRequired,
+      notes: `Safety reserve buffer ${plan.config.drumSafetyReserveMeters}m/drum.`,
+    },
+    {
+      itemCode: 'OSP-CAB-03',
+      category: 'CABLE',
+      description: 'Fiber Cable Air-Blowing / Hauling, Lubrication & Chamber Coiling',
+      specification: 'Pneumatic jetting / tension-monitored pulling + cable tags',
+      unit: 'm',
+      quantity: plan.totalCableMeters,
+      notes: 'Full installation labor along duct network.',
+    },
+    {
+      itemCode: 'OSP-CAB-04',
+      category: 'CABLE',
+      description: 'Chamber Slack Storage Brackets & Fiber Identification Tags',
+      specification: 'Hot-dip galvanized wall brackets + weatherproof cable tags',
+      unit: 'sets',
+      quantity: slackStorageBrackets,
+      notes: 'Installed in all chambers carrying service loops or joint coils.',
+    },
+
+    // 07. SPLICING, CLOSURES & ODF TERMINATION
+    {
+      itemCode: 'OSP-SPL-01',
+      category: 'SPLICING',
+      description: 'IP68 Dome Optical Fiber Splice Closure (with Trays & Sealing Kit)',
+      specification: `${fiberCount}F Capacity Mechanical / Heat-Shrink Dome Closure`,
       unit: 'nos',
       quantity: jointBoxCount,
-      notes: 'One closure per Joint Box.',
+      notes: 'One IP68 dome closure per Joint Box.',
     },
-  ];
-
-  if (thrustBoreCrossings.length > 0) {
-    items.push({
-      itemCode: 'OSP-CRS-01',
-      category: 'CROSSINGS',
-      description: 'Horizontal Directional Drilling / Thrust Boring + Ø110mm PVC/Steel Sleeve',
-      specification: '1500mm cover depth road crossing',
-      unit: 'm',
-      quantity: thrustBoreMeters,
-      notes: `${thrustBoreCrossings.length} road crossing(s).`,
-    });
-  }
-
-  if (openCutCrossings.length > 0) {
-    items.push({
-      itemCode: 'OSP-CRS-02',
-      category: 'CROSSINGS',
-      description: 'Culvert / Drainage Crossing Protection (Ø110mm GI Pipe + Concrete Encasement)',
-      specification: 'Galvanized Iron Sleeve + Steel Saddle Clamps',
-      unit: 'm',
-      quantity: openCutMeters,
-      notes: `${openCutCrossings.length} culvert/drainage crossing(s).`,
-    });
-  }
-
-  items.push(
+    {
+      itemCode: 'OSP-SPL-02',
+      category: 'SPLICING',
+      description: 'Optical Core Fusion Splicing (Joint Boxes + ODF Pigtails)',
+      specification: 'Low-loss core-alignment fusion splicing (≤0.05 dB/splice)',
+      unit: 'splices',
+      quantity: totalFusionSplices,
+      notes: `${jointBoxCount} joint(s) × ${fiberCount}F + ${odfSiteCount} site ODF terminations.`,
+    },
+    {
+      itemCode: 'OSP-SPL-03',
+      category: 'SPLICING',
+      description: 'Heat-Shrink Fusion Splice Protection Sleeves',
+      specification: '60mm steel-rod reinforced clear heat-shrink sleeves',
+      unit: 'nos',
+      quantity: spliceSleeves,
+      notes: 'Includes 10% field wastage allowance.',
+    },
     {
       itemCode: 'OSP-TRM-01',
       category: 'TERMINATION',
-      description: 'Optical Distribution Frame (ODF) Panel with LC/SC Adapters & Pigtails',
-      specification: `${fiberCount}F Rack-Mount ODF`,
+      description: 'Optical Distribution Frame (ODF) Panel with LC/SC Adapter Bulkheads',
+      specification: `${fiberCount}F 19" Rack-Mount ODF Drawer + Cable Management`,
       unit: 'nos',
       quantity: odfSiteCount,
       notes: `${plan.config.odfSiteSlackMeters}m ODF rack/riser slack budgeted per site.`,
@@ -835,13 +1022,100 @@ export function generateBoqReport(
     {
       itemCode: 'OSP-TRM-02',
       category: 'TERMINATION',
-      description: 'End-to-End Bi-Directional OTDR Testing & As-Built Documentation',
-      specification: '1310nm & 1550nm Trace Certification',
+      description: 'Single-Mode Pigtails & Duplex Patch Cords (LC/UPC or SC/APC)',
+      specification: 'G.652D 2m color-coded TIA-598 pigtails & 3m patch cords',
+      unit: 'nos',
+      quantity: patchCordsAndPigtails,
+      notes: `Allocated across ${odfSiteCount} tower/POP ODF site(s).`,
+    },
+
+    // 08. TESTING & COMMISSIONING
+    {
+      itemCode: 'OSP-TST-01',
+      category: 'TESTING',
+      description: 'End-to-End Bi-Directional OTDR & OPM/OLS Acceptance Testing',
+      specification: '1310nm & 1550nm Trace Certification (.sor + PDF Report)',
       unit: 'cores',
       quantity: fiberCount * Math.max(1, pkg.routes.length),
-      notes: 'All terminated and spliced cores tested per route leg.',
+      notes: 'All terminated and spliced cores tested in both directions.',
+    },
+    {
+      itemCode: 'OSP-TST-02',
+      category: 'TESTING',
+      description: 'HDPE Sub-Duct Mandrel & Air-Pressure Integrity Test',
+      specification: '85% ID mandrel pass + 6-bar pressure hold certification',
+      unit: 'm',
+      quantity: totalHdpeMeters,
+      notes: 'Verified prior to cable blowing.',
+    },
+  ];
+
+  // Apply engineer inline overrides (quantities, unit rates, specs, notes)
+  const overrides = pkg.boqOverrides || {};
+  const mergedBase: BoqLineItem[] = baseItems.map((item) => {
+    const ov = overrides[item.itemCode];
+    if (!ov) {
+      return {
+        ...item,
+        unitRate: item.unitRate ?? 0,
+        totalCost: Number(((item.unitRate ?? 0) * item.quantity).toFixed(2)),
+      };
     }
-  );
+    const quantity =
+      typeof ov.quantity === 'number' && Number.isFinite(ov.quantity)
+        ? Math.max(0, ov.quantity)
+        : item.quantity;
+    const unitRate =
+      typeof ov.unitRate === 'number' && Number.isFinite(ov.unitRate)
+        ? Math.max(0, ov.unitRate)
+        : item.unitRate ?? 0;
+    return {
+      ...item,
+      description: ov.description ?? item.description,
+      specification: ov.specification ?? item.specification,
+      unit: ov.unit ?? item.unit,
+      notes: ov.notes ?? item.notes,
+      quantity,
+      unitRate,
+      totalCost: Number((quantity * unitRate).toFixed(2)),
+      isModified: true,
+    };
+  });
+
+  // Append engineer custom project line items
+  const customItems: BoqLineItem[] = (pkg.customBoqItems || []).map((ci) => {
+    const qty = Math.max(0, Number(ci.quantity) || 0);
+    const rate = Math.max(0, Number(ci.unitRate) || 0);
+    return {
+      ...ci,
+      quantity: qty,
+      unitRate: rate,
+      totalCost: Number((qty * rate).toFixed(2)),
+      isCustom: true,
+    };
+  });
+
+  const allItems = [...mergedBase, ...customItems];
+
+  // Compute category subtotals
+  const catMap = new Map<BoqCategory, BoqCategorySummary>();
+  let estimatedTotalCost = 0;
+  for (const item of allItems) {
+    const cost = item.totalCost || 0;
+    estimatedTotalCost += cost;
+    const existing = catMap.get(item.category);
+    if (existing) {
+      existing.itemCount += 1;
+      existing.subtotalCost = Number((existing.subtotalCost + cost).toFixed(2));
+    } else {
+      catMap.set(item.category, {
+        category: item.category,
+        label: BOQ_CATEGORY_LABELS[item.category] || item.category,
+        itemCount: 1,
+        subtotalCost: Number(cost.toFixed(2)),
+      });
+    }
+  }
 
   return {
     projectTitle: pkg.meta.projectTitle,
@@ -850,7 +1124,10 @@ export function generateBoqReport(
     totalTrenchMeters: plan.totalTrenchMeters,
     totalCableMeters: plan.totalCableMeters,
     drumsRequired: plan.drumsRequired,
-    items,
+    currency: pkg.boqCurrency || 'NGN',
+    estimatedTotalCost: Number(estimatedTotalCost.toFixed(2)),
+    categorySummary: Array.from(catMap.values()),
+    items: allItems,
   };
 }
 
@@ -860,7 +1137,17 @@ export function exportBoqToCsv(boq: BoqReport): string {
     const s = String(val ?? '');
     return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
-  const header = ['Item Code', 'Category', 'Description', 'Specification', 'Unit', 'Quantity', 'Notes'];
+  const header = [
+    'Item Code',
+    'Category',
+    'Description',
+    'Specification',
+    'Unit',
+    'Quantity',
+    'Notes',
+    `Unit Rate (${boq.currency || 'NGN'})`,
+    `Total Cost (${boq.currency || 'NGN'})`,
+  ];
   const rows = boq.items.map((item) => [
     item.itemCode,
     item.category,
@@ -869,6 +1156,8 @@ export function exportBoqToCsv(boq: BoqReport): string {
     item.unit,
     item.quantity,
     item.notes,
+    item.unitRate ?? 0,
+    item.totalCost ?? 0,
   ]);
   return [header, ...rows].map((row) => row.map(esc).join(',')).join('\n');
 }

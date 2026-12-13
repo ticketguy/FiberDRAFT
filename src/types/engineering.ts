@@ -348,6 +348,28 @@ export interface QaIssue {
   autoFixKey?: string;
 }
 
+export type GlobeNoteCategory =
+  | 'obstacle'
+  | 'crossing'
+  | 'soil_rock'
+  | 'row_permit'
+  | 'tower_access'
+  | 'design_note';
+
+export interface GlobeFieldNote {
+  id: string;
+  title: string;
+  body: string;
+  category: GlobeNoteCategory;
+  lat: number;
+  lon: number;
+  nearNodeId?: string;
+  relatedAssetId?: string;
+  source?: 'user-edit' | 'ai-suggested' | 'field-survey';
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface EngineeringPackage {
   id: string;
   meta: ProjectMeta;
@@ -357,6 +379,7 @@ export interface EngineeringPackage {
   crossings: ThrustBoringCrossing[];
   landmarks: RouteLandmark[];
   tracedRoads?: TracedRoad[];
+  globeNotes?: GlobeFieldNote[];
   polyline: Array<[number, number]>; // Primary continuous route [lat, lon] for backwards compatibility
   routeGeometries?: RouteGeometry[]; // Authoritative independent route geometries (never concatenated across disconnected legs)
   kmzOriginalLengthMeters?: number;
@@ -365,6 +388,12 @@ export interface EngineeringPackage {
   sceneEdits?: Record<number, SheetEditState>;
   qaIssues: QaIssue[];
   cableConfig?: CableCalculatorConfig;
+  boqCurrency?: string;
+  boqOverrides?: Record<
+    string,
+    Partial<Pick<BoqLineItem, 'quantity' | 'unitRate' | 'specification' | 'notes' | 'description' | 'unit'>>
+  >;
+  customBoqItems?: BoqLineItem[];
   revisionLabel?: string;
   aiSummary?: string;
   sourceFileName?: string;
@@ -472,15 +501,18 @@ export type SpacingPresetId = '480_FOR_500' | '450_FOR_500' | '950_FOR_1000' | '
 
 export interface CableCalculatorConfig {
   presetId: SpacingPresetId;
-  nominalSpanMeters: number; // e.g., 500 or 1000
-  effectiveTrenchSpacingMeters: number; // e.g., 480, 450, or 950
-  drumLengthMeters: number; // e.g., 2000, 3000, 4000
-  chamberSlackMeters: number; // slack coil left inside standard handhole/manhole
-  slackEveryNChambers: number; // e.g., 1 (every chamber) or 2 (every 2nd chamber)
-  jointSpliceSlackMeters: number; // total splice loop at a Joint Box (e.g., 30m = 15m each side)
-  odfSiteSlackMeters: number; // riser + rack coil at ODF/tower sites (e.g., 30m)
-  trenchSagPercent: number; // routing undulations/depth drops (e.g., 1.5%)
-  drumSafetyReserveMeters: number; // buffer kept before cutting drum (e.g., 50m)
+  nominalSpanMeters: number; // Flexible project nominal span (e.g., 500, 1000, or custom)
+  effectiveTrenchSpacingMeters: number; // Flexible manhole/handhole spacing (e.g., 450, 480, 950, or custom)
+  drumLengthMeters: number; // Flexible cable drum length (any positive number)
+  chamberSlackMeters: number; // Flexible slack coil left inside standard handhole/manhole
+  slackEveryNChambers: number; // Apply slack every N chambers (1, 2, 3...)
+  jointSpliceSlackMeters: number; // Flexible total splice loop at a Joint Box
+  odfSiteSlackMeters: number; // Flexible riser + rack coil at ODF/tower sites
+  trenchSagPercent: number; // Flexible routing undulations/depth drops (%)
+  drumSafetyReserveMeters: number; // Flexible safety reserve before cutting drum
+  jointPlacementMode?: 'auto' | 'manual'; // Auto at drum limit OR custom engineer-pinned joint chambers
+  manualJointNodeIds?: string[]; // Explicitly pinned/forced Joint Box node IDs
+  customNodeSlacks?: Record<string, number>; // Per-chamber custom slack overrides (m)
 }
 
 export interface NodeCableAllocation {
@@ -592,14 +624,37 @@ export interface NetworkTopologyReport {
   linkBudgets: OpticalLinkBudget[];
 }
 
+export type BoqCategory =
+  | 'PRELIMINARIES'
+  | 'CIVIL'
+  | 'DUCTS'
+  | 'CHAMBERS'
+  | 'CROSSINGS'
+  | 'CABLE'
+  | 'SPLICING'
+  | 'TERMINATION'
+  | 'TESTING'
+  | 'CUSTOM';
+
 export interface BoqLineItem {
   itemCode: string;
-  category: 'CABLE' | 'CIVIL' | 'CHAMBERS' | 'CROSSINGS' | 'TERMINATION';
+  category: BoqCategory;
   description: string;
   specification: string;
   unit: string;
   quantity: number;
   notes: string;
+  unitRate?: number;
+  totalCost?: number;
+  isCustom?: boolean;
+  isModified?: boolean;
+}
+
+export interface BoqCategorySummary {
+  category: BoqCategory;
+  label: string;
+  itemCount: number;
+  subtotalCost: number;
 }
 
 export interface BoqReport {
@@ -609,6 +664,9 @@ export interface BoqReport {
   totalTrenchMeters: number;
   totalCableMeters: number;
   drumsRequired: number;
+  currency: string;
+  estimatedTotalCost: number;
+  categorySummary: BoqCategorySummary[];
   items: BoqLineItem[];
 }
 

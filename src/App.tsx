@@ -8,7 +8,13 @@ import {
   FileCode2,
   FileSpreadsheet,
   Globe2,
+  Moon,
+  PanelLeftClose,
+  PanelLeftOpen,
+  PanelRightClose,
+  PanelRightOpen,
   Printer,
+  Sun,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
@@ -54,6 +60,12 @@ import {
   listSavedProjects,
   saveProjectSnapshot,
 } from './lib/projectWorkspace';
+import {
+  deleteModelDraftSnapshot,
+  listModelDraftSnapshots,
+  ModelDraftSnapshot,
+  saveModelDraftSnapshot,
+} from './lib/directTrainingExport';
 import { SheetRenderer } from './components/sheets/SheetRenderer';
 import { CadToolMode, StripCanvasEditCallbacks } from './components/sheets/StripMapSheetSvg';
 import { GoogleEarthGlobeView } from './components/GoogleEarthGlobeView';
@@ -138,6 +150,22 @@ export default function App() {
   const [savedProjects, setSavedProjects] = useState<SavedProjectRecord[]>(listSavedProjects);
   const [undoStack, setUndoStack] = useState<EngineeringPackage[]>([]);
   const [customModelId, setCustomModelId] = useState<string>(loadCustomModelId);
+  const [modelDrafts, setModelDrafts] = useState<ModelDraftSnapshot[]>(listModelDraftSnapshots);
+  const [theme, setTheme] = useState<'dark' | 'light'>(() => {
+    try {
+      return localStorage.getItem('fibredraft_theme_v1') === 'light' ? 'light' : 'dark';
+    } catch {
+      return 'dark';
+    }
+  });
+
+  // Hideable sidebars — open by default on wide desktop (>= 1280px), collapsed on smaller screens
+  const [showLeftSidebar, setShowLeftSidebar] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 1280 : true
+  );
+  const [showRightSidebar, setShowRightSidebar] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 1280 : true
+  );
 
   const [activeTab, setActiveTab] = useState<WorkspaceTab>('sheets');
   const [activeSheetNumber, setActiveSheetNumber] = useState<number>(5);
@@ -152,6 +180,9 @@ export default function App() {
 
   // Google Maps Platform Demo Key Quota Warning Banner State
   const [gmpQuotaExceeded, setGmpQuotaExceeded] = useState<boolean>(false);
+
+  // Loaded KMZ/KML overlays displayed directly on the 3D Earth Globe (auto-synced with Upload KMZ & Globe Drop)
+  const [kmzOverlays, setKmzOverlays] = useState<ParsedKmzData[]>([]);
 
   const [isGenerating, setIsGenerating] = useState(false);
   const [isRefining, setIsRefining] = useState(false);
@@ -196,6 +227,15 @@ export default function App() {
       // Ignore storage quota errors
     }
   }, [customModelId]);
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', theme === 'dark');
+    try {
+      localStorage.setItem('fibredraft_theme_v1', theme);
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [theme]);
 
   useEffect(() => {
     if (activeSheetNumber > sheets.length) {
@@ -605,6 +645,9 @@ export default function App() {
     setErrorMessage(null);
     setStatusMessage('Parsing KMZ folders, computing UTM strip geometry & drum joints…');
 
+    // Keep the raw KMZ available on the 3D Earth Globe immediately
+    setKmzOverlays((prev) => [kmz, ...prev.filter((k) => k.fileName !== kmz.fileName)]);
+
     let baseline: EngineeringPackage | null = null;
     try {
       baseline = buildBaselineFromKmz(kmz, options);
@@ -815,6 +858,16 @@ export default function App() {
         updatedAt: new Date().toISOString(),
       };
 
+      // Auto-capture the AI model's draft so Training Studio can compare Model Draft vs. Engineer Hand Edits
+      setModelDrafts(
+        saveModelDraftSnapshot(
+          completePkg,
+          'generate_from_kmz',
+          customModelId || 'gemini-default',
+          options.brief
+        )
+      );
+
       commitPackageChange(
         completePkg,
         `Generated ${buildSheetIndex(completePkg).length}-sheet ${completePkg.meta.stage} package from ${kmz.fileName}.`
@@ -846,12 +899,25 @@ export default function App() {
     setStatusMessage('Applying calibrated OSP engineering instruction…');
 
     try {
+      const globeNotesContext =
+        (pkg.globeNotes ?? []).length > 0
+          ? `\n\nPinned Earth Globe Field Observations (${pkg.globeNotes!.length}):\n` +
+            pkg.globeNotes!
+              .map(
+                (n) =>
+                  `- [${n.category}] "${n.title}" at (${n.lat.toFixed(5)}, ${n.lon.toFixed(5)})${
+                    n.nearNodeId ? ` near ${n.nearNodeId}` : ''
+                  }: ${n.body || 'No extra body'}`
+              )
+              .join('\n')
+          : '';
+
       const response = await fetch('/api/design/refine', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           currentPackage: pkg,
-          instruction,
+          instruction: `${instruction}${globeNotesContext}`,
           modelOverride: customModelId || undefined,
         }),
       });
@@ -1024,6 +1090,15 @@ export default function App() {
       next.aiSummary = patch.changeSummary || 'Updated engineering package.';
       next.updatedAt = new Date().toISOString();
 
+      setModelDrafts(
+        saveModelDraftSnapshot(
+          next,
+          'refine_with_prompt',
+          customModelId || 'gemini-default',
+          instruction
+        )
+      );
+
       commitPackageChange(next, next.aiSummary);
     } catch (err) {
       setErrorMessage(
@@ -1193,17 +1268,17 @@ export default function App() {
   const activeStripGroup = isStripSheet ? currentSheet.stripGroupIndex || 1 : null;
 
   return (
-    <div className="h-screen w-screen overflow-hidden flex flex-col bg-slate-100 text-slate-900">
+    <div className="h-screen w-screen overflow-hidden flex flex-col bg-slate-100 dark:bg-[#070b14] text-slate-900 dark:text-slate-100">
       {/* GOOGLE MAPS PLATFORM QUOTA WARNING BANNER (Section 8 Case A) */}
       {gmpQuotaExceeded && (
-        <div className="bg-amber-50 border-b border-amber-200 text-amber-900 px-4 py-2.5 text-xs md:text-sm text-center sticky top-0 z-50 shadow-sm no-print">
+        <div className="bg-amber-50 dark:bg-amber-950/80 border-b border-amber-200 dark:border-amber-800 text-amber-900 dark:text-amber-200 px-4 py-2.5 text-xs md:text-sm text-center sticky top-0 z-50 shadow-sm no-print">
           <span>
             Google Maps Platform quota reached. If you are the app owner, visit{' '}
             <a
               href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
               target="_blank"
               rel="noopener noreferrer"
-              className="underline font-semibold text-amber-950 hover:text-amber-800"
+              className="underline font-semibold text-amber-950 dark:text-amber-100 hover:text-amber-800"
             >
               maps developer site
             </a>{' '}
@@ -1212,148 +1287,312 @@ export default function App() {
         </div>
       )}
 
-      {/* TOP BAR: 3 clean single-line zones */}
-      <header className="h-14 shrink-0 bg-white border-b border-slate-200 px-6 flex items-center justify-between gap-8 no-print">
-        <div className="text-base font-extrabold tracking-tight text-slate-900 whitespace-nowrap shrink-0 font-[Plus_Jakarta_Sans]">
-          FibreDraft AI
+      {/* TOP BAR: Modern studio header, responsive across all screen sizes */}
+      <header className="shrink-0 bg-white dark:bg-[#0b1120] border-b border-slate-200 dark:border-slate-800/90 px-3 sm:px-5 no-print">
+        <div className="h-12 sm:h-14 flex items-center justify-between gap-2 sm:gap-4">
+          <div className="flex items-center gap-2.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setShowLeftSidebar((v) => !v)}
+              className={`p-1.5 rounded-md border transition-colors ${
+                showLeftSidebar
+                  ? 'bg-slate-100 dark:bg-slate-800 border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white'
+                  : 'bg-white dark:bg-slate-900/60 border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white'
+              }`}
+              title={showLeftSidebar ? 'Hide CAD Tools sidebar' : 'Show CAD Tools sidebar'}
+              aria-label={showLeftSidebar ? 'Hide CAD Tools sidebar' : 'Show CAD Tools sidebar'}
+            >
+              {showLeftSidebar ? (
+                <PanelLeftClose className="w-4 h-4" />
+              ) : (
+                <PanelLeftOpen className="w-4 h-4" />
+              )}
+            </button>
+
+            <div className="flex items-center gap-2 shrink-0">
+              <svg
+                viewBox="0 0 24 24"
+                className="w-5 h-5 text-blue-600 dark:text-sky-400 shrink-0"
+                fill="none"
+                aria-hidden="true"
+              >
+                <rect
+                  x="2.5"
+                  y="2.5"
+                  width="19"
+                  height="19"
+                  rx="4.5"
+                  stroke="currentColor"
+                  strokeWidth="1.75"
+                />
+                <path
+                  d="M6.5 16L10.5 10.5L14 13.5L17.5 8"
+                  stroke="currentColor"
+                  strokeWidth="1.9"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+                <circle cx="6.5" cy="16" r="1.5" fill="currentColor" />
+                <circle cx="17.5" cy="8" r="1.5" fill="currentColor" />
+              </svg>
+              <span className="text-sm sm:text-base font-extrabold tracking-tight text-slate-900 dark:text-white whitespace-nowrap font-[Plus_Jakarta_Sans]">
+                FibreDraft AI
+              </span>
+            </div>
+          </div>
+
+          <nav className="hidden lg:flex items-center gap-5 h-full min-w-0 overflow-x-auto">
+            <button
+              type="button"
+              onClick={() => setActiveTab('sheets')}
+              className={`h-full inline-flex items-center text-sm font-medium border-b-2 transition-colors whitespace-nowrap shrink-0 ${
+                activeTab === 'sheets'
+                  ? 'border-blue-600 dark:border-sky-400 text-slate-900 dark:text-white'
+                  : 'border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+              }`}
+            >
+              Drawing Sheets
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('engineering')}
+              className={`h-full inline-flex items-center gap-1.5 text-sm font-medium border-b-2 transition-colors whitespace-nowrap shrink-0 ${
+                activeTab === 'engineering'
+                  ? 'border-blue-600 dark:border-sky-400 text-slate-900 dark:text-white'
+                  : 'border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+              }`}
+            >
+              <Calculator className="w-4 h-4 text-blue-600 dark:text-sky-400" />
+              Engineering &amp; BoQ
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('map')}
+              className={`h-full inline-flex items-center gap-1.5 text-sm font-medium border-b-2 transition-colors whitespace-nowrap shrink-0 ${
+                activeTab === 'map'
+                  ? 'border-blue-600 dark:border-sky-400 text-slate-900 dark:text-white'
+                  : 'border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+              }`}
+            >
+              <Globe2 className="w-4 h-4 text-cyan-600 dark:text-cyan-400" />
+              3D Globe &amp; Street View
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('qa')}
+              className={`h-full inline-flex items-center text-sm font-medium border-b-2 transition-colors whitespace-nowrap shrink-0 ${
+                activeTab === 'qa'
+                  ? 'border-blue-600 dark:border-sky-400 text-slate-900 dark:text-white'
+                  : 'border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+              }`}
+            >
+              QA &amp; Data{openQaCount > 0 ? ` (${openQaCount})` : ''}
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('training')}
+              className={`h-full inline-flex items-center text-sm font-medium border-b-2 transition-colors whitespace-nowrap shrink-0 ${
+                activeTab === 'training'
+                  ? 'border-blue-600 dark:border-sky-400 text-slate-900 dark:text-white'
+                  : 'border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+              }`}
+            >
+              Training Studio
+            </button>
+          </nav>
+
+          <div className="shrink-0 flex items-center gap-1.5 sm:gap-2">
+            <button
+              type="button"
+              onClick={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
+              className="p-1.5 rounded-md border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/70 text-slate-600 dark:text-amber-300 hover:bg-slate-50 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-amber-200 transition-colors"
+              title={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+              aria-label={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+            >
+              {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+            </button>
+            <button
+              type="button"
+              onClick={handleExportVsdx}
+              className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 sm:py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-md hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0"
+              title="Export Microsoft Visio .VSDX"
+            >
+              <FileSpreadsheet className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Export .VSDX</span>
+            </button>
+            <button
+              type="button"
+              onClick={handlePrintPdf}
+              className="inline-flex items-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 sm:py-2 text-xs font-semibold text-white bg-slate-900 dark:bg-blue-600 rounded-md hover:bg-slate-800 dark:hover:bg-blue-500 transition-colors whitespace-nowrap shrink-0"
+              title="Export Multi-Page Vector PDF"
+            >
+              <Printer className="w-3.5 h-3.5" />
+              <span className="hidden xl:inline">Export PDF</span>
+              <span className="inline xl:hidden">PDF</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowRightSidebar((v) => !v)}
+              className={`p-1.5 rounded-md border transition-colors ${
+                showRightSidebar
+                  ? 'bg-slate-100 dark:bg-slate-800 border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white'
+                  : 'bg-white dark:bg-slate-900/60 border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white'
+              }`}
+              title={
+                showRightSidebar
+                  ? 'Hide Project & AI Director sidebar'
+                  : 'Show Project & AI Director sidebar'
+              }
+              aria-label={
+                showRightSidebar
+                  ? 'Hide Project & AI Director sidebar'
+                  : 'Show Project & AI Director sidebar'
+              }
+            >
+              {showRightSidebar ? (
+                <PanelRightClose className="w-4 h-4" />
+              ) : (
+                <PanelRightOpen className="w-4 h-4" />
+              )}
+            </button>
+          </div>
         </div>
 
-        <nav className="flex items-center gap-6 h-full">
+        {/* Mobile & Tablet Horizontal Tab Rail */}
+        <nav className="flex lg:hidden items-center gap-4 overflow-x-auto border-t border-slate-100 dark:border-slate-800/80 -mx-3 sm:-mx-5 px-3 sm:px-5">
           <button
             type="button"
             onClick={() => setActiveTab('sheets')}
-            className={`h-full inline-flex items-center text-sm font-medium border-b-2 transition-colors whitespace-nowrap shrink-0 ${
+            className={`py-2.5 inline-flex items-center text-xs font-semibold border-b-2 transition-colors whitespace-nowrap shrink-0 ${
               activeTab === 'sheets'
-                ? 'border-blue-700 text-slate-900'
-                : 'border-transparent text-slate-600 hover:text-slate-900'
+                ? 'border-blue-600 dark:border-sky-400 text-slate-900 dark:text-white'
+                : 'border-transparent text-slate-600 dark:text-slate-400'
             }`}
           >
-            Drawing Sheets
+            Sheets
           </button>
           <button
             type="button"
             onClick={() => setActiveTab('engineering')}
-            className={`h-full inline-flex items-center gap-1.5 text-sm font-medium border-b-2 transition-colors whitespace-nowrap shrink-0 ${
+            className={`py-2.5 inline-flex items-center gap-1 text-xs font-semibold border-b-2 transition-colors whitespace-nowrap shrink-0 ${
               activeTab === 'engineering'
-                ? 'border-blue-700 text-slate-900'
-                : 'border-transparent text-slate-600 hover:text-slate-900'
+                ? 'border-blue-600 dark:border-sky-400 text-slate-900 dark:text-white'
+                : 'border-transparent text-slate-600 dark:text-slate-400'
             }`}
           >
-            <Calculator className="w-4 h-4 text-blue-700" />
-            Engineering &amp; BoQ
+            <Calculator className="w-3.5 h-3.5 text-blue-600 dark:text-sky-400" />
+            Engineering
           </button>
           <button
             type="button"
             onClick={() => setActiveTab('map')}
-            className={`h-full inline-flex items-center gap-1.5 text-sm font-medium border-b-2 transition-colors whitespace-nowrap shrink-0 ${
+            className={`py-2.5 inline-flex items-center gap-1 text-xs font-semibold border-b-2 transition-colors whitespace-nowrap shrink-0 ${
               activeTab === 'map'
-                ? 'border-blue-700 text-slate-900'
-                : 'border-transparent text-slate-600 hover:text-slate-900'
+                ? 'border-blue-600 dark:border-sky-400 text-slate-900 dark:text-white'
+                : 'border-transparent text-slate-600 dark:text-slate-400'
             }`}
           >
-            <Globe2 className="w-4 h-4 text-cyan-700" />
-            3D Globe &amp; Street View
+            <Globe2 className="w-3.5 h-3.5 text-cyan-600 dark:text-cyan-400" />
+            3D Globe
           </button>
           <button
             type="button"
             onClick={() => setActiveTab('qa')}
-            className={`h-full inline-flex items-center text-sm font-medium border-b-2 transition-colors whitespace-nowrap shrink-0 ${
+            className={`py-2.5 inline-flex items-center text-xs font-semibold border-b-2 transition-colors whitespace-nowrap shrink-0 ${
               activeTab === 'qa'
-                ? 'border-blue-700 text-slate-900'
-                : 'border-transparent text-slate-600 hover:text-slate-900'
+                ? 'border-blue-600 dark:border-sky-400 text-slate-900 dark:text-white'
+                : 'border-transparent text-slate-600 dark:text-slate-400'
             }`}
           >
-            QA &amp; Data{openQaCount > 0 ? ` (${openQaCount})` : ''}
+            QA{openQaCount > 0 ? ` (${openQaCount})` : ''}
           </button>
           <button
             type="button"
             onClick={() => setActiveTab('training')}
-            className={`h-full inline-flex items-center text-sm font-medium border-b-2 transition-colors whitespace-nowrap shrink-0 ${
+            className={`py-2.5 inline-flex items-center text-xs font-semibold border-b-2 transition-colors whitespace-nowrap shrink-0 ${
               activeTab === 'training'
-                ? 'border-blue-700 text-slate-900'
-                : 'border-transparent text-slate-600 hover:text-slate-900'
+                ? 'border-blue-600 dark:border-sky-400 text-slate-900 dark:text-white'
+                : 'border-transparent text-slate-600 dark:text-slate-400'
             }`}
           >
-            Training Studio
+            Training
           </button>
         </nav>
-
-        <div className="shrink-0 flex items-center gap-2">
-          <button
-            type="button"
-            onClick={handleExportVsdx}
-            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0"
-          >
-            <FileSpreadsheet className="w-3.5 h-3.5" />
-            Export .VSDX
-          </button>
-          <button
-            type="button"
-            onClick={handlePrintPdf}
-            className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-slate-900 rounded-md hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0"
-          >
-            <Printer className="w-3.5 h-3.5" />
-            Export Multi-Page PDF
-          </button>
-        </div>
       </header>
 
-      {/* MAIN THREE-PANE WORKSPACE (Left = CAD Tools | Center = Canvas/Globe | Right = AI Director) */}
-      <div className="flex-1 flex min-h-0 overflow-hidden no-print">
-        <CadToolsSidebar
-          pkg={pkg}
-          isStripSheet={isStripSheet}
-          activeStripGroup={activeStripGroup}
-          editMode={editMode}
-          activeTool={activeTool}
-          activeSymbolKind={activeSymbolKind}
-          selectedObject={selectedObject}
-          draftRoadPoints={draftRoadPoints}
-          validation={validation}
-          onToggleEditMode={() => {
-            setEditMode((v) => !v);
-            setSelectedObject(null);
-            setDraftRoadPoints([]);
-          }}
-          onChangeTool={(tool) => {
-            setActiveTool(tool);
-            if (tool !== 'draw-road') setDraftRoadPoints([]);
-          }}
-          onChangeSymbolKind={setActiveSymbolKind}
-          onUpdateSelectedLabel={handleUpdateSelectedLabel}
-          onDeleteSelectedObject={handleDeleteSelectedObject}
-          onFinishDraftRoad={handleFinishDraftRoad}
-          onCancelDraftRoad={() => {
-            setDraftRoadPoints([]);
-            setActiveTool('select');
-          }}
-          onResetSheetEdits={handleResetSheetEdits}
-          onConfirmSuggestedLandmark={handleConfirmSuggestedLandmark}
-          onDismissSuggestedLandmark={handleDismissSuggestedLandmark}
-          onJumpToSheet={(sheetNo) => {
-            setActiveSheetNumber(Math.min(sheets.length, Math.max(1, sheetNo)));
-            setActiveTab('sheets');
-          }}
-          onOpenGlobeScanner={() => setActiveTab('map')}
-        />
+      {/* MAIN RESPONSIVE WORKSPACE (Hideable Left CAD Tools | Center Viewport | Hideable Right AI Director) */}
+      <div className="flex-1 flex min-h-0 overflow-hidden relative no-print">
+        {/* Mobile/Tablet Backdrop when either sidebar drawer is open */}
+        {(showLeftSidebar || showRightSidebar) && (
+          <div
+            className="fixed inset-0 bg-slate-900/35 z-30 lg:hidden"
+            onClick={() => {
+              setShowLeftSidebar(false);
+              setShowRightSidebar(false);
+            }}
+            aria-hidden="true"
+          />
+        )}
+
+        {showLeftSidebar && (
+          <div className="fixed inset-y-0 left-0 z-40 lg:static lg:z-auto h-full flex shadow-xl lg:shadow-none">
+            <CadToolsSidebar
+              pkg={pkg}
+              isStripSheet={isStripSheet}
+              activeStripGroup={activeStripGroup}
+              editMode={editMode}
+              activeTool={activeTool}
+              activeSymbolKind={activeSymbolKind}
+              selectedObject={selectedObject}
+              draftRoadPoints={draftRoadPoints}
+              validation={validation}
+              onToggleEditMode={() => {
+                setEditMode((v) => !v);
+                setSelectedObject(null);
+                setDraftRoadPoints([]);
+              }}
+              onChangeTool={(tool) => {
+                setActiveTool(tool);
+                if (tool !== 'draw-road') setDraftRoadPoints([]);
+              }}
+              onChangeSymbolKind={setActiveSymbolKind}
+              onUpdateSelectedLabel={handleUpdateSelectedLabel}
+              onDeleteSelectedObject={handleDeleteSelectedObject}
+              onFinishDraftRoad={handleFinishDraftRoad}
+              onCancelDraftRoad={() => {
+                setDraftRoadPoints([]);
+                setActiveTool('select');
+              }}
+              onResetSheetEdits={handleResetSheetEdits}
+              onConfirmSuggestedLandmark={handleConfirmSuggestedLandmark}
+              onDismissSuggestedLandmark={handleDismissSuggestedLandmark}
+              onJumpToSheet={(sheetNo) => {
+                setActiveSheetNumber(Math.min(sheets.length, Math.max(1, sheetNo)));
+                setActiveTab('sheets');
+              }}
+              onOpenGlobeScanner={() => setActiveTab('map')}
+              onClose={() => setShowLeftSidebar(false)}
+            />
+          </div>
+        )}
 
         {/* CENTER VIEWPORT */}
         <main className="flex-1 min-w-0 h-full flex flex-col overflow-hidden">
           {activeTab === 'sheets' && (
             <>
-              <div className="h-11 shrink-0 bg-white border-b border-slate-200 px-4 flex items-center justify-between gap-4">
-                <div className="flex items-center gap-2 min-w-0">
+              <div className="h-11 shrink-0 bg-white dark:bg-[#0d1322] border-b border-slate-200 dark:border-slate-800 px-2.5 sm:px-4 flex items-center justify-between gap-2 sm:gap-4">
+                <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
                   <button
                     type="button"
                     disabled={activeSheetNumber <= 1}
                     onClick={() => setActiveSheetNumber((n) => Math.max(1, n - 1))}
-                    className="p-1.5 rounded text-slate-600 hover:bg-slate-100 disabled:opacity-35 transition-colors"
+                    className="p-1.5 rounded text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-35 transition-colors"
                     aria-label="Previous sheet"
                   >
                     <ChevronLeft className="w-4 h-4" />
                   </button>
-                  <span className="font-mono tabular-nums text-xs font-bold text-slate-900 whitespace-nowrap">
-                    Sheet {currentSheet.sheetNumber} / {currentSheet.totalSheets}
+                  <span className="font-mono tabular-nums text-xs font-bold text-slate-900 dark:text-white whitespace-nowrap">
+                    Sheet {currentSheet.sheetNumber}/{currentSheet.totalSheets}
                   </span>
                   <button
                     type="button"
@@ -1361,24 +1600,24 @@ export default function App() {
                     onClick={() =>
                       setActiveSheetNumber((n) => Math.min(sheets.length, n + 1))
                     }
-                    className="p-1.5 rounded text-slate-600 hover:bg-slate-100 disabled:opacity-35 transition-colors"
+                    className="p-1.5 rounded text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-35 transition-colors"
                     aria-label="Next sheet"
                   >
                     <ChevronRight className="w-4 h-4" />
                   </button>
-                  <span className="text-slate-300" aria-hidden="true">
+                  <span className="hidden sm:inline text-slate-300 dark:text-slate-700" aria-hidden="true">
                     |
                   </span>
-                  <span className="text-xs font-medium text-slate-700 truncate">
+                  <span className="hidden sm:inline text-xs font-medium text-slate-700 dark:text-slate-300 truncate">
                     {currentSheet.title} — {currentSheet.subtitle}
                   </span>
                 </div>
 
-                <div className="flex items-center gap-1.5 shrink-0">
+                <div className="flex items-center gap-1 shrink-0">
                   <button
                     type="button"
-                    onClick={() => setZoom((z) => Math.max(0.6, Number((z - 0.15).toFixed(2))))}
-                    className="p-1.5 rounded text-slate-600 hover:bg-slate-100 transition-colors"
+                    onClick={() => setZoom((z) => Math.max(0.5, Number((z - 0.15).toFixed(2))))}
+                    className="p-1.5 rounded text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
                     aria-label="Zoom out"
                   >
                     <ZoomOut className="w-3.5 h-3.5" />
@@ -1386,14 +1625,14 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => setZoom(1)}
-                    className="px-2 py-1 text-xs font-mono tabular-nums font-medium text-slate-700 hover:bg-slate-100 rounded transition-colors"
+                    className="px-2 py-1 text-xs font-mono tabular-nums font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 rounded transition-colors"
                   >
                     {Math.round(zoom * 100)}%
                   </button>
                   <button
                     type="button"
                     onClick={() => setZoom((z) => Math.min(1.8, Number((z + 0.15).toFixed(2))))}
-                    className="p-1.5 rounded text-slate-600 hover:bg-slate-100 transition-colors"
+                    className="p-1.5 rounded text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
                     aria-label="Zoom in"
                   >
                     <ZoomIn className="w-3.5 h-3.5" />
@@ -1401,14 +1640,14 @@ export default function App() {
                 </div>
               </div>
 
-              <div className="flex-1 overflow-auto drafting-canvas p-5 flex items-start justify-center">
+              <div className="flex-1 overflow-auto drafting-canvas p-2.5 sm:p-5 flex items-start justify-center">
                 <div
                   ref={activeSheetContainerRef}
                   style={{
-                    width: `${Math.round(1040 * zoom)}px`,
+                    width: zoom === 1 ? 'min(100%, 1040px)' : `${Math.round(1040 * zoom)}px`,
                     aspectRatio: '1400 / 990',
                   }}
-                  className="bg-white border border-slate-300 shadow-md shrink-0 transition-[width] duration-150"
+                  className="bg-white border border-slate-300 dark:border-slate-700 shadow-lg dark:shadow-2xl dark:shadow-black/50 shrink-0 transition-[width] duration-150"
                 >
                   <SheetRenderer
                     pkg={pkg}
@@ -1423,6 +1662,7 @@ export default function App() {
           {activeTab === 'engineering' && (
             <EngineeringSuitePanel
               pkg={pkg}
+              onUpdatePackage={commitPackageChange}
               onApplyCableDrumPlan={handleApplyCableDrumPlan}
               onApplySurveyDiff={handleApplySurveyDiff}
               onPromoteNodeStatus={handlePromoteNodeStatus}
@@ -1437,6 +1677,40 @@ export default function App() {
           {activeTab === 'map' && (
             <GoogleEarthGlobeView
               pkg={pkg}
+              savedProjects={savedProjects}
+              kmzOverlays={kmzOverlays}
+              onAddKmzOverlay={(parsed) => {
+                setKmzOverlays((prev) => [
+                  parsed,
+                  ...prev.filter((k) => k.fileName !== parsed.fileName),
+                ]);
+                setStatusMessage(
+                  `Loaded KMZ "${parsed.fileName}" (${(parsed.totalLengthMeters / 1000).toFixed(2)} km, ${parsed.polylines.length} routes, ${parsed.placemarks.length} placemarks) on 3D Earth Globe.`
+                );
+              }}
+              onRemoveKmzOverlay={(fileName) => {
+                setKmzOverlays((prev) => prev.filter((k) => k.fileName !== fileName));
+                setStatusMessage(`Removed KMZ overlay "${fileName}" from globe.`);
+              }}
+              onBuildProjectFromKmz={(parsed) => {
+                const baseline = buildBaselineFromKmz(parsed, {
+                  stage: 'AS-BUILT',
+                  spacingMeters: 480,
+                  cableSpec: pkg.meta.cableSpec || '48F ADSS / Duct OFC',
+                  region: '',
+                  contractor: '',
+                  projectTitle:
+                    parsed.documentName || parsed.fileName.replace(/\.(kmz|kml)$/i, ''),
+                  nodePrefix: 'HH',
+                  draftingStyle: 'VECTOR_URBAN',
+                  distributionStyle: 'STACKED_WITH_LENGTHS',
+                });
+                commitPackageChange(
+                  baseline,
+                  `Built full FibreDraft engineering package from "${parsed.fileName}" (${baseline.nodes.length} chambers, ${(parsed.totalLengthMeters / 1000).toFixed(2)} km).`
+                );
+              }}
+              onUpdatePackage={commitPackageChange}
               onJumpToStripSheet={(stripGroup) => {
                 setActiveSheetNumber(4 + stripGroup);
                 setActiveTab('sheets');
@@ -1463,36 +1737,45 @@ export default function App() {
           {activeTab === 'training' && (
             <TrainingStudioPanel
               activePackage={pkg}
+              savedProjects={savedProjects}
+              modelDrafts={modelDrafts}
               customModelId={customModelId}
               onUpdateCustomModelId={setCustomModelId}
+              onSaveCurrentProject={() => handleSaveProjectSnapshot()}
+              onDeleteModelDraft={(draftId) => setModelDrafts(deleteModelDraftSnapshot(draftId))}
             />
           )}
         </main>
 
-        {/* RIGHT RAIL: Project Profile, Disposable Workspace & AI Design Director */}
-        <AiDirectorPanel
-          pkg={pkg}
-          savedProjects={savedProjects}
-          isGenerating={isGenerating}
-          isRefining={isRefining}
-          statusMessage={statusMessage}
-          errorMessage={errorMessage}
-          canUndo={undoStack.length > 0}
-          onUndo={handleUndo}
-          onGenerateFromKmz={handleGenerateFromKmz}
-          onRefineWithPrompt={handleRefineWithPrompt}
-          onLoadReferencePackage={handleLoadReferencePackage}
-          onSaveProjectSnapshot={handleSaveProjectSnapshot}
-          onLoadSavedProject={handleLoadSavedProject}
-          onDeleteSavedProject={handleDeleteSavedProject}
-          onChangeStage={handleChangeStage}
-          onUpdateTemplateStyle={handleUpdateTemplateStyle}
-        />
+        {/* RIGHT RAIL: Hideable Project Profile, Disposable Workspace & AI Design Director */}
+        {showRightSidebar && (
+          <div className="fixed inset-y-0 right-0 z-40 lg:static lg:z-auto h-full flex shadow-xl lg:shadow-none">
+            <AiDirectorPanel
+              pkg={pkg}
+              savedProjects={savedProjects}
+              isGenerating={isGenerating}
+              isRefining={isRefining}
+              statusMessage={statusMessage}
+              errorMessage={errorMessage}
+              canUndo={undoStack.length > 0}
+              onUndo={handleUndo}
+              onGenerateFromKmz={handleGenerateFromKmz}
+              onRefineWithPrompt={handleRefineWithPrompt}
+              onLoadReferencePackage={handleLoadReferencePackage}
+              onSaveProjectSnapshot={handleSaveProjectSnapshot}
+              onLoadSavedProject={handleLoadSavedProject}
+              onDeleteSavedProject={handleDeleteSavedProject}
+              onChangeStage={handleChangeStage}
+              onUpdateTemplateStyle={handleUpdateTemplateStyle}
+              onClose={() => setShowRightSidebar(false)}
+            />
+          </div>
+        )}
       </div>
 
-      {/* BOTTOM HORIZONTAL SHEET INDEX DOCK (Replaces Left Sidebar Sheet List!) */}
-      <footer className="h-[58px] shrink-0 bg-white border-t border-slate-200 px-3 flex items-center gap-2 no-print">
-        <div className="flex items-center gap-1 shrink-0 pr-2 border-r border-slate-200">
+      {/* BOTTOM HORIZONTAL SHEET INDEX DOCK (Responsive + Dark/Light) */}
+      <footer className="h-[54px] sm:h-[58px] shrink-0 bg-white dark:bg-[#0b1120] border-t border-slate-200 dark:border-slate-800/90 px-2 sm:px-3 flex items-center gap-1.5 sm:gap-2 no-print">
+        <div className="flex items-center gap-1 shrink-0 pr-1.5 sm:pr-2 border-r border-slate-200 dark:border-slate-800">
           <button
             type="button"
             disabled={activeSheetNumber <= 1}
@@ -1500,12 +1783,12 @@ export default function App() {
               setActiveSheetNumber((n) => Math.max(1, n - 1));
               setActiveTab('sheets');
             }}
-            className="p-1.5 rounded text-slate-600 hover:bg-slate-100 disabled:opacity-35"
+            className="p-1.5 rounded text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-35"
             aria-label="Previous sheet"
           >
             <ChevronLeft className="w-4 h-4" />
           </button>
-          <span className="text-[11px] font-mono font-bold text-slate-700 whitespace-nowrap">
+          <span className="hidden sm:inline text-[11px] font-mono font-bold text-slate-700 dark:text-slate-300 whitespace-nowrap">
             SHEETS ({sheets.length})
           </span>
           <button
@@ -1515,7 +1798,7 @@ export default function App() {
               setActiveSheetNumber((n) => Math.min(sheets.length, n + 1));
               setActiveTab('sheets');
             }}
-            className="p-1.5 rounded text-slate-600 hover:bg-slate-100 disabled:opacity-35"
+            className="p-1.5 rounded text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-35"
             aria-label="Next sheet"
           >
             <ChevronRight className="w-4 h-4" />
@@ -1538,15 +1821,15 @@ export default function App() {
                 }}
                 className={`shrink-0 px-2.5 py-1.5 rounded-md border text-left transition-colors flex items-center gap-2 ${
                   isSelected
-                    ? 'bg-blue-700 text-white border-blue-700 shadow-xs'
+                    ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
                     : hasGap
-                      ? 'bg-amber-50 text-amber-950 border-amber-300 hover:bg-amber-100'
-                      : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                      ? 'bg-amber-50 dark:bg-amber-950/60 text-amber-950 dark:text-amber-200 border-amber-300 dark:border-amber-800 hover:bg-amber-100 dark:hover:bg-amber-900/60'
+                      : 'bg-slate-50 dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-800 hover:bg-slate-100 dark:hover:bg-slate-800'
                 }`}
               >
                 <span
                   className={`font-mono text-[10px] font-extrabold ${
-                    isSelected ? 'text-blue-200' : 'text-slate-400'
+                    isSelected ? 'text-blue-200' : 'text-slate-400 dark:text-slate-500'
                   }`}
                 >
                   {String(sheet.sheetNumber).padStart(2, '0')}
@@ -1559,13 +1842,13 @@ export default function App() {
           })}
         </div>
 
-        {/* Quick Vector / Data Export Actions */}
-        <div className="flex items-center gap-1.5 shrink-0 pl-2 border-l border-slate-200">
+        {/* Quick Vector / Data Export Actions (Hidden on very small screens to preserve sheet dock) */}
+        <div className="hidden md:flex items-center gap-1.5 shrink-0 pl-2 border-l border-slate-200 dark:border-slate-800">
           <button
             type="button"
             onClick={handleDownloadCurrentSvg}
             disabled={activeTab !== 'sheets'}
-            className="inline-flex items-center gap-1 px-2 py-1.5 text-[11px] font-semibold text-slate-700 bg-slate-50 border border-slate-200 rounded hover:bg-slate-100 disabled:opacity-45 whitespace-nowrap"
+            className="inline-flex items-center gap-1 px-2 py-1.5 text-[11px] font-semibold text-slate-700 dark:text-slate-300 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-45 whitespace-nowrap"
             title="Export active sheet as SVG"
           >
             <FileCode2 className="w-3.5 h-3.5" />
@@ -1574,7 +1857,7 @@ export default function App() {
           <button
             type="button"
             onClick={handleExportSceneJson}
-            className="inline-flex items-center gap-1 px-2 py-1.5 text-[11px] font-semibold text-slate-700 bg-slate-50 border border-slate-200 rounded hover:bg-slate-100 whitespace-nowrap"
+            className="inline-flex items-center gap-1 px-2 py-1.5 text-[11px] font-semibold text-slate-700 dark:text-slate-300 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded hover:bg-slate-100 dark:hover:bg-slate-800 whitespace-nowrap"
             title="Export editable Scene Graph JSON"
           >
             <Braces className="w-3.5 h-3.5" />
@@ -1583,7 +1866,7 @@ export default function App() {
           <button
             type="button"
             onClick={handleExportDxf}
-            className="inline-flex items-center gap-1 px-2 py-1.5 text-[11px] font-semibold text-blue-800 bg-blue-50 border border-blue-200 rounded hover:bg-blue-100 whitespace-nowrap"
+            className="inline-flex items-center gap-1 px-2 py-1.5 text-[11px] font-semibold text-blue-800 dark:text-sky-300 bg-blue-50 dark:bg-sky-950/60 border border-blue-200 dark:border-sky-800 rounded hover:bg-blue-100 dark:hover:bg-sky-900/60 whitespace-nowrap"
             title="Export layered metric AutoCAD DXF"
           >
             <FileCode2 className="w-3.5 h-3.5" />
@@ -1592,7 +1875,7 @@ export default function App() {
           <button
             type="button"
             onClick={handleExportKml}
-            className="inline-flex items-center gap-1 px-2 py-1.5 text-[11px] font-semibold text-slate-700 bg-slate-50 border border-slate-200 rounded hover:bg-slate-100 whitespace-nowrap"
+            className="inline-flex items-center gap-1 px-2 py-1.5 text-[11px] font-semibold text-slate-700 dark:text-slate-300 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded hover:bg-slate-100 dark:hover:bg-slate-800 whitespace-nowrap"
             title="Export Google Earth KML"
           >
             <Download className="w-3.5 h-3.5" />

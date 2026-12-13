@@ -48,6 +48,7 @@ interface CadToolsSidebarProps {
   onDismissSuggestedLandmark: (landmarkId: string) => void;
   onJumpToSheet: (sheetNo: number) => void;
   onOpenGlobeScanner: () => void;
+  onClose?: () => void;
 }
 
 const ASSET_SYMBOLS: Array<{ kind: AssetSymbolKind; label: string; badge: string }> = [
@@ -84,6 +85,7 @@ export const CadToolsSidebar: React.FC<CadToolsSidebarProps> = ({
   onDismissSuggestedLandmark,
   onJumpToSheet,
   onOpenGlobeScanner,
+  onClose,
 }) => {
   const [roadNameInput, setRoadNameInput] = useState('Access Road');
   const [section, setSection] = useState<'tools' | 'suggestions' | 'validation'>('tools');
@@ -100,35 +102,50 @@ export const CadToolsSidebar: React.FC<CadToolsSidebarProps> = ({
     : 0;
 
   return (
-    <aside className="w-[272px] shrink-0 bg-white border-r border-slate-200 flex flex-col h-full overflow-hidden">
+    <aside className="w-[272px] max-w-[85vw] shrink-0 bg-white dark:bg-[#0b1120] border-r border-slate-200 dark:border-slate-800/90 flex flex-col h-full overflow-hidden">
       {/* Header & Edit Mode Switch */}
-      <div className="px-3.5 py-3 border-b border-slate-200 shrink-0 bg-slate-50/60">
+      <div className="px-3.5 py-3 border-b border-slate-200 dark:border-slate-800/90 shrink-0 bg-slate-50/60 dark:bg-slate-900/50">
         <div className="flex items-center justify-between gap-2">
-          <div className="text-xs font-bold text-slate-900 tracking-tight">CAD Drafting Tools</div>
-          <button
-            type="button"
-            disabled={!isStripSheet}
-            onClick={onToggleEditMode}
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-semibold rounded border transition-colors disabled:opacity-45 ${
-              editMode && isStripSheet
-                ? 'bg-blue-700 text-white border-blue-700'
-                : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
-            }`}
-          >
-            <Edit3 className="w-3 h-3" />
-            {editMode && isStripSheet ? 'Edit Mode ON' : 'Edit Mode'}
-          </button>
+          <div className="text-xs font-bold text-slate-900 dark:text-white tracking-tight truncate">
+            CAD Tools
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              disabled={!isStripSheet}
+              onClick={onToggleEditMode}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-semibold rounded border transition-colors disabled:opacity-45 whitespace-nowrap ${
+                editMode && isStripSheet
+                  ? 'bg-blue-600 text-white border-blue-600'
+                  : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800'
+              }`}
+            >
+              <Edit3 className="w-3 h-3" />
+              {editMode && isStripSheet ? 'Edit ON' : 'Edit'}
+            </button>
+            {onClose && (
+              <button
+                type="button"
+                onClick={onClose}
+                className="p-1 rounded text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-slate-800 transition-colors"
+                title="Hide CAD Tools sidebar"
+                aria-label="Hide CAD Tools sidebar"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
+          </div>
         </div>
 
         {/* Sub-tab switch */}
-        <div className="grid grid-cols-3 gap-1 mt-2.5 bg-slate-100 p-0.5 rounded-md">
+        <div className="grid grid-cols-3 gap-1 mt-2.5 bg-slate-100 dark:bg-slate-950 p-0.5 rounded-md border border-slate-200/80 dark:border-slate-800">
           <button
             type="button"
             onClick={() => setSection('tools')}
             className={`py-1 text-[11px] font-semibold rounded transition-colors ${
               section === 'tools'
-                ? 'bg-white text-slate-900 shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
+                ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
+                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
             }`}
           >
             Tools
@@ -138,8 +155,8 @@ export const CadToolsSidebar: React.FC<CadToolsSidebarProps> = ({
             onClick={() => setSection('suggestions')}
             className={`py-1 text-[11px] font-semibold rounded transition-colors ${
               section === 'suggestions'
-                ? 'bg-white text-slate-900 shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
+                ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
+                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
             }`}
           >
             Places{pendingSuggestions.length > 0 ? ` (${pendingSuggestions.length})` : ''}
@@ -149,10 +166,10 @@ export const CadToolsSidebar: React.FC<CadToolsSidebarProps> = ({
             onClick={() => setSection('validation')}
             className={`py-1 text-[11px] font-semibold rounded transition-colors ${
               section === 'validation'
-                ? 'bg-white text-slate-900 shadow-xs'
+                ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
                 : validation.failCount > 0
-                  ? 'text-rose-700'
-                  : 'text-slate-600 hover:text-slate-900'
+                  ? 'text-rose-700 dark:text-rose-400'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
             }`}
           >
             Gate{validation.failCount > 0 ? ` (${validation.failCount})` : ''}
@@ -165,16 +182,16 @@ export const CadToolsSidebar: React.FC<CadToolsSidebarProps> = ({
         {section === 'tools' && (
           <>
             {!isStripSheet ? (
-              <div className="p-3 rounded-md bg-slate-50 border border-slate-200 text-xs text-slate-600 leading-relaxed">
-                Select any <strong className="text-slate-900">Strip Map</strong> sheet from the
-                bottom sheet dock to enable interactive CAD editing, drag-and-drop placement,
-                road tracing, and symbol dropping.
+              <div className="p-3 rounded-md bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+                Select any <strong className="text-slate-900 dark:text-white">Strip Map</strong>{' '}
+                sheet from the bottom sheet dock to enable interactive CAD editing, drag-and-drop
+                placement, road tracing, and symbol dropping.
               </div>
             ) : (
               <>
                 {/* Tool Palette */}
                 <div>
-                  <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-2">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-2">
                     Drawing Tools
                   </div>
                   <div className="grid grid-cols-2 gap-1.5">
@@ -186,8 +203,8 @@ export const CadToolsSidebar: React.FC<CadToolsSidebarProps> = ({
                       }}
                       className={`flex items-center gap-1.5 px-2.5 py-2 text-[11px] font-semibold rounded border transition-colors ${
                         editMode && activeTool === 'select'
-                          ? 'bg-blue-50 text-blue-900 border-blue-400'
-                          : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                          ? 'bg-blue-50 dark:bg-blue-950/60 text-blue-900 dark:text-sky-300 border-blue-400 dark:border-blue-600'
+                          : 'bg-white dark:bg-slate-900/70 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800'
                       }`}
                     >
                       <MousePointer2 className="w-3.5 h-3.5 shrink-0" />
@@ -201,8 +218,8 @@ export const CadToolsSidebar: React.FC<CadToolsSidebarProps> = ({
                       }}
                       className={`flex items-center gap-1.5 px-2.5 py-2 text-[11px] font-semibold rounded border transition-colors ${
                         editMode && activeTool === 'add-landmark'
-                          ? 'bg-blue-50 text-blue-900 border-blue-400'
-                          : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                          ? 'bg-blue-50 dark:bg-blue-950/60 text-blue-900 dark:text-sky-300 border-blue-400 dark:border-blue-600'
+                          : 'bg-white dark:bg-slate-900/70 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800'
                       }`}
                     >
                       <MapPin className="w-3.5 h-3.5 shrink-0" />
@@ -216,8 +233,8 @@ export const CadToolsSidebar: React.FC<CadToolsSidebarProps> = ({
                       }}
                       className={`flex items-center gap-1.5 px-2.5 py-2 text-[11px] font-semibold rounded border transition-colors ${
                         editMode && activeTool === 'place-symbol'
-                          ? 'bg-blue-50 text-blue-900 border-blue-400'
-                          : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                          ? 'bg-blue-50 dark:bg-blue-950/60 text-blue-900 dark:text-sky-300 border-blue-400 dark:border-blue-600'
+                          : 'bg-white dark:bg-slate-900/70 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800'
                       }`}
                     >
                       <Shapes className="w-3.5 h-3.5 shrink-0" />
@@ -231,8 +248,8 @@ export const CadToolsSidebar: React.FC<CadToolsSidebarProps> = ({
                       }}
                       className={`flex items-center gap-1.5 px-2.5 py-2 text-[11px] font-semibold rounded border transition-colors ${
                         editMode && activeTool === 'draw-road'
-                          ? 'bg-blue-50 text-blue-900 border-blue-400'
-                          : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                          ? 'bg-blue-50 dark:bg-blue-950/60 text-blue-900 dark:text-sky-300 border-blue-400 dark:border-blue-600'
+                          : 'bg-white dark:bg-slate-900/70 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800'
                       }`}
                     >
                       <PenTool className="w-3.5 h-3.5 shrink-0" />
@@ -243,8 +260,8 @@ export const CadToolsSidebar: React.FC<CadToolsSidebarProps> = ({
 
                 {/* Draw Road Active Helper */}
                 {editMode && activeTool === 'draw-road' && activeStripGroup && (
-                  <div className="p-2.5 rounded-md bg-blue-50 border border-blue-200 space-y-2">
-                    <div className="text-[11px] font-bold text-blue-950">
+                  <div className="p-2.5 rounded-md bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800 space-y-2">
+                    <div className="text-[11px] font-bold text-blue-950 dark:text-sky-300">
                       Click points on canvas ({draftRoadPoints.length} pts)
                     </div>
                     <input
@@ -252,7 +269,7 @@ export const CadToolsSidebar: React.FC<CadToolsSidebarProps> = ({
                       value={roadNameInput}
                       onChange={(e) => setRoadNameInput(e.target.value)}
                       placeholder="Road name (e.g. Orogwe Rd)"
-                      className="w-full px-2 py-1 text-xs bg-white border border-blue-300 rounded text-slate-900 focus:outline-none focus:ring-1 focus:ring-blue-600"
+                      className="w-full px-2 py-1 text-xs bg-white dark:bg-slate-950 border border-blue-300 dark:border-slate-700 rounded text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
                     />
                     <div className="flex items-center gap-1.5">
                       <button
@@ -261,7 +278,7 @@ export const CadToolsSidebar: React.FC<CadToolsSidebarProps> = ({
                         onClick={() =>
                           onFinishDraftRoad(activeStripGroup, roadNameInput.trim())
                         }
-                        className="flex-1 inline-flex items-center justify-center gap-1 px-2 py-1.5 text-[11px] font-semibold bg-blue-700 text-white rounded hover:bg-blue-800 disabled:opacity-40"
+                        className="flex-1 inline-flex items-center justify-center gap-1 px-2 py-1.5 text-[11px] font-semibold bg-blue-600 text-white rounded hover:bg-blue-500 disabled:opacity-40"
                       >
                         <Check className="w-3 h-3" />
                         Save Road
@@ -269,7 +286,7 @@ export const CadToolsSidebar: React.FC<CadToolsSidebarProps> = ({
                       <button
                         type="button"
                         onClick={onCancelDraftRoad}
-                        className="px-2 py-1.5 text-[11px] font-semibold text-slate-700 bg-white border border-slate-300 rounded hover:bg-slate-50"
+                        className="px-2 py-1.5 text-[11px] font-semibold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded hover:bg-slate-50 dark:hover:bg-slate-800"
                       >
                         Cancel
                       </button>
@@ -279,18 +296,18 @@ export const CadToolsSidebar: React.FC<CadToolsSidebarProps> = ({
 
                 {/* Selected Object Inspector */}
                 {editMode && selectedObject && activeStripGroup && (
-                  <div className="p-3 rounded-md bg-slate-50 border border-slate-300 space-y-2.5">
+                  <div className="p-3 rounded-md bg-slate-50 dark:bg-slate-900/70 border border-slate-300 dark:border-slate-700 space-y-2.5">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                         Selected {selectedObject.type}
                       </span>
                       <span
                         className={`text-[10px] font-mono font-bold px-1.5 py-0.5 rounded ${
                           selectedObject.source === 'user-edit'
-                            ? 'bg-cyan-100 text-cyan-900'
+                            ? 'bg-cyan-100 dark:bg-cyan-950/60 text-cyan-900 dark:text-cyan-300'
                             : selectedObject.source === 'suggested'
-                              ? 'bg-amber-100 text-amber-900'
-                              : 'bg-emerald-100 text-emerald-900'
+                              ? 'bg-amber-100 dark:bg-amber-950/60 text-amber-900 dark:text-amber-300'
+                              : 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-900 dark:text-emerald-300'
                         }`}
                       >
                         {selectedObject.source}
@@ -298,7 +315,7 @@ export const CadToolsSidebar: React.FC<CadToolsSidebarProps> = ({
                     </div>
 
                     <div>
-                      <label className="block text-[10px] font-semibold text-slate-600 mb-1">
+                      <label className="block text-[10px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
                         Label
                       </label>
                       <input
@@ -311,11 +328,11 @@ export const CadToolsSidebar: React.FC<CadToolsSidebarProps> = ({
                             e.target.value
                           )
                         }
-                        className="w-full px-2 py-1.5 text-xs bg-white border border-slate-300 rounded text-slate-900 focus:outline-none focus:ring-1 focus:ring-blue-600"
+                        className="w-full px-2 py-1.5 text-xs bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-blue-500"
                       />
                     </div>
 
-                    <div className="flex items-center justify-between text-[11px] font-mono text-slate-500">
+                    <div className="flex items-center justify-between text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
                       <span>
                         X:{selectedObject.x} Y:{selectedObject.y}
                       </span>
@@ -327,7 +344,7 @@ export const CadToolsSidebar: React.FC<CadToolsSidebarProps> = ({
                       onClick={() =>
                         onDeleteSelectedObject(activeStripGroup, selectedObject.id)
                       }
-                      className="w-full inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 text-[11px] font-semibold text-rose-700 bg-rose-50 border border-rose-200 rounded hover:bg-rose-100 transition-colors"
+                      className="w-full inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 text-[11px] font-semibold text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 rounded hover:bg-rose-100 dark:hover:bg-rose-950/80 transition-colors"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                       Remove Object
@@ -337,7 +354,7 @@ export const CadToolsSidebar: React.FC<CadToolsSidebarProps> = ({
 
                 {/* Asset Symbol Library */}
                 <div>
-                  <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-2">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-2">
                     Asset Symbol Library
                   </div>
                   <div className="grid grid-cols-3 gap-1.5">
@@ -357,11 +374,11 @@ export const CadToolsSidebar: React.FC<CadToolsSidebarProps> = ({
                           }}
                           className={`flex flex-col items-center justify-center p-2 rounded border text-center transition-colors ${
                             active
-                              ? 'bg-blue-50 border-blue-500 text-blue-950'
-                              : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                              ? 'bg-blue-50 dark:bg-blue-950/60 border-blue-500 text-blue-950 dark:text-sky-200'
+                              : 'bg-white dark:bg-slate-900/70 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
                           }`}
                         >
-                          <span className="font-mono text-[10px] font-extrabold text-slate-900 bg-slate-100 px-1.5 py-0.5 rounded mb-1">
+                          <span className="font-mono text-[10px] font-extrabold text-slate-900 dark:text-slate-100 bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 rounded mb-1">
                             {sym.badge}
                           </span>
                           <span className="text-[10px] font-medium leading-tight">
@@ -375,14 +392,14 @@ export const CadToolsSidebar: React.FC<CadToolsSidebarProps> = ({
 
                 {/* Persistent Edit Status */}
                 {activeStripGroup && activeEditCount > 0 && (
-                  <div className="pt-2 border-t border-slate-200 flex items-center justify-between gap-2">
-                    <span className="text-[11px] text-slate-600 font-medium">
+                  <div className="pt-2 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
+                    <span className="text-[11px] text-slate-600 dark:text-slate-400 font-medium">
                       {activeEditCount} saved edit{activeEditCount === 1 ? '' : 's'} (protected)
                     </span>
                     <button
                       type="button"
                       onClick={() => onResetSheetEdits(activeStripGroup)}
-                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-600 hover:text-rose-700"
+                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-600 dark:text-slate-400 hover:text-rose-700 dark:hover:text-rose-400"
                     >
                       <RotateCcw className="w-3 h-3" />
                       Reset
@@ -396,22 +413,23 @@ export const CadToolsSidebar: React.FC<CadToolsSidebarProps> = ({
 
         {section === 'suggestions' && (
           <div className="space-y-3">
-            <div className="p-2.5 rounded-md bg-slate-50 border border-slate-200 text-[11px] text-slate-600 leading-relaxed">
-              <strong className="text-slate-900">Data-First Rule:</strong> Pinned KMZ landmarks are
-              ground truth. Google Places suggestions are never auto-confirmed and never invented.
+            <div className="p-2.5 rounded-md bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed">
+              <strong className="text-slate-900 dark:text-white">Data-First Rule:</strong> Pinned
+              KMZ landmarks are ground truth. Google Places suggestions are never auto-confirmed and
+              never invented.
             </div>
 
             <button
               type="button"
               onClick={onOpenGlobeScanner}
-              className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold bg-slate-900 text-white rounded-md hover:bg-slate-800 transition-colors"
+              className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold bg-slate-900 dark:bg-blue-600 text-white rounded-md hover:bg-slate-800 dark:hover:bg-blue-500 transition-colors"
             >
               <Compass className="w-3.5 h-3.5" />
               Scan Corridor in 3D Globe
             </button>
 
             {pendingSuggestions.length === 0 ? (
-              <div className="p-4 text-center border border-dashed border-slate-300 rounded-md text-xs text-slate-500">
+              <div className="p-4 text-center border border-dashed border-slate-300 dark:border-slate-700 rounded-md text-xs text-slate-500 dark:text-slate-400">
                 No unconfirmed Google Places suggestions queued.
               </div>
             ) : (
@@ -419,16 +437,18 @@ export const CadToolsSidebar: React.FC<CadToolsSidebarProps> = ({
                 {pendingSuggestions.map((lm) => (
                   <div
                     key={lm.id}
-                    className="p-2.5 rounded-md bg-amber-50/70 border border-amber-300 space-y-2"
+                    className="p-2.5 rounded-md bg-amber-50/70 dark:bg-amber-950/30 border border-amber-300 dark:border-amber-800/80 space-y-2"
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
-                        <div className="text-xs font-bold text-slate-900 truncate">{lm.name}</div>
-                        <div className="text-[10px] font-mono text-amber-900 mt-0.5">
+                        <div className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                          {lm.name}
+                        </div>
+                        <div className="text-[10px] font-mono text-amber-900 dark:text-amber-300 mt-0.5">
                           {lm.category} · {lm.offsetMeters ?? 0}m {lm.side} · near {lm.nearNodeId}
                         </div>
                       </div>
-                      <span className="text-[9px] font-mono font-bold uppercase px-1.5 py-0.5 rounded bg-amber-200 text-amber-950 shrink-0">
+                      <span className="text-[9px] font-mono font-bold uppercase px-1.5 py-0.5 rounded bg-amber-200 dark:bg-amber-900/70 text-amber-950 dark:text-amber-200 shrink-0">
                         suggested
                       </span>
                     </div>
@@ -436,7 +456,7 @@ export const CadToolsSidebar: React.FC<CadToolsSidebarProps> = ({
                       <button
                         type="button"
                         onClick={() => onConfirmSuggestedLandmark(lm.id)}
-                        className="inline-flex items-center justify-center gap-1 px-2 py-1 text-[11px] font-semibold bg-emerald-700 text-white rounded hover:bg-emerald-800"
+                        className="inline-flex items-center justify-center gap-1 px-2 py-1 text-[11px] font-semibold bg-emerald-600 text-white rounded hover:bg-emerald-500"
                       >
                         <Plus className="w-3 h-3" />
                         Confirm Pin
@@ -444,7 +464,7 @@ export const CadToolsSidebar: React.FC<CadToolsSidebarProps> = ({
                       <button
                         type="button"
                         onClick={() => onDismissSuggestedLandmark(lm.id)}
-                        className="inline-flex items-center justify-center gap-1 px-2 py-1 text-[11px] font-semibold bg-white text-slate-700 border border-slate-300 rounded hover:bg-slate-50"
+                        className="inline-flex items-center justify-center gap-1 px-2 py-1 text-[11px] font-semibold bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700 rounded hover:bg-slate-50 dark:hover:bg-slate-800"
                       >
                         <X className="w-3 h-3" />
                         Dismiss
@@ -462,15 +482,15 @@ export const CadToolsSidebar: React.FC<CadToolsSidebarProps> = ({
             <div
               className={`p-2.5 rounded-md border flex items-center justify-between ${
                 validation.passed
-                  ? 'bg-emerald-50 border-emerald-200 text-emerald-950'
-                  : 'bg-rose-50 border-rose-200 text-rose-950'
+                  ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-950 dark:text-emerald-300'
+                  : 'bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800 text-rose-950 dark:text-rose-300'
               }`}
             >
               <div className="flex items-center gap-2 text-xs font-bold">
                 <ShieldCheck className="w-4 h-4 shrink-0" />
                 {validation.passed ? 'Validation Gate Passed' : `${validation.failCount} Gate Failure(s)`}
               </div>
-              <span className="font-mono text-[10px] font-bold">
+              <span className="font-mono text-[10px] font-bold tabular-nums">
                 Drift {validation.lengthDriftPercent}%
               </span>
             </div>
@@ -478,26 +498,28 @@ export const CadToolsSidebar: React.FC<CadToolsSidebarProps> = ({
             {validation.checks.map((chk) => (
               <div
                 key={chk.id}
-                className="p-2.5 rounded-md border border-slate-200 bg-white space-y-1"
+                className="p-2.5 rounded-md border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0d1322] space-y-1"
               >
                 <div className="flex items-start gap-2">
                   {chk.status === 'pass' ? (
-                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-0.5" />
+                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
                   ) : chk.status === 'fail' ? (
-                    <XCircle className="w-3.5 h-3.5 text-rose-600 shrink-0 mt-0.5" />
+                    <XCircle className="w-3.5 h-3.5 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
                   ) : (
-                    <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0 mt-0.5" />
+                    <AlertTriangle className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
                   )}
                   <div className="min-w-0 flex-1">
-                    <div className="text-[11px] font-bold text-slate-900">{chk.rule}</div>
-                    <p className="text-[11px] text-slate-600 leading-snug mt-0.5">
+                    <div className="text-[11px] font-bold text-slate-900 dark:text-slate-100">
+                      {chk.rule}
+                    </div>
+                    <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-snug mt-0.5">
                       {chk.message}
                     </p>
                     {chk.sheetNumber && (
                       <button
                         type="button"
                         onClick={() => onJumpToSheet(chk.sheetNumber!)}
-                        className="mt-1 text-[10px] font-semibold text-blue-700 hover:underline"
+                        className="mt-1 text-[10px] font-semibold text-blue-700 dark:text-sky-400 hover:underline"
                       >
                         Inspect {chk.sheetRef || `Sheet ${chk.sheetNumber}`} →
                       </button>
@@ -511,11 +533,11 @@ export const CadToolsSidebar: React.FC<CadToolsSidebarProps> = ({
       </div>
 
       {/* Footer summary of current project */}
-      <div className="px-3.5 py-2.5 border-t border-slate-200 bg-slate-50 shrink-0">
-        <div className="text-[11px] font-bold font-mono text-slate-900 truncate">
+      <div className="px-3.5 py-2.5 border-t border-slate-200 dark:border-slate-800/90 bg-slate-50 dark:bg-slate-900/50 shrink-0">
+        <div className="text-[11px] font-bold font-mono text-slate-900 dark:text-white truncate">
           {pkg.meta.fibreCode}
         </div>
-        <div className="text-[10px] font-mono text-slate-500 mt-0.5">
+        <div className="text-[10px] font-mono text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
           {pkg.landmarks.filter((l) => l.source !== 'suggested').length} pinned ·{' '}
           {pkg.tracedRoads?.length || 0} traced roads · {pkg.nodes.length} nodes
         </div>
