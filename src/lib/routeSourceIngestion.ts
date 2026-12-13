@@ -124,7 +124,19 @@ export interface KmzCrossingInventoryRecord {
   length_m: number;
   method: "thrust-bore" | "open-cut";
   sleeve: string;
+  method_basis: "explicit_in_source" | "parser_default";
+  length_basis: "explicit_in_source" | "parser_default";
+  sleeve_basis: "explicit_in_source" | "parser_default";
   extended_data?: Record<string, string>;
+}
+
+export interface KmzDuplicateAssetGroup {
+  asset_type: "site" | "manhole" | "landmark";
+  normalized_label: string;
+  names: string[];
+  source_refs: string[];
+  max_separation_m: number;
+  coordinate_relation: "same_coordinates" | "different_coordinates";
 }
 
 export interface KmzSourceInventory {
@@ -142,6 +154,7 @@ export interface KmzSourceInventory {
   manholes: KmzPointInventoryRecord[];
   landmarks: KmzPointInventoryRecord[];
   crossings: KmzCrossingInventoryRecord[];
+  duplicate_asset_groups: KmzDuplicateAssetGroup[];
 }
 
 export interface ExtractedSourceDocument {
@@ -399,6 +412,44 @@ export function buildKmzSourceInventory(parsed: ParsedKmzData): KmzSourceInvento
     assetType: item.inferredType,
   }));
 
+  const duplicateGroups = new Map<string, typeof assets>();
+  for (const asset of assets) {
+    if (asset.assetType === "crossing") continue;
+    const label = asset.item.name.trim().toUpperCase().replace(/[^A-Z0-9]+/g, "");
+    if (!label) continue;
+    const key = asset.assetType + "::" + label;
+    duplicateGroups.set(key, [...(duplicateGroups.get(key) ?? []), asset]);
+  }
+  const duplicateAssetGroups: KmzDuplicateAssetGroup[] = [];
+  for (const [key, group] of duplicateGroups) {
+    if (group.length < 2) continue;
+    let maxSeparation = 0;
+    for (let left = 0; left < group.length; left++) {
+      for (let right = left + 1; right < group.length; right++) {
+        maxSeparation = Math.max(
+          maxSeparation,
+          haversineMeters(
+            group[left].item.lat,
+            group[left].item.lon,
+            group[right].item.lat,
+            group[right].item.lon,
+          ),
+        );
+      }
+    }
+    const coordinateRelation = group.every((asset) =>
+      asset.item.lat === group[0].item.lat && asset.item.lon === group[0].item.lon
+    ) ? "same_coordinates" : "different_coordinates";
+    duplicateAssetGroups.push({
+      asset_type: group[0].assetType as "site" | "manhole" | "landmark",
+      normalized_label: key.split("::")[1],
+      names: group.map((asset) => asset.item.name),
+      source_refs: group.map((asset) => parsed.fileName + "#placemark=" + (asset.index + 1)),
+      max_separation_m: Math.round(maxSeparation * 100) / 100,
+      coordinate_relation: coordinateRelation,
+    });
+  }
+
   return {
     document_name: parsed.documentName,
     file_name: parsed.fileName,
@@ -438,20 +489,36 @@ export function buildKmzSourceInventory(parsed: ParsedKmzData): KmzSourceInvento
     sites: assets.filter((item) => item.assetType === "site").map(({ item, index }) => pointRecord(item, index, "site")),
     manholes: assets.filter((item) => item.assetType === "manhole").map(({ item, index }) => pointRecord(item, index, "manhole")),
     landmarks: assets.filter((item) => item.assetType === "landmark").map(({ item, index }) => pointRecord(item, index, "landmark")),
-    crossings: parsed.crossings.map((crossing, index) => ({
-      id: "kmz-crossing-" + (index + 1),
-      source_ref: parsed.fileName + "#crossing=" + (index + 1),
-      name: crossing.name,
-      description: crossing.description,
-      folder_path: [...crossing.folderPath],
-      latitude: crossing.lat,
-      longitude: crossing.lon,
-      altitude_m: crossing.alt,
-      length_m: crossing.lengthMeters,
-      method: crossing.method,
-      sleeve: crossing.sleeve,
-      extended_data: crossing.extendedData,
-    })),
+    crossings: parsed.crossings.map((crossing, index) => {
+      const metadataText = Object.entries(crossing.extendedData ?? {})
+        .map(([key, value]) => key + " " + value)
+        .join(" ");
+      const sourceText = [crossing.name, crossing.description, metadataText].join(" ");
+      const explicitLength = /\\b\\d+(?:\\.\\d+)?\\s*m\\b/i.test(sourceText) ||
+        Object.entries(crossing.extendedData ?? {}).some(([key, value]) =>
+          /length/i.test(key) && Number.isFinite(Number(value))
+        );
+      const explicitSleeve = /(?:Ø|ø)?\\d+\\s*mm\\s*(?:PVC|GI|HDPE|STEEL)/i.test(sourceText);
+      const explicitMethod = /thrust|bor(?:e|ing)|open[- ]?cut|culvert|drainage/i.test(sourceText);
+      return {
+        id: "kmz-crossing-" + (index + 1),
+        source_ref: parsed.fileName + "#crossing=" + (index + 1),
+        name: crossing.name,
+        description: crossing.description,
+        folder_path: [...crossing.folderPath],
+        latitude: crossing.lat,
+        longitude: crossing.lon,
+        altitude_m: crossing.alt,
+        length_m: crossing.lengthMeters,
+        method: crossing.method,
+        sleeve: crossing.sleeve,
+        method_basis: explicitMethod ? "explicit_in_source" : "parser_default",
+        length_basis: explicitLength ? "explicit_in_source" : "parser_default",
+        sleeve_basis: explicitSleeve ? "explicit_in_source" : "parser_default",
+        extended_data: crossing.extendedData,
+      };
+    }),
+    duplicate_asset_groups: duplicateAssetGroups,
   };
 }
 
