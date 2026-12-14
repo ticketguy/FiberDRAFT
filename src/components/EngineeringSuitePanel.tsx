@@ -22,20 +22,19 @@ import {
   BoqLineItem,
   CableCalculatorConfig,
   EngineeringPackage,
-  SpacingPresetId,
   SurveyDiffReport,
 } from '../types/engineering';
 import {
   BOQ_CATEGORY_LABELS,
   buildNetworkTopologyAndLossBudget,
   calculateCableAndDrumPlan,
-  createConfigFromPreset,
-  DEFAULT_CABLE_CALCULATOR_CONFIG,
   exportBoqToCsv,
-  FIELD_SPACING_PRESETS,
   generateBoqReport,
   TIA_598_COLORS,
 } from '../lib/ospEngineering';
+import { requireApprovedEngineeringRuleProfile } from '../lib/engineeringRuleProfiles';
+import { EngineeringRuleProfileEditor } from './EngineeringRuleProfileEditor';
+import { OspDesignEvidenceEditor } from './OspDesignEvidenceEditor';
 import { parseKmzOrKmlFile } from '../lib/kmzParser';
 import { compareDesignToSurveyKmz } from '../lib/asBuiltDiff';
 import { OSP_DESIGN_KNOWLEDGE_BASE } from '../lib/designKnowledgeBase';
@@ -43,7 +42,7 @@ import { OSP_DESIGN_KNOWLEDGE_BASE } from '../lib/designKnowledgeBase';
 interface EngineeringSuitePanelProps {
   pkg: EngineeringPackage;
   onUpdatePackage: (nextPkg: EngineeringPackage, statusMsg?: string) => void;
-  onApplyCableDrumPlan: (config: CableCalculatorConfig) => void;
+  onApplyCableDrumPlan: () => void;
   onApplySurveyDiff: (report: SurveyDiffReport) => void;
   onPromoteNodeStatus: (nodeId: string, nextStatus: AssetLifecycleStatus, note?: string) => void;
   onExportDxf: () => void;
@@ -95,18 +94,42 @@ export const EngineeringSuitePanel: React.FC<EngineeringSuitePanelProps> = ({
   const [subTab, setSubTab] = useState<EngSubTab>('cable');
   const [showKnowledgeBase, setShowKnowledgeBase] = useState(false);
 
-  // Fully flexible Cable & Drum Calculator configuration (zero hardcoded limits)
-  const [config, setConfig] = useState<CableCalculatorConfig>(() => ({
-    ...DEFAULT_CABLE_CALCULATOR_CONFIG,
-    ...(pkg.cableConfig || {}),
-  }));
-
-  useEffect(() => {
-    setConfig({
-      ...DEFAULT_CABLE_CALCULATOR_CONFIG,
-      ...(pkg.cableConfig || {}),
-    });
-  }, [pkg.id, pkg.cableConfig]);
+  // Numeric values come only from a complete, approved project rule profile.
+  const buildApprovedCableConfig = (target: EngineeringPackage): CableCalculatorConfig | null => {
+    try {
+      const rules = requireApprovedEngineeringRuleProfile(target.engineeringRuleProfile);
+      const mode = target.engineeringRuleProfile?.parameters.cable.jointPlacementMode.value;
+      if (mode !== 'auto' && mode !== 'manual') return null;
+      return {
+        presetId: 'CUSTOM',
+        nominalSpanMeters: rules.cable.nominalSpanMeters,
+        effectiveTrenchSpacingMeters: rules.cable.effectiveTrenchSpacingMeters,
+        drumLengthMeters: rules.cable.drumLengthMeters,
+        chamberSlackMeters: rules.cable.chamberSlackMeters,
+        slackEveryNChambers: rules.cable.slackEveryNChambers,
+        jointSpliceSlackMeters: rules.cable.jointSpliceSlackMeters,
+        odfSiteSlackMeters: rules.cable.odfSiteSlackMeters,
+        trenchSagPercent: rules.cable.trenchSagPercent,
+        drumSafetyReserveMeters: rules.cable.drumSafetyReserveMeters,
+        jointPlacementMode: mode,
+      };
+    } catch {
+      return null;
+    }
+  };
+  const config = buildApprovedCableConfig(pkg) ?? {
+    presetId: 'CUSTOM' as const,
+    nominalSpanMeters: 0,
+    effectiveTrenchSpacingMeters: 0,
+    drumLengthMeters: 0,
+    chamberSlackMeters: 0,
+    slackEveryNChambers: 0,
+    jointSpliceSlackMeters: 0,
+    odfSiteSlackMeters: 0,
+    trenchSagPercent: 0,
+    drumSafetyReserveMeters: 0,
+    jointPlacementMode: 'auto' as const,
+  };
 
   // Rich BoQ View filters & custom item form
   const [boqCategoryFilter, setBoqCategoryFilter] = useState<BoqCategory | 'ALL'>('ALL');
@@ -127,70 +150,27 @@ export const EngineeringSuitePanel: React.FC<EngineeringSuitePanelProps> = ({
   const [surveyReport, setSurveyReport] = useState<SurveyDiffReport | null>(null);
   const [surveyError, setSurveyError] = useState<string | null>(null);
 
-  const drumPlan = useMemo(() => calculateCableAndDrumPlan(pkg, config), [pkg, config]);
-  const topology = useMemo(
-    () => buildNetworkTopologyAndLossBudget(pkg, drumPlan),
-    [pkg, drumPlan]
-  );
-  const boq = useMemo(() => generateBoqReport(pkg, drumPlan), [pkg, drumPlan]);
-
-  // Quick-fill helper (optional — never locks any parameter)
-  const handleQuickFillPreset = (presetId: SpacingPresetId) => {
-    setConfig((prev) => ({
-      ...createConfigFromPreset(presetId, {
-        drumLengthMeters: prev.drumLengthMeters,
-        jointSpliceSlackMeters: prev.jointSpliceSlackMeters,
-        odfSiteSlackMeters: prev.odfSiteSlackMeters,
-        trenchSagPercent: prev.trenchSagPercent,
-        drumSafetyReserveMeters: prev.drumSafetyReserveMeters,
-      }),
-      jointPlacementMode: prev.jointPlacementMode,
-      manualJointNodeIds: prev.manualJointNodeIds,
-      customNodeSlacks: prev.customNodeSlacks,
-    }));
-  };
-
-  // Toggle any chamber as a custom Joint Box directly in the calculator table
-  const handleToggleChamberJoint = (nodeId: string, currentlyJoint: boolean) => {
-    setConfig((prev) => {
-      // Seed manual joints from the current live plan if switching from auto mode
-      const currentJointIds =
-        prev.jointPlacementMode === 'manual'
-          ? new Set(prev.manualJointNodeIds ?? [])
-          : new Set(drumPlan.nodeAllocations.filter((a) => a.isJointBox).map((a) => a.nodeId));
-      if (currentlyJoint) {
-        currentJointIds.delete(nodeId);
-      } else {
-        currentJointIds.add(nodeId);
-      }
+  const calculation = useMemo(() => {
+    if (!buildApprovedCableConfig(pkg)) {
+      return { plan: null, topology: null, boq: null, error: "No complete approved project engineering rule profile is available." };
+    }
+    try {
+      const plan = calculateCableAndDrumPlan(pkg);
+      const topology = buildNetworkTopologyAndLossBudget(pkg, plan);
+      const boq = generateBoqReport(pkg, plan);
+      return { plan, topology, boq, error: null };
+    } catch (error) {
       return {
-        ...prev,
-        presetId: 'CUSTOM',
-        jointPlacementMode: 'manual',
-        manualJointNodeIds: Array.from(currentJointIds),
+        plan: null,
+        topology: null,
+        boq: null,
+        error: error instanceof Error ? error.message : String(error),
       };
-    });
-  };
-
-  // Override slack coil on an individual chamber
-  const handleUpdateChamberSlack = (nodeId: string, valueStr: string) => {
-    setConfig((prev) => {
-      const nextSlacks = { ...(prev.customNodeSlacks ?? {}) };
-      if (valueStr.trim() === '') {
-        delete nextSlacks[nodeId];
-      } else {
-        const parsed = Number(valueStr);
-        if (Number.isFinite(parsed) && parsed >= 0) {
-          nextSlacks[nodeId] = parsed;
-        }
-      }
-      return {
-        ...prev,
-        presetId: 'CUSTOM',
-        customNodeSlacks: nextSlacks,
-      };
-    });
-  };
+    }
+  }, [pkg]);
+  const drumPlan = calculation.plan;
+  const topology = calculation.topology;
+  const boq = calculation.boq;
 
   // --- Rich Interactive BoQ Persistence Handlers ---
   const handleUpdateBoqItem = (
@@ -300,6 +280,7 @@ export const EngineeringSuitePanel: React.FC<EngineeringSuitePanelProps> = ({
   };
 
   const handleDownloadBoqCsv = () => {
+    if (!boq) return;
     const csv = exportBoqToCsv(boq);
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
     const url = URL.createObjectURL(blob);
@@ -326,7 +307,7 @@ export const EngineeringSuitePanel: React.FC<EngineeringSuitePanelProps> = ({
 
   const filteredBoqItems = useMemo(() => {
     const q = boqSearch.trim().toLowerCase();
-    return boq.items.filter((item) => {
+    return (boq?.items ?? []).filter((item) => {
       if (boqCategoryFilter !== 'ALL' && item.category !== boqCategoryFilter) return false;
       if (!q) return true;
       return (
@@ -336,7 +317,7 @@ export const EngineeringSuitePanel: React.FC<EngineeringSuitePanelProps> = ({
         item.notes.toLowerCase().includes(q)
       );
     });
-  }, [boq.items, boqCategoryFilter, boqSearch]);
+  }, [boq?.items, boqCategoryFilter, boqSearch]);
 
   const groupedBoqSections = useMemo(() => {
     const byCat = new Map<BoqCategory, BoqLineItem[]>();
@@ -358,11 +339,24 @@ export const EngineeringSuitePanel: React.FC<EngineeringSuitePanelProps> = ({
   }, [filteredBoqItems]);
 
   const boqOverrideCount = Object.keys(pkg.boqOverrides ?? {}).length;
-  const customSlackCount = Object.keys(config.customNodeSlacks ?? {}).length;
   const verifiedCount = pkg.nodes.filter((n) => n.verified).length;
   const surveyedCount = pkg.nodes.filter(
     (n) => n.assetStatus === 'surveyed' || n.assetStatus === 'installed' || n.verified
   ).length;
+
+  if (!drumPlan || !topology || !boq) {
+    return (
+      <section className="h-full overflow-y-auto space-y-4 rounded-xl border border-amber-300/70 bg-amber-50/50 p-4">
+        <div>
+          <h2 className="text-sm font-bold text-slate-900">Engineering calculations are blocked</h2>
+          <p className="mt-1 text-xs leading-relaxed text-slate-700">{calculation.error || "A valid project engineering rule profile and reviewed route assets are required before calculation or drawing application."}</p>
+        </div>
+        <EngineeringRuleProfileEditor pkg={pkg} onUpdatePackage={onUpdatePackage} />
+        <OspDesignEvidenceEditor pkg={pkg} onUpdatePackage={onUpdatePackage} />
+        <p className="text-[10px] text-slate-600">No cable, optical or BoQ output has been generated from fallback constants. Complete the required rule profile, explicit fibre/splice plan and surface-section evidence to unlock the corresponding calculations.</p>
+      </section>
+    );
+  }
 
   return (
     <div className="w-full h-full flex flex-col bg-slate-50 dark:bg-[#070b14] overflow-hidden">
@@ -451,6 +445,22 @@ export const EngineeringSuitePanel: React.FC<EngineeringSuitePanelProps> = ({
       {/* Main Scrollable Content */}
       <div className="flex-1 overflow-y-auto p-4 sm:p-6">
         <div className="max-w-6xl mx-auto space-y-5">
+          <details className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0d1322] p-4">
+            <summary className="cursor-pointer text-xs font-bold text-slate-900 dark:text-white">
+              Project Engineering Rule Profile · Revision {pkg.engineeringRuleProfile?.version ?? "not created"}
+            </summary>
+            <div className="mt-3">
+              <EngineeringRuleProfileEditor pkg={pkg} onUpdatePackage={onUpdatePackage} />
+            </div>
+          </details>
+          <details className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0d1322] p-4">
+            <summary className="cursor-pointer text-xs font-bold text-slate-900 dark:text-white">
+              Explicit Fibre Allocation, Splice Schedule and Road-Surface Evidence
+            </summary>
+            <div className="mt-3">
+              <OspDesignEvidenceEditor pkg={pkg} onUpdatePackage={onUpdatePackage} />
+            </div>
+          </details>
           {showKnowledgeBase && (
             <div className="bg-white dark:bg-[#0d1322] border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-3">
               <div className="flex items-center justify-between gap-2">
@@ -511,256 +521,25 @@ export const EngineeringSuitePanel: React.FC<EngineeringSuitePanelProps> = ({
                       Flexible Cable Length, Chamber Slack &amp; Joint Placement Calculator
                     </h3>
                     <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                      No fixed rules — enter any manhole distance, custom cable drum length, reserve, or individual chamber slack, and choose automatic drum-cutoff joints or pin your own Joint Boxes below.
+                      Uses the project's approved rule profile. Local numeric values are read-only; engineer-selected joint locations and chamber-specific slack remain explicit project edits.
                     </p>
                   </div>
                   <button
                     type="button"
-                    onClick={() => onApplyCableDrumPlan(config)}
+                    onClick={onApplyCableDrumPlan}
                     className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-blue-600 rounded-lg hover:bg-blue-500 transition-colors whitespace-nowrap"
                   >
                     <CheckCircle2 className="w-3.5 h-3.5" />
-                    Apply Plan to Drawings &amp; Training Data
+                    Apply Plan to Drawings
                   </button>
                 </div>
 
-                {/* Joint Placement Mode + Optional Quick-Fill Spacing Bar */}
-                <div className="flex flex-wrap items-center justify-between gap-3 pt-1 pb-2 border-b border-slate-100 dark:border-slate-800">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-400">
-                      Joint Placement:
-                    </span>
-                    <div className="inline-flex p-0.5 rounded-md bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setConfig((prev) => ({
-                            ...prev,
-                            jointPlacementMode: 'auto',
-                            manualJointNodeIds: [],
-                          }))
-                        }
-                        className={`px-2.5 py-1 rounded text-[11px] font-semibold transition-colors ${
-                          (config.jointPlacementMode ?? 'auto') === 'auto'
-                            ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
-                            : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                        }`}
-                      >
-                        Auto at Drum Limit
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setConfig((prev) => ({
-                            ...prev,
-                            jointPlacementMode: 'manual',
-                            manualJointNodeIds:
-                              prev.manualJointNodeIds && prev.manualJointNodeIds.length > 0
-                                ? prev.manualJointNodeIds
-                                : drumPlan.nodeAllocations
-                                    .filter((a) => a.isJointBox)
-                                    .map((a) => a.nodeId),
-                          }))
-                        }
-                        className={`px-2.5 py-1 rounded text-[11px] font-semibold transition-colors ${
-                          config.jointPlacementMode === 'manual'
-                            ? 'bg-white dark:bg-slate-800 text-amber-700 dark:text-amber-300 shadow-xs'
-                            : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                        }`}
-                      >
-                        Manual Custom Joints
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                      Quick-fill spacing:
-                    </span>
-                    {FIELD_SPACING_PRESETS.map((preset) => (
-                      <button
-                        key={preset.id}
-                        type="button"
-                        onClick={() => handleQuickFillPreset(preset.id)}
-                        className={`px-2 py-1 rounded border text-[11px] font-mono transition-colors ${
-                          config.presetId === preset.id
-                            ? 'border-blue-500 bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-sky-300 font-semibold'
-                            : 'border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                        }`}
-                        title={preset.description}
-                      >
-                        {preset.shortLabel}
-                      </button>
-                    ))}
-                  </div>
+                <div className="rounded-md border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/40 p-3 text-[11px] text-slate-600 dark:text-slate-300">
+                  Joint placement mode and all numeric engineering values are controlled by the approved project rule profile. To change them, create and approve a new profile revision above; this calculator cannot override the profile with unsourced local values.
                 </div>
 
-                {/* All-Free Numeric Parameter Inputs (Zero Fixed Dropdowns!) */}
-                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-9 gap-3">
-                  <div>
-                    <label className="block text-[10.5px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
-                      Chamber Dist (m)
-                    </label>
-                    <input
-                      type="number"
-                      min={1}
-                      value={config.effectiveTrenchSpacingMeters}
-                      onChange={(e) =>
-                        setConfig((prev) => ({
-                          ...prev,
-                          presetId: 'CUSTOM',
-                          effectiveTrenchSpacingMeters: Math.max(1, Number(e.target.value) || 0),
-                        }))
-                      }
-                      className="w-full px-2.5 py-1.5 text-xs font-mono bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-blue-500"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[10.5px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
-                      Nominal Span (m)
-                    </label>
-                    <input
-                      type="number"
-                      min={1}
-                      value={config.nominalSpanMeters}
-                      onChange={(e) =>
-                        setConfig((prev) => ({
-                          ...prev,
-                          presetId: 'CUSTOM',
-                          nominalSpanMeters: Math.max(1, Number(e.target.value) || 0),
-                        }))
-                      }
-                      className="w-full px-2.5 py-1.5 text-xs font-mono bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-blue-500"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[10.5px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
-                      Drum Length (m)
-                    </label>
-                    <input
-                      type="number"
-                      min={100}
-                      step={50}
-                      value={config.drumLengthMeters}
-                      onChange={(e) =>
-                        setConfig((prev) => ({
-                          ...prev,
-                          presetId: 'CUSTOM',
-                          drumLengthMeters: Math.max(100, Number(e.target.value) || 100),
-                        }))
-                      }
-                      className="w-full px-2.5 py-1.5 text-xs font-mono bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-blue-500"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[10.5px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
-                      Drum Reserve (m)
-                    </label>
-                    <input
-                      type="number"
-                      min={0}
-                      value={config.drumSafetyReserveMeters}
-                      onChange={(e) =>
-                        setConfig((prev) => ({
-                          ...prev,
-                          presetId: 'CUSTOM',
-                          drumSafetyReserveMeters: Math.max(0, Number(e.target.value) || 0),
-                        }))
-                      }
-                      className="w-full px-2.5 py-1.5 text-xs font-mono bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-blue-500"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[10.5px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
-                      Default Slack (m)
-                    </label>
-                    <input
-                      type="number"
-                      min={0}
-                      value={config.chamberSlackMeters}
-                      onChange={(e) =>
-                        setConfig((prev) => ({
-                          ...prev,
-                          presetId: 'CUSTOM',
-                          chamberSlackMeters: Math.max(0, Number(e.target.value) || 0),
-                        }))
-                      }
-                      className="w-full px-2.5 py-1.5 text-xs font-mono bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-blue-500"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[10.5px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
-                      Slack Every N
-                    </label>
-                    <input
-                      type="number"
-                      min={1}
-                      value={config.slackEveryNChambers}
-                      onChange={(e) =>
-                        setConfig((prev) => ({
-                          ...prev,
-                          presetId: 'CUSTOM',
-                          slackEveryNChambers: Math.max(1, Number(e.target.value) || 1),
-                        }))
-                      }
-                      className="w-full px-2.5 py-1.5 text-xs font-mono bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-blue-500"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[10.5px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
-                      Joint Slack (m)
-                    </label>
-                    <input
-                      type="number"
-                      min={0}
-                      value={config.jointSpliceSlackMeters}
-                      onChange={(e) =>
-                        setConfig((prev) => ({
-                          ...prev,
-                          presetId: 'CUSTOM',
-                          jointSpliceSlackMeters: Math.max(0, Number(e.target.value) || 0),
-                        }))
-                      }
-                      className="w-full px-2.5 py-1.5 text-xs font-mono bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-blue-500"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[10.5px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
-                      Site ODF (m)
-                    </label>
-                    <input
-                      type="number"
-                      min={0}
-                      value={config.odfSiteSlackMeters}
-                      onChange={(e) =>
-                        setConfig((prev) => ({
-                          ...prev,
-                          presetId: 'CUSTOM',
-                          odfSiteSlackMeters: Math.max(0, Number(e.target.value) || 0),
-                        }))
-                      }
-                      className="w-full px-2.5 py-1.5 text-xs font-mono bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-blue-500"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[10.5px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
-                      Sag (%)
-                    </label>
-                    <input
-                      type="number"
-                      step={0.5}
-                      min={0}
-                      value={config.trenchSagPercent}
-                      onChange={(e) =>
-                        setConfig((prev) => ({
-                          ...prev,
-                          presetId: 'CUSTOM',
-                          trenchSagPercent: Math.max(0, Number(e.target.value) || 0),
-                        }))
-                      }
-                      className="w-full px-2.5 py-1.5 text-xs font-mono bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-blue-500"
-                    />
-                  </div>
+                <div className="rounded-md border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-3 text-[11px] text-slate-600 dark:text-slate-300">
+                  The calculator reads the approved project rule profile directly. Parameter edits and evidence records are maintained in the profile editor above.
                 </div>
 
                 {/* Summary Metric Strip */}
@@ -905,21 +684,9 @@ export const EngineeringSuitePanel: React.FC<EngineeringSuitePanelProps> = ({
                       Chamber-by-Chamber Cable, Slack &amp; Joint Control ({drumPlan.nodeAllocations.length} Chambers)
                     </span>
                     <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                      Click any chamber&apos;s Joint toggle to pin/unpin a Joint Box, or type any custom slack (m) directly.
+                      Slack values are calculated from the approved rule profile. Joint locations can be selected only when manual placement is approved.
                     </p>
                   </div>
-                  {customSlackCount > 0 && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setConfig((prev) => ({ ...prev, customNodeSlacks: {} }))
-                      }
-                      className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
-                    >
-                      <RotateCcw className="w-3 h-3" />
-                      Clear {customSlackCount} custom slack{customSlackCount === 1 ? '' : 's'}
-                    </button>
-                  )}
                 </div>
                 <div className="overflow-x-auto max-h-[420px]">
                   <table className="w-full text-left border-collapse text-xs">
@@ -938,8 +705,6 @@ export const EngineeringSuitePanel: React.FC<EngineeringSuitePanelProps> = ({
                     </thead>
                     <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
                       {drumPlan.nodeAllocations.map((a) => {
-                        const hasCustomSlack =
-                          config.customNodeSlacks?.[a.nodeId] !== undefined;
                         return (
                           <tr
                             key={a.nodeId}
@@ -953,52 +718,30 @@ export const EngineeringSuitePanel: React.FC<EngineeringSuitePanelProps> = ({
                               {a.nodeId}
                             </td>
                             <td className="py-2 px-3">
-                              <button
-                                type="button"
-                                onClick={() => handleToggleChamberJoint(a.nodeId, a.isJointBox)}
-                                className={`px-2 py-0.5 rounded border text-[11px] font-mono font-semibold transition-colors ${
-                                  a.isJointBox
-                                    ? 'border-amber-500/60 bg-amber-100 dark:bg-amber-900/50 text-amber-900 dark:text-amber-200'
-                                    : 'border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400 hover:border-slate-400 dark:hover:border-slate-500 hover:text-slate-900 dark:hover:text-white'
-                                }`}
-                                title="Click to toggle Joint Box placement here"
-                              >
-                                {a.isJointBox
-                                  ? `JOINT · ${a.jointCode || 'JO'}`
-                                  : a.isNearOdfSite
-                                    ? 'ODF Entry'
-                                    : 'Set Joint'}
-                              </button>
+                              <span className={`inline-block px-2 py-0.5 rounded border text-[11px] font-mono font-semibold ${
+                                a.isJointBox
+                                  ? 'border-amber-500/60 bg-amber-100 dark:bg-amber-900/50 text-amber-900 dark:text-amber-200'
+                                  : 'border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400'
+                              }`}>
+                                {a.isJointBox ? 'JOINT' : 'STANDARD'}
+                              </span>
                             </td>
                             <td className="py-2 px-3 text-right font-mono tabular-nums text-slate-700 dark:text-slate-300">
                               {a.trenchIntervalMeters}
                             </td>
                             <td className="py-2 px-3 text-right">
-                              <input
-                                type="number"
-                                min={0}
-                                value={a.slackMeters}
-                                onChange={(e) =>
-                                  handleUpdateChamberSlack(a.nodeId, e.target.value)
-                                }
-                                aria-label={`Slack meters at ${a.nodeId}`}
-                                className={`w-16 px-1.5 py-0.5 text-right font-mono tabular-nums text-xs rounded border focus:outline-none focus:ring-1 focus:ring-blue-500 ${
-                                  hasCustomSlack
-                                    ? 'border-blue-500 bg-blue-50/70 dark:bg-blue-950/60 text-blue-900 dark:text-sky-200 font-bold'
-                                    : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-white'
-                                }`}
-                              />
+                              <span className="inline-block min-w-12 text-right font-mono tabular-nums text-xs text-slate-700 dark:text-slate-300">
+                                {a.slackMeters}
+                              </span>
                             </td>
                             <td className="py-2 px-3 text-[11px] text-slate-600 dark:text-slate-400">
-                              {hasCustomSlack
-                                ? 'Custom Override'
-                                : a.slackReason === 'JOINT_SPLICE'
-                                  ? 'Drum Splice Loop'
-                                  : a.slackReason === 'ODF_SITE'
-                                    ? 'Site ODF Riser'
-                                    : a.slackReason === 'MAINTENANCE_COIL'
-                                      ? 'Chamber Coil'
-                                      : 'Pass-through'}
+                              {a.slackReason === 'JOINT_SPLICE'
+                                ? 'Drum Splice Loop'
+                                : a.slackReason === 'ODF_SITE'
+                                  ? 'Site ODF Riser'
+                                  : a.slackReason === 'MAINTENANCE_COIL'
+                                    ? 'Chamber Coil'
+                                    : 'Pass-through'}
                             </td>
                             <td className="py-2 px-3 text-right font-mono tabular-nums text-slate-800 dark:text-slate-200">
                               {a.cableIntervalMeters}
@@ -1446,7 +1189,7 @@ export const EngineeringSuitePanel: React.FC<EngineeringSuitePanelProps> = ({
                   <div className="flex items-center gap-2">
                     <Activity className="w-4 h-4 text-blue-700 dark:text-sky-400" />
                     <span className="text-xs font-bold text-slate-900 dark:text-white">
-                      ITU-T G.652D Optical Link Attenuation Budget (1310 nm &amp; 1550 nm)
+                      Optical Link Loss Budget (1310 nm &amp; 1550 nm)
                     </span>
                   </div>
                   <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
@@ -1460,8 +1203,8 @@ export const EngineeringSuitePanel: React.FC<EngineeringSuitePanelProps> = ({
                         <th className="py-2 px-3.5">Route Link</th>
                         <th className="py-2 px-3.5 text-right">Cable (m)</th>
                         <th className="py-2 px-3.5 text-right">Joints</th>
-                        <th className="py-2 px-3.5 text-right">1310 nm (0.35 dB/km)</th>
-                        <th className="py-2 px-3.5 text-right">1550 nm (0.22 dB/km)</th>
+                        <th className="py-2 px-3.5 text-right">1310 nm ({pkg.engineeringRuleProfile?.parameters.optical.attenuation1310DbPerKm.value ?? "—"} dB/km)</th>
+                        <th className="py-2 px-3.5 text-right">1550 nm ({pkg.engineeringRuleProfile?.parameters.optical.attenuation1550DbPerKm.value ?? "—"} dB/km)</th>
                         <th className="py-2 px-3.5 text-right">Splice + Conn + Margin</th>
                         <th className="py-2 px-3.5 text-right">Status</th>
                       </tr>

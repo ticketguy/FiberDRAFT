@@ -17,7 +17,7 @@ import {
   TrenchCrossSectionInset,
 } from './TitleBlockSvg';
 
-export type CadToolMode = 'select' | 'add-landmark' | 'place-symbol' | 'draw-road';
+export type CadToolMode = 'select' | 'correct' | 'add-landmark' | 'place-symbol' | 'draw-road';
 
 export interface StripCanvasEditCallbacks {
   editMode: boolean;
@@ -216,9 +216,10 @@ export const StripMapSheetSvg: React.FC<StripMapSheetProps> = ({
     e: React.PointerEvent,
     obj: SceneObject
   ) => {
-    if (!editMode || activeTool !== 'select' || !editCallbacks) return;
+    if (!editMode || (activeTool !== 'select' && activeTool !== 'correct') || !editCallbacks) return;
     e.stopPropagation();
     editCallbacks.onSelectObject(obj);
+    if (activeTool === 'correct') return;
     const pt = clientToSvgPoint(e.clientX, e.clientY);
     setDragging({
       id: obj.id,
@@ -322,8 +323,10 @@ export const StripMapSheetSvg: React.FC<StripMapSheetProps> = ({
   const cursorClass = !editMode
     ? 'cursor-default'
     : activeTool === 'select'
-      ? 'cursor-default'
-      : 'cursor-crosshair';
+      ? 'cursor-move'
+      : activeTool === 'correct'
+        ? 'cursor-crosshair'
+        : 'cursor-crosshair';
 
   return (
     <svg
@@ -610,7 +613,13 @@ export const StripMapSheetSvg: React.FC<StripMapSheetProps> = ({
             <g
               key={obj.id}
               onPointerDown={(e) => handleObjectPointerDown(e, obj)}
-              className={editMode && activeTool === 'select' ? 'cursor-move' : undefined}
+              className={[
+                'cad-scene-object',
+                editMode ? 'cad-scene-object-editable' : '',
+                editMode && selectedId === obj.id ? 'cad-scene-object-selected' : '',
+                activeTool === 'correct' && editMode ? 'cad-scene-object-correction-target' : '',
+                editMode && activeTool === 'select' ? 'cursor-move' : editMode && activeTool === 'correct' ? 'cursor-crosshair' : '',
+              ].filter(Boolean).join(' ')}
             >
               <line
                 x1={ax - 18}
@@ -624,7 +633,7 @@ export const StripMapSheetSvg: React.FC<StripMapSheetProps> = ({
               <line x1={ax} y1={ay} x2={pos.x} y2={pos.y} stroke={accent} strokeWidth={1.1} />
               <g transform={`translate(${pos.x}, ${pos.y})`}>
                 {isSelected && (
-                  <rect x={-4} y={-18} width={158} height={48} fill="none" stroke="#0284c7" strokeWidth={1.6} strokeDasharray="4 2" rx={3} />
+                  <rect x={-4} y={-18} width={158} height={48} fill="none" stroke="#7c3aed" strokeWidth={1.6} strokeDasharray="4 2" rx={3} />
                 )}
                 <text x={4} y={-4} fontSize={10.5} fontWeight={700} fill={accent} fontFamily="Public Sans, sans-serif">
                   {heading}
@@ -663,7 +672,13 @@ export const StripMapSheetSvg: React.FC<StripMapSheetProps> = ({
             <g
               key={obj.id}
               onPointerDown={(e) => handleObjectPointerDown(e, obj)}
-              className={editMode && activeTool === 'select' ? 'cursor-move' : undefined}
+              className={[
+                'cad-scene-object',
+                editMode ? 'cad-scene-object-editable' : '',
+                editMode && selectedId === obj.id ? 'cad-scene-object-selected' : '',
+                activeTool === 'correct' && editMode ? 'cad-scene-object-correction-target' : '',
+                editMode && activeTool === 'select' ? 'cursor-move' : editMode && activeTool === 'correct' ? 'cursor-crosshair' : '',
+              ].filter(Boolean).join(' ')}
             >
               {/* Short leader line from landmark callout to road edge anchor */}
               <line
@@ -690,7 +705,7 @@ export const StripMapSheetSvg: React.FC<StripMapSheetProps> = ({
                     width={w + 10}
                     height={38}
                     fill="none"
-                    stroke="#0284c7"
+                    stroke="#7c3aed"
                     strokeWidth={2}
                     strokeDasharray="4 2"
                     rx={4}
@@ -740,10 +755,16 @@ export const StripMapSheetSvg: React.FC<StripMapSheetProps> = ({
               key={obj.id}
               transform={`translate(${pos.x}, ${pos.y})`}
               onPointerDown={(e) => handleObjectPointerDown(e, obj)}
-              className={editMode && activeTool === 'select' ? 'cursor-move' : undefined}
+              className={[
+                'cad-scene-object',
+                editMode ? 'cad-scene-object-editable' : '',
+                editMode && selectedId === obj.id ? 'cad-scene-object-selected' : '',
+                activeTool === 'correct' && editMode ? 'cad-scene-object-correction-target' : '',
+                editMode && activeTool === 'select' ? 'cursor-move' : editMode && activeTool === 'correct' ? 'cursor-crosshair' : '',
+              ].filter(Boolean).join(' ')}
             >
               {isSelected && (
-                <rect x={-26} y={-24} width={52} height={54} fill="none" stroke="#0284c7" strokeWidth={1.8} strokeDasharray="4 2" rx={4} />
+                <rect x={-26} y={-24} width={52} height={54} fill="none" stroke="#7c3aed" strokeWidth={1.8} strokeDasharray="4 2" rx={4} />
               )}
               {renderCustomSymbolGlyph(obj.symbolKind || 'handhole')}
               <text
@@ -777,7 +798,13 @@ export const StripMapSheetSvg: React.FC<StripMapSheetProps> = ({
             <g
               key={obj.id}
               onPointerDown={(e) => handleObjectPointerDown(e, obj)}
-              className={editMode && activeTool === 'select' ? 'cursor-move' : undefined}
+              className={[
+                'cad-scene-object',
+                editMode ? 'cad-scene-object-editable' : '',
+                editMode && selectedId === obj.id ? 'cad-scene-object-selected' : '',
+                activeTool === 'correct' && editMode ? 'cad-scene-object-correction-target' : '',
+                editMode && activeTool === 'select' ? 'cursor-move' : editMode && activeTool === 'correct' ? 'cursor-crosshair' : '',
+              ].filter(Boolean).join(' ')}
             >
               <polyline
                 points={`${ax},${ay} ${ax},${pos.y + 14} ${pos.x - 44},${pos.y + 14}`}
@@ -787,7 +814,7 @@ export const StripMapSheetSvg: React.FC<StripMapSheetProps> = ({
                 strokeLinejoin="round"
               />
               {isSelected && (
-                <rect x={pos.x - 50} y={pos.y - 32} width={230} height={86} fill="none" stroke="#0284c7" strokeWidth={2} strokeDasharray="4 2" rx={4} />
+                <rect x={pos.x - 50} y={pos.y - 32} width={230} height={86} fill="none" stroke="#7c3aed" strokeWidth={2} strokeDasharray="4 2" rx={4} />
               )}
               <rect
                 x={pos.x - 44}
@@ -856,7 +883,13 @@ export const StripMapSheetSvg: React.FC<StripMapSheetProps> = ({
             <g
               key={obj.id}
               onPointerDown={(e) => handleObjectPointerDown(e, obj)}
-              className={editMode && activeTool === 'select' ? 'cursor-move' : undefined}
+              className={[
+                'cad-scene-object',
+                editMode ? 'cad-scene-object-editable' : '',
+                editMode && selectedId === obj.id ? 'cad-scene-object-selected' : '',
+                activeTool === 'correct' && editMode ? 'cad-scene-object-correction-target' : '',
+                editMode && activeTool === 'select' ? 'cursor-move' : editMode && activeTool === 'correct' ? 'cursor-crosshair' : '',
+              ].filter(Boolean).join(' ')}
             >
               <line x1={ax} y1={ay} x2={lx1} y2={ly1} stroke={strokeColor} strokeWidth={1.2} />
               <line x1={ax} y1={ay} x2={lx2} y2={ly2} stroke={strokeColor} strokeWidth={1.2} />
@@ -888,7 +921,7 @@ export const StripMapSheetSvg: React.FC<StripMapSheetProps> = ({
 
               <g transform={`translate(${pos.x}, ${pos.y})`}>
                 {isSelected && (
-                  <circle cx={0} cy={0} r={68} fill="none" stroke="#0284c7" strokeWidth={2.2} strokeDasharray="5 3" />
+                  <circle cx={0} cy={0} r={68} fill="none" stroke="#7c3aed" strokeWidth={2.2} strokeDasharray="5 3" />
                 )}
                 <circle
                   cx={0}

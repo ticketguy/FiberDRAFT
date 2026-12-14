@@ -18,11 +18,12 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from PIL import Image
 import torch
 from peft import LoraConfig, get_peft_model
 from local_dataset import read_messages_jsonl, validate_project_split_isolation
 from transformers import (
-    AutoModelForMultimodalLM,
+    AutoModelForImageTextToText,
     AutoProcessor,
     Trainer,
     TrainingArguments,
@@ -34,6 +35,7 @@ class EncodedExample:
     input_ids: list[int]
     attention_mask: list[int]
     labels: list[int]
+    vision_inputs: dict[str, torch.Tensor]
 
 
 class JsonlTorchDataset(torch.utils.data.Dataset):
@@ -43,12 +45,13 @@ class JsonlTorchDataset(torch.utils.data.Dataset):
     def __len__(self) -> int:
         return len(self.rows)
 
-    def __getitem__(self, index: int) -> dict[str, list[int]]:
+    def __getitem__(self, index: int) -> dict[str, Any]:
         row = self.rows[index]
         return {
             "input_ids": row.input_ids,
             "attention_mask": row.attention_mask,
             "labels": row.labels,
+            **row.vision_inputs,
         }
 
 
@@ -136,7 +139,7 @@ def get_processor_and_model(args: argparse.Namespace):
     else:
         dtype = torch.float32
 
-    model = AutoModelForMultimodalLM.from_pretrained(
+    model = AutoModelForImageTextToText.from_pretrained(
         args.base_model,
         dtype=dtype,
         trust_remote_code=args.trust_remote_code,
@@ -166,26 +169,110 @@ def get_processor_and_model(args: argparse.Namespace):
     return processor, tokenizer, model, dtype
 
 
-def _to_text_content(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Convert our text-only JSONL chat messages to Qwen's processor content-block format."""
+def _to_processor_messages(
+    messages: list[dict[str, Any]],
+    dataset_root: Path,
+) -> list[dict[str, Any]]:
+    """Resolve bundle-relative image blocks into PIL images for the HF processor."""
     normalized: list[dict[str, Any]] = []
-    for message in messages:
+    for message_index, message in enumerate(messages):
         content = message.get("content", "")
         if isinstance(content, str):
             content = [{"type": "text", "text": content}]
-        elif isinstance(content, list):
-            # Current FiberDraft pairs are text-only. Refuse unsupported media blocks here
-            # instead of accidentally building a multimodal target with missing payloads.
-            if any(not isinstance(block, dict) or block.get("type") != "text" for block in content):
-                raise ValueError("The initial SFT trainer accepts text-only message content.")
-        else:
-            raise ValueError("Chat message content must be text or a list of text blocks.")
-        normalized.append({"role": message["role"], "content": content})
+        if not isinstance(content, list):
+            raise ValueError("Chat message content must be text or a list of text/image blocks.")
+
+        blocks: list[dict[str, Any]] = []
+        for block_index, block in enumerate(content):
+            if not isinstance(block, dict):
+                raise ValueError(f"Message {message_index} content block {block_index} is invalid.")
+            if block.get("type") == "text":
+                if not isinstance(block.get("text"), str):
+                    raise ValueError(f"Text block {block_index} requires string text.")
+                blocks.append({"type": "text", "text": block["text"]})
+            elif block.get("type") == "image":
+                image_ref = block.get("image")
+                if not isinstance(image_ref, str) or not image_ref.strip():
+                    raise ValueError(f"Image block {block_index} requires a media path.")
+                relative = Path(image_ref)
+                if relative.is_absolute() or ".." in relative.parts:
+                    raise ValueError(f"Image block {block_index} contains an unsafe media path.")
+                resolved = (dataset_root / relative).resolve()
+                try:
+                    resolved.relative_to(dataset_root.resolve())
+                except ValueError as exc:
+                    raise ValueError(f"Image media path escapes dataset bundle: {image_ref}") from exc
+                if not resolved.is_file():
+                    raise FileNotFoundError(f"Missing visual training asset: {resolved}")
+                with Image.open(resolved) as source_image:
+                    image = source_image.convert("RGB").copy()
+                blocks.append({"type": "image", "image": image})
+            else:
+                raise ValueError(f"Unsupported content block type '{block.get('type')}'.")
+        normalized.append({"role": message["role"], "content": blocks})
     return normalized
 
 
-def collate_encoded_rows(features: list[dict[str, list[int]]], pad_token_id: int):
-    """Right-pad causal-LM examples while ignoring prompt and padding tokens in loss."""
+def _apply_template(
+    processor: Any,
+    messages: list[dict[str, Any]],
+    *,
+    add_generation_prompt: bool,
+) -> dict[str, Any]:
+    """Return a processor BatchFeature, including visual tensors when images exist."""
+    try:
+        result = processor.apply_chat_template(
+            messages,
+            tokenize=True,
+            add_generation_prompt=add_generation_prompt,
+            return_dict=True,
+            return_tensors="pt",
+        )
+    except TypeError as exc:
+        contains_images = any(
+            isinstance(block, dict) and block.get("type") == "image"
+            for message in messages
+            for block in message.get("content", [])
+        )
+        if contains_images:
+            raise RuntimeError(
+                "The selected processor must support apply_chat_template(..., return_dict=True, return_tensors='pt') "
+                "to train on images. Upgrade Transformers or use a compatible multimodal processor."
+            ) from exc
+        result = processor.apply_chat_template(
+            messages,
+            tokenize=True,
+            add_generation_prompt=add_generation_prompt,
+        )
+    if isinstance(result, dict) or hasattr(result, "keys"):
+        return dict(result)
+    return {"input_ids": result}
+
+
+def _token_list(value: Any) -> list[int]:
+    if isinstance(value, torch.Tensor):
+        value = value.detach().cpu()
+        while value.ndim > 1:
+            value = value[0]
+        return [int(token) for token in value.tolist()]
+    while isinstance(value, list) and value and isinstance(value[0], list):
+        value = value[0]
+    return [int(token) for token in value]
+
+
+def _vision_inputs(features: dict[str, Any]) -> dict[str, torch.Tensor]:
+    excluded = {"input_ids", "attention_mask", "token_type_ids", "labels"}
+    visual: dict[str, torch.Tensor] = {}
+    for key, value in features.items():
+        if key in excluded or not isinstance(value, torch.Tensor):
+            continue
+        if key.startswith(("pixel_values", "image_", "video_", "second_per_grid")):
+            visual[key] = value.detach().cpu()
+    return visual
+
+
+def collate_encoded_rows(features: list[dict[str, Any]], pad_token_id: int):
+    """Right-pad text and concatenate variable-size visual patch/grid tensors."""
     if not features:
         raise ValueError("Cannot collate an empty batch.")
     max_length = max(len(row["input_ids"]) for row in features)
@@ -203,7 +290,24 @@ def collate_encoded_rows(features: list[dict[str, list[int]]], pad_token_id: int
         attention_mask[index, :length] = torch.tensor(row["attention_mask"], dtype=torch.long)
         labels[index, :length] = torch.tensor(row["labels"], dtype=torch.long)
 
-    return {"input_ids": input_ids, "attention_mask": attention_mask, "labels": labels}
+    batch: dict[str, Any] = {
+        "input_ids": input_ids,
+        "attention_mask": attention_mask,
+        "labels": labels,
+    }
+    visual_keys = sorted({key for row in features for key in row if key not in {"input_ids", "attention_mask", "labels"}})
+    for key in visual_keys:
+        tensors = [row[key] for row in features if key in row and isinstance(row[key], torch.Tensor)]
+        if not tensors:
+            continue
+        try:
+            batch[key] = torch.cat(tensors, dim=0) if tensors[0].ndim > 0 else torch.stack(tensors)
+        except RuntimeError as exc:
+            raise ValueError(
+                f"Cannot combine multimodal processor field '{key}' across examples. "
+                "Use a consistent image resolution/processor configuration within a batch."
+            ) from exc
+    return batch
 
 
 def encode_rows(
@@ -211,6 +315,7 @@ def encode_rows(
     processor: Any,
     max_seq_length: int,
     split_name: str,
+    dataset_root: Path,
 ) -> tuple[JsonlTorchDataset, dict[str, int]]:
     encoded: list[EncodedExample] = []
     skipped: dict[str, int] = {"over_length": 0, "empty_target": 0, "bad_template": 0}
@@ -222,25 +327,22 @@ def encode_rows(
             continue
 
         try:
-            normalized_messages = _to_text_content(messages)
-            prompt_ids = processor.apply_chat_template(
+            normalized_messages = _to_processor_messages(messages, dataset_root)
+            prompt_features = _apply_template(
+                processor,
                 normalized_messages[:-1],
-                tokenize=True,
                 add_generation_prompt=True,
             )
-            full_ids = processor.apply_chat_template(
+            full_features = _apply_template(
+                processor,
                 normalized_messages,
-                tokenize=True,
                 add_generation_prompt=False,
             )
-            if hasattr(prompt_ids, "tolist"):
-                prompt_ids = prompt_ids.tolist()
-            if hasattr(full_ids, "tolist"):
-                full_ids = full_ids.tolist()
-            prompt_ids = [int(token) for token in prompt_ids]
-            full_ids = [int(token) for token in full_ids]
+            prompt_ids = _token_list(prompt_features["input_ids"])
+            full_ids = _token_list(full_features["input_ids"])
+            visual_inputs = _vision_inputs(full_features)
         except Exception as exc:
-            raise RuntimeError(f"{split_name} row {row_index}: chat-template encoding failed: {exc}") from exc
+            raise RuntimeError(f"{split_name} row {row_index}: multimodal chat-template encoding failed: {exc}") from exc
 
         if not full_ids or len(full_ids) <= len(prompt_ids):
             skipped["empty_target"] += 1
@@ -248,7 +350,7 @@ def encode_rows(
         if full_ids[: len(prompt_ids)] != prompt_ids:
             raise ValueError(
                 f"{split_name} row {row_index}: prompt is not a prefix of full chat-template tokens; "
-                "do not train with misaligned response masking."
+                "response loss masking would be misaligned."
             )
         if len(full_ids) > max_seq_length:
             skipped["over_length"] += 1
@@ -260,6 +362,7 @@ def encode_rows(
                 input_ids=full_ids,
                 attention_mask=[1] * len(full_ids),
                 labels=labels,
+                vision_inputs=visual_inputs,
             )
         )
 
@@ -291,11 +394,11 @@ def main() -> int:
         raise ValueError("The exported validation.jsonl contains no approved examples.")
 
     processor, tokenizer, model, dtype = get_processor_and_model(args)
-    train_dataset, train_skips = encode_rows(train_records, processor, args.max_seq_length, "train")
+    train_dataset, train_skips = encode_rows(train_records, processor, args.max_seq_length, "train", train_path.parent)
     validation_dataset, validation_skips = encode_rows(
-        validation_records, processor, args.max_seq_length, "validation"
+        validation_records, processor, args.max_seq_length, "validation", validation_path.parent
     )
-    test_dataset, test_skips = encode_rows(test_records, processor, args.max_seq_length, "test") if test_records else (None, {})
+    test_dataset, test_skips = encode_rows(test_records, processor, args.max_seq_length, "test", test_path.parent) if test_records and test_path else (None, {})
 
     if len(train_dataset) < args.minimum_train_examples:
         raise ValueError(

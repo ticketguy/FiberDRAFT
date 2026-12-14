@@ -12,7 +12,6 @@ import {
   X,
 } from 'lucide-react';
 import {
-  CableCalculatorConfig,
   DesignStage,
   DistributionStyle,
   DraftingStyle,
@@ -20,14 +19,11 @@ import {
   NodePrefix,
   ParsedKmzData,
   SavedProjectRecord,
-  SpacingPresetId,
   TitleBlockStyle,
 } from '../types/engineering';
 import { parseKmzOrKmlFile, parseKmlString, SAMPLE_ENUGU_HLD_KML } from '../lib/kmzParser';
 import { REFERENCE_BLUEPRINTS } from '../data/referenceCorpus';
 import {
-  createConfigFromPreset,
-  FIELD_SPACING_PRESETS,
 } from '../lib/ospEngineering';
 
 export interface TemplateStylePatch {
@@ -46,7 +42,6 @@ export interface TemplateStylePatch {
 
 export interface KmzGenerationOptions {
   stage: DesignStage;
-  spacingMeters: number;
   cableSpec: string;
   region: string;
   contractor: string;
@@ -59,7 +54,6 @@ export interface KmzGenerationOptions {
   draftingStyle: DraftingStyle;
   nodePrefix: NodePrefix;
   distributionStyle: DistributionStyle;
-  cableConfig: Partial<CableCalculatorConfig>;
 }
 
 interface AiDirectorPanelProps {
@@ -121,9 +115,6 @@ export const AiDirectorPanel: React.FC<AiDirectorPanelProps> = ({
   const [clientName, setClientName] = useState<string>('');
   const [contractor, setContractor] = useState<string>('');
   const [region, setRegion] = useState<string>('');
-  const [spacingPreset, setSpacingPreset] = useState<SpacingPresetId>('480_FOR_500');
-  const [customSpacingMeters, setCustomSpacingMeters] = useState<number>(480);
-  const [drumLengthMeters, setDrumLengthMeters] = useState<number>(3000);
   const [cableSpec, setCableSpec] = useState<string>('GYFTY 96F G.652D');
   const [kmzTitleBlock, setKmzTitleBlock] = useState<TitleBlockStyle>('CUSTOM');
   const [kmzDraftingStyle, setKmzDraftingStyle] = useState<DraftingStyle>('VECTOR_URBAN');
@@ -164,18 +155,8 @@ export const AiDirectorPanel: React.FC<AiDirectorPanelProps> = ({
     e.preventDefault();
     if (!parsedKmz) return;
 
-    const cableCfg =
-      spacingPreset === 'CUSTOM'
-        ? createConfigFromPreset('CUSTOM', {
-            effectiveTrenchSpacingMeters: customSpacingMeters,
-            nominalSpanMeters: customSpacingMeters,
-            drumLengthMeters,
-          })
-        : createConfigFromPreset(spacingPreset, { drumLengthMeters });
-
     onGenerateFromKmz(parsedKmz, {
       stage: targetStage,
-      spacingMeters: cableCfg.effectiveTrenchSpacingMeters,
       cableSpec,
       region: region.trim() || 'PROJECT CORRIDOR',
       contractor: contractor.trim() || 'OSP CONTRACTOR',
@@ -190,7 +171,6 @@ export const AiDirectorPanel: React.FC<AiDirectorPanelProps> = ({
       nodePrefix: kmzNodePrefix.trim() || 'HH',
       distributionStyle:
         kmzDraftingStyle === 'HIGHWAY_LONGHAUL' ? 'STACKED_WITH_LENGTHS' : 'INLINE',
-      cableConfig: cableCfg,
     });
   };
 
@@ -206,9 +186,9 @@ export const AiDirectorPanel: React.FC<AiDirectorPanelProps> = ({
   const currentDraftingStyle: DraftingStyle = pkg.meta.draftingStyle || 'VECTOR_URBAN';
 
   return (
-    <aside className="w-[340px] sm:w-[356px] max-w-[92vw] shrink-0 bg-white dark:bg-[#0b1120] border-l border-slate-200 dark:border-slate-800/90 flex flex-col h-full overflow-hidden no-print">
+    <aside className="workspace-drawer-panel w-[368px] sm:w-[392px] max-w-[92vw] shrink-0 bg-[#f8fafc] dark:bg-[#0a101c] border-l border-slate-200/90 dark:border-slate-800/90 flex flex-col h-full overflow-hidden no-print shadow-2xl shadow-slate-950/10 dark:shadow-black/40">
       {/* Mode Switch Header */}
-      <div className="p-3 border-b border-slate-200 dark:border-slate-800/90 shrink-0 flex items-center gap-2 bg-slate-50/60 dark:bg-slate-900/50">
+      <div className="p-3.5 border-b border-slate-200 dark:border-slate-800/90 shrink-0 flex items-center gap-2 bg-white/90 dark:bg-[#0d1422]">
         <div className="grid grid-cols-2 flex-1 p-0.5 bg-slate-100 dark:bg-slate-950 rounded-md border border-slate-200 dark:border-slate-800">
           <button
             type="button"
@@ -727,56 +707,22 @@ export const AiDirectorPanel: React.FC<AiDirectorPanelProps> = ({
               </div>
             </div>
 
-            <div>
-              <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
-                Chamber Trench Spacing (Field Cable Allowance)
-              </label>
-              <select
-                value={spacingPreset}
-                onChange={(e) => setSpacingPreset(e.target.value as SpacingPresetId)}
-                className="w-full px-2 py-1.5 text-xs bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-md font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-blue-500"
-              >
-                {FIELD_SPACING_PRESETS.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.shortLabel}
-                  </option>
-                ))}
-                <option value="CUSTOM">Custom spacing (m)</option>
-              </select>
+            <div className="rounded-md border border-amber-200 bg-amber-50/70 p-3 text-[11px] leading-relaxed text-amber-900">
+              KMZ import preserves the supplied route geometry and explicit assets. It does not choose chamber spacing, drum length, slack, duct count or optical parameters. Configure and approve those values in the Project Engineering Rule Profile after the project is created.
             </div>
-
-            {spacingPreset === 'CUSTOM' && (
-              <div>
-                <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
-                  Custom Trench Spacing (m)
-                </label>
-                <input
-                  type="number"
-                  min={50}
-                  max={3000}
-                  value={customSpacingMeters}
-                  onChange={(e) =>
-                    setCustomSpacingMeters(Math.max(50, Number(e.target.value) || 480))
-                  }
-                  className="w-full px-2.5 py-1.5 text-xs bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-md font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-blue-500"
-                />
-              </div>
-            )}
 
             <div className="grid grid-cols-2 gap-2.5">
               <div>
                 <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
-                  Cable Drum Length
+                  Cable specification
                 </label>
-                <select
-                  value={drumLengthMeters}
-                  onChange={(e) => setDrumLengthMeters(Number(e.target.value))}
-                  className="w-full px-2 py-1.5 text-xs bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-md font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-blue-500"
-                >
-                  <option value={2000}>2,000 m Drum</option>
-                  <option value={3000}>3,000 m Drum</option>
-                  <option value={4000}>4,000 m Drum</option>
-                </select>
+                <input
+                  type="text"
+                  value={cableSpec}
+                  onChange={(e) => setCableSpec(e.target.value)}
+                  placeholder="Enter only when supported by project source"
+                  className="w-full px-2 py-1.5 text-xs bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-md font-mono text-slate-900 dark:text-slate-100"
+                />
               </div>
               <div>
                 <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">

@@ -16,8 +16,16 @@ import {
 } from "../lib/routeTopologyPipeline";
 import { buildEngineeringTrainingDataset, buildFullEngineeringTaskRows } from "../lib/engineeringTrainingPipeline";
 import {
+  SOURCE_ARTIFACT_ROLE_LABELS,
+  SOURCE_ARTIFACT_ROLES,
+  getArtifactRole,
+  getModelInputDocuments,
+  validateFullWorkflowArtifactRoles,
+} from "../lib/trainingDataContract";
+import type { SourceArtifactRole } from "../lib/routeSourceIngestion";
+import {
   deleteSourceProject, getProjectSourceFiles, getSourceProject, listSourceProjects,
-  RouteSegmentDraft, saveSourceProject, StoredSourceProject,
+  RouteSegmentDraft, saveSourceProject, StoredSourceProject, sourceProjectIdForPackage,
 } from "../lib/sourceIntakeStore";
 
 type ProjectWorkspace = Omit<StoredSourceProject, "source_documents"> & {
@@ -25,7 +33,7 @@ type ProjectWorkspace = Omit<StoredSourceProject, "source_documents"> & {
 };
 const blankProject = (activePackage?: EngineeringPackage): ProjectWorkspace => {
   const projectName = activePackage?.meta.projectTitle?.trim() || activePackage?.meta.fibreCode?.trim() || "FiberDraft engineering project";
-  const projectId = safeSlug([activePackage?.meta.fibreCode, projectName].filter(Boolean).join("_")) || "fibredraft_engineering_project";
+  const projectId = activePackage ? sourceProjectIdForPackage(activePackage) : safeSlug(projectName) || "fibredraft_engineering_project";
   return ({
   project_id: projectId,
   project_name: projectName,
@@ -57,7 +65,7 @@ function download(blob: Blob, filename: string) {
   URL.revokeObjectURL(url);
 }
 function getAllAlignments(documents: ExtractedSourceDocument[]): AlignmentSourceRecord[] {
-  return documents.flatMap((document) => document.alignments);
+  return getModelInputDocuments(documents).flatMap((document) => document.alignments);
 }
 type ScheduleChoice = { id: string; fileName: string; fragment: ScheduleFragment; isManual: boolean };
 function scheduleChoiceId(documentId: string, fragment: ScheduleFragment): string {
@@ -127,7 +135,10 @@ function removeFileFromProject(project: ProjectWorkspace, documentId: string): P
 function toStoredProject(project: ProjectWorkspace): StoredSourceProject {
   return {
     ...project,
-    source_documents: project.source_documents.map(({ original_file: _file, ...metadata }) => metadata),
+    source_documents: project.source_documents.map(({ original_file: _file, visualAssets, ...metadata }) => ({
+      ...metadata,
+      visualAssets: visualAssets?.map(({ blob: _blob, ...asset }) => asset),
+    })),
     updated_at: new Date().toISOString(),
   };
 }
@@ -135,7 +146,12 @@ async function restoreProject(project: StoredSourceProject): Promise<ProjectWork
   const fileMap = await getProjectSourceFiles(project.project_id);
   const documents: ExtractedSourceDocument[] = project.source_documents.map((document) => ({
     ...document,
+    artifactRole: document.artifactRole ?? "unassigned",
     original_file: fileMap.get(document.id) ?? new File([], document.name, { type: "application/octet-stream" }),
+    visualAssets: (document.visualAssets ?? []).map((asset) => ({
+      ...asset,
+      blob: fileMap.get(asset.id) ?? new Blob([], { type: asset.mediaType }),
+    })),
     warnings: fileMap.has(document.id) ? document.warnings : [...document.warnings, "Original file bytes are missing from this browser's source archive."],
   }));
   return { ...project, source_documents: documents, manual_evidence: project.manual_evidence ?? [] };
@@ -164,17 +180,24 @@ export const SourceBackedDataPipelinePanel: React.FC<SourceBackedDataPipelinePan
   const [uploadInputKey, setUploadInputKey] = useState(0);
   const [confirmActivePackage, setConfirmActivePackage] = useState(false);
   const [fullWorkflowTaskCount, setFullWorkflowTaskCount] = useState(0);
+  const [taskReviewChecks, setTaskReviewChecks] = useState<Record<string, boolean>>({});
 
-  const allAlignments = useMemo(() => getAllAlignments(project.source_documents), [project.source_documents]);
+  const modelInputDocuments = useMemo(() => getModelInputDocuments(project.source_documents), [project.source_documents]);
+  const artifactRoleValidation = useMemo(() => validateFullWorkflowArtifactRoles(project.source_documents), [project.source_documents]);
+  const candidateTaskRows = useMemo(
+    () => project.approved_examples.filter((row) => row.metadata.dataset_version === "full_engineering_workflow_v2" && row.metadata.approval_status === "candidate"),
+    [project.approved_examples],
+  );
+  const allAlignments = useMemo(() => getAllAlignments(modelInputDocuments), [modelInputDocuments]);
   const allScheduleFragments = useMemo<ScheduleChoice[]>(() => [
-    ...project.source_documents.flatMap((document) => document.schedules.map((fragment) => ({
+    ...modelInputDocuments.flatMap((document) => document.schedules.map((fragment) => ({
       id: scheduleChoiceId(document.id, fragment), fileName: document.name, fragment, isManual: false,
     }))),
     ...project.manual_evidence.map((fragment, index) => ({
       id: "manual::" + index, fileName: fragment.source_file, fragment, isManual: true,
     })),
-  ], [project.source_documents, project.manual_evidence]);
-  const siteIds = useMemo(() => getAllSiteIds(project.source_documents), [project.source_documents]);
+  ], [modelInputDocuments, project.manual_evidence]);
+  const siteIds = useMemo(() => getAllSiteIds(modelInputDocuments), [modelInputDocuments]);
   const sourceWarnings = useMemo(
     () => project.source_documents.flatMap((document) => document.warnings.map((warning) => document.name + ": " + warning)),
     [project.source_documents],
@@ -190,6 +213,7 @@ export const SourceBackedDataPipelinePanel: React.FC<SourceBackedDataPipelinePan
   useEffect(() => {
     setConfirmActivePackage(false);
     setFullWorkflowTaskCount(0);
+    setTaskReviewChecks({});
   }, [activePackage.id, activePackage.updatedAt]);
 
   useEffect(() => {
@@ -214,6 +238,38 @@ export const SourceBackedDataPipelinePanel: React.FC<SourceBackedDataPipelinePan
     setEvaluation(null);
   };
 
+  const updateVisualSequence = (
+    documentId: string,
+    patch: Partial<NonNullable<ExtractedSourceDocument["visualSequence"]>>,
+  ) => {
+    setProject((previous) => ({
+      ...previous,
+      source_documents: previous.source_documents.map((document) => {
+        if (document.id !== documentId) return document;
+        const existing = document.visualSequence ?? {
+          groupId: previous.project_id + "-google-earth",
+          index: previous.source_documents.filter((item) => item.format === "image").findIndex((item) => item.id === documentId) + 1,
+          viewKind: "google_earth_overview" as const,
+        };
+        const next = { ...existing, ...patch };
+        return {
+          ...document,
+          visualSequence: next,
+          visualAssets: document.visualAssets?.map((asset) => ({
+            ...asset,
+            sequenceGroupId: next.groupId,
+            sequenceIndex: next.index,
+            relatedOutputArtifactId: next.relatedOutputArtifactId,
+            relatedOutputPage: next.relatedOutputPage,
+          })),
+        };
+      }),
+      updated_at: new Date().toISOString(),
+    }));
+    setPrepared(null);
+    setEvaluation(null);
+  };
+
   const loadSavedProject = async (id: string) => {
     if (!id) return;
     setBusy(true); setError(""); setNotice("");
@@ -225,6 +281,7 @@ export const SourceBackedDataPipelinePanel: React.FC<SourceBackedDataPipelinePan
       setSelectedSavedProject(id);
       setConfirmActivePackage(false);
       setFullWorkflowTaskCount(0);
+      setTaskReviewChecks({});
       setPrepared(null); setEvaluation(null);
       setNotice("Loaded " + restored.project_name + " with " + restored.source_documents.length + " source document(s) and " + restored.approved_examples.length + " approved example(s).");
     } catch (err) { setError(err instanceof Error ? err.message : String(err)); }
@@ -237,6 +294,7 @@ export const SourceBackedDataPipelinePanel: React.FC<SourceBackedDataPipelinePan
     setManualText(""); setManualSource(""); setManualPage("1");
     setConfirmActivePackage(false);
     setFullWorkflowTaskCount(0);
+    setTaskReviewChecks({});
     setPrepared(null); setEvaluation(null); setError(""); setNotice("New project workspace.");
   };
 
@@ -264,13 +322,13 @@ export const SourceBackedDataPipelinePanel: React.FC<SourceBackedDataPipelinePan
   };
 
   const addSuggestedSegments = () => {
-    const suggestions = extractSuggestedDirectedPairs(project.source_documents);
+    const suggestions = extractSuggestedDirectedPairs(modelInputDocuments);
     if (!suggestions.length) {
       setError("No explicit site-to-site TO/arrow pairs were found. Add route segments manually from the reviewed source records.");
       return;
     }
     const next = suggestions.map((suggestion) => {
-      const document = project.source_documents.find((item) => item.name === suggestion.source_ref.split("#")[0]);
+      const document = modelInputDocuments.find((item) => item.name === suggestion.source_ref.split("#")[0]);
       const pageMatch = /#page=(\\d+)/.exec(suggestion.source_ref);
       const page = pageMatch ? Number(pageMatch[1]) : undefined;
       const fragment = document?.schedules.find((item) =>
@@ -329,7 +387,7 @@ export const SourceBackedDataPipelinePanel: React.FC<SourceBackedDataPipelinePan
 
   const buildApprovedRow = async (): Promise<RouteTopologyRow> => {
     if (!project.project_id || !project.project_name) throw new Error("Create or load the project first.");
-    if (!project.source_documents.length) throw new Error("Upload at least one original VSDX, PDF, KMZ or KML source document.");
+    if (!modelInputDocuments.some((document) => ["design_input", "change_request", "survey_evidence"].includes(getArtifactRole(document)))) throw new Error("Assign at least one HLD/design-input, change-request or survey-evidence file before approving this route-topology example.");
     if (!project.reviewer.trim()) throw new Error("Enter the engineer/reviewer identity before approving an example.");
     if (!/^[a-z0-9][a-z0-9._-]{0,119}$/.test(project.project_id)) throw new Error("Invalid project ID.");
     if (!project.segments.length) throw new Error("Add at least one route segment.");
@@ -468,11 +526,14 @@ export const SourceBackedDataPipelinePanel: React.FC<SourceBackedDataPipelinePan
       throw new Error("This project already has an approved example with ID " + pairId + ".");
     }
 
+    const manualInputEvidence = project.manual_evidence.filter((fragment) =>
+      modelInputDocuments.some((document) => document.name === fragment.source_file)
+    );
     const prompt = buildRouteTopologyPromptEvidence(
       project.project_id,
-      project.source_documents,
+      modelInputDocuments,
       alignmentOverlays,
-      project.manual_evidence,
+      manualInputEvidence,
       scheduleOverlays,
     );
     const target: Record<string, any> = {
@@ -516,6 +577,15 @@ export const SourceBackedDataPipelinePanel: React.FC<SourceBackedDataPipelinePan
         approved_by: project.reviewer.trim(),
         approved_at: approvedAt,
         source_files: sourceFiles,
+        source_artifact_roles: modelInputDocuments.map((document) => getArtifactRole(document)),
+        source_artifact_manifest: modelInputDocuments.map((document) => ({
+          artifact_id: document.id,
+          filename: document.name,
+          format: document.format,
+          role: getArtifactRole(document),
+          sha256: document.sha256,
+          size_bytes: document.size_bytes,
+        })),
         source_evidence_links: sourceEvidenceLinks,
         source_evidence_audit: audit,
         source_evidence_complete: true,
@@ -551,9 +621,10 @@ export const SourceBackedDataPipelinePanel: React.FC<SourceBackedDataPipelinePan
     setBusy(true); setError(""); setNotice(""); setPrepared(null); setEvaluation(null);
     try {
       if (!project.project_id || !project.project_name) throw new Error("Create or load the source project first.");
-      if (!project.source_documents.length) throw new Error("Import the original VSDX, PDF, KMZ or KML sources first.");
+      const roleCheck = validateFullWorkflowArtifactRoles(project.source_documents);
+      if (roleCheck.errors.length) throw new Error(roleCheck.errors.join("\n"));
       if (!project.reviewer.trim()) throw new Error("Enter the engineer/reviewer identity first.");
-      if (!confirmActivePackage) throw new Error("Confirm that the active FiberDraft package belongs to this source project and has been reviewed against the original sources.");
+      if (!confirmActivePackage) throw new Error("Confirm that the active FiberDraft package is the approved design output for this source project.");
       const built = buildFullEngineeringTaskRows({
         projectId: project.project_id,
         projectName: project.project_name,
@@ -570,13 +641,65 @@ export const SourceBackedDataPipelinePanel: React.FC<SourceBackedDataPipelinePan
       if (!newRows.length) throw new Error("This active package revision has already been captured. Update the design or start a new source project revision before capturing it again.");
       setProject({ ...project, approved_examples: [...project.approved_examples, ...newRows] });
       setFullWorkflowTaskCount(newRows.length);
+      setTaskReviewChecks({});
       setNotice(
-        "Approved " + newRows.length + " full-workflow examples in the " + project.split +
-        " group: project package, profile, asset schedules, route geometry, CAD sheet layout, cable/drum plan, network topology, BoQ and engineering QA. " +
-        "CAD/geometry examples retain their original coordinates and remain subject to deterministic validation."
+        "Captured " + newRows.length + " candidate planning examples in the " + project.split +
+        " group. Review each task's input/target pair below and approve it individually before dataset export."
       );
     } catch (err) { setError(err instanceof Error ? err.message : String(err)); }
     finally { setBusy(false); }
+  };
+
+  const approveCandidateTask = (pairId: string) => {
+    const row = project.approved_examples.find((item) => item.metadata.pair_id === pairId);
+    if (!row) { setError("Candidate training task was not found."); return; }
+    if (!taskReviewChecks[pairId]) { setError("Review and confirm this task's exact source-to-target mapping before approval."); return; }
+    if (!project.reviewer.trim()) { setError("Enter the engineer/reviewer identity before approving a task."); return; }
+    const sourceIds = row.metadata.source_artifact_ids;
+    const targetIds = row.metadata.target_artifact_ids;
+    if (!Array.isArray(sourceIds) || !sourceIds.length || !Array.isArray(targetIds) || !targetIds.length) {
+      setError("This task is missing its source or design-output artifact manifest.");
+      return;
+    }
+    if (targetIds.some((id: string) => sourceIds.includes(id)) || row.metadata.target_input_leakage_check !== "passed") {
+      setError("This task failed source/target separation and cannot be approved.");
+      return;
+    }
+    const approvedAt = new Date().toISOString();
+    const nextRow: RouteTopologyRow = {
+      ...row,
+      metadata: {
+        ...row.metadata,
+        approval_status: "approved",
+        approved_by: project.reviewer.trim(),
+        approved_at: approvedAt,
+        source_evidence_complete: true,
+        reviewed_task_scope: true,
+        review_status: "engineer_approved",
+        approval_basis: "task_scoped_engineer_review",
+        source_evidence_audit: {
+          schema: "fibredraft.task_scoped_source_target_review.v2",
+          reviewer: project.reviewer.trim(),
+          reviewed_at: approvedAt,
+          task_type: row.metadata.task_type,
+          source_artifact_ids: sourceIds,
+          target_artifact_ids: targetIds,
+          source_target_ids_disjoint: true,
+          reviewer_attested_exact_target_revision: true,
+          engineering_validation: "not_run",
+        },
+      },
+    };
+    setProject((previous) => ({
+      ...previous,
+      approved_examples: previous.approved_examples.map((item) => item.metadata.pair_id === pairId ? nextRow : item),
+      updated_at: approvedAt,
+    }));
+    setTaskReviewChecks((previous) => ({ ...previous, [pairId]: false }));
+    setPrepared(null);
+    setEvaluation(null);
+    setNotice("Engineer-approved " + String(row.metadata.task_type).replaceAll("_", " ") + ". Deterministic engineering validation remains a separate execution gate.");
+    setError("");
   };
 
   const collectAllRows = async () => {
@@ -586,11 +709,15 @@ export const SourceBackedDataPipelinePanel: React.FC<SourceBackedDataPipelinePan
       const stored = await getSourceProject(saved.project_id);
       if (!stored) continue;
       for (const row of stored.approved_examples ?? []) {
-        rows[stored.split].push(row);
+        if (row.metadata.approval_status === "approved" && row.metadata.source_evidence_complete === true) {
+          rows[stored.split].push(row);
+        }
       }
     }
     for (const split of ["train", "validation", "test"] as const) {
       rows[split].push(...project.approved_examples.filter((row) =>
+        row.metadata.approval_status === "approved" &&
+        row.metadata.source_evidence_complete === true &&
         !rows[split].some((existing) => existing.metadata.pair_id === row.metadata.pair_id)
       ));
     }
@@ -628,10 +755,16 @@ export const SourceBackedDataPipelinePanel: React.FC<SourceBackedDataPipelinePan
       const projects = await listSourceProjects();
       const sourceManifest: any[] = [];
       const sourceFolder = zip.folder("source_files");
+      const mediaFolder = zip.folder("media");
       const evidenceFolder = zip.folder("extracted_evidence");
+      const visualSequenceManifest: any[] = [];
       for (const saved of projects) {
         const stored = await getSourceProject(saved.project_id);
-        if (!stored || !(stored.approved_examples ?? []).length) continue;
+        if (!stored) continue;
+        const approvedExamples = (stored.approved_examples ?? []).filter((row) =>
+          row.metadata.approval_status === "approved" && row.metadata.source_evidence_complete === true
+        );
+        if (!approvedExamples.length) continue;
         const files = await getProjectSourceFiles(saved.project_id);
         const projectEvidence = {
           project_id: saved.project_id,
@@ -639,7 +772,19 @@ export const SourceBackedDataPipelinePanel: React.FC<SourceBackedDataPipelinePan
           split: saved.split,
           manual_evidence: saved.manual_evidence ?? [],
           source_documents: saved.source_documents,
-          approved_example_ids: saved.approved_examples.map((row) => row.metadata.pair_id),
+          approved_example_ids: approvedExamples.map((row) => row.metadata.pair_id),
+          excluded_candidate_example_ids: (stored.approved_examples ?? []).filter((row) => row.metadata.approval_status !== "approved").map((row) => row.metadata.pair_id),
+          visual_sequence_metadata: saved.source_documents.filter((document) => document.visualSequence || (document.visualAssets ?? []).length > 0).map((document) => ({
+            source_artifact_id: document.id,
+            source_filename: document.name,
+            artifact_role: document.artifactRole ?? "unassigned",
+            sequence: document.visualSequence ?? null,
+            visual_assets: (document.visualAssets ?? []).map((asset) => ({
+              ...asset,
+              blob: undefined,
+              bundle_path: "media/" + saved.project_id + "/" + asset.sha256.slice(0, 12) + "_" + asset.name.replace(/[^a-zA-Z0-9._-]/g, "_"),
+            })),
+          })),
         };
         evidenceFolder?.file(saved.project_id + ".json", JSON.stringify(projectEvidence, null, 2));
         for (const document of saved.source_documents) {
@@ -647,8 +792,10 @@ export const SourceBackedDataPipelinePanel: React.FC<SourceBackedDataPipelinePan
           sourceManifest.push({
             project_id: saved.project_id,
             split: saved.split,
+            source_artifact_id: document.id,
             source_file: document.name,
             source_format: document.format,
+            artifact_role: document.artifactRole ?? "unassigned",
             size_bytes: document.size_bytes,
             sha256: document.sha256,
             original_file_in_bundle: blob ? "source_files/" + saved.project_id + "/" + document.sha256.slice(0, 12) + "_" + document.name.replace(/[^a-zA-Z0-9._-]/g, "_") : null,
@@ -657,15 +804,101 @@ export const SourceBackedDataPipelinePanel: React.FC<SourceBackedDataPipelinePan
             const folder = sourceFolder?.folder(saved.project_id);
             folder?.file(document.sha256.slice(0, 12) + "_" + document.name.replace(/[^a-zA-Z0-9._-]/g, "_"), blob);
           }
+          const visualAssetEntries = (document.visualAssets ?? []).map((asset) => {
+            const assetBlob = files.get(asset.id);
+            const bundlePath = "media/" + saved.project_id + "/" + asset.sha256.slice(0, 12) + "_" + asset.name.replace(/[^a-zA-Z0-9._-]/g, "_");
+            if (assetBlob) mediaFolder?.file(saved.project_id + "/" + asset.sha256.slice(0, 12) + "_" + asset.name.replace(/[^a-zA-Z0-9._-]/g, "_"), assetBlob);
+            return {
+              ...asset,
+              blob: undefined,
+              bundle_path: assetBlob ? bundlePath : null,
+              source_artifact_id: document.id,
+              artifact_role: document.artifactRole ?? "unassigned",
+            };
+          });
+          if (visualAssetEntries.length || document.visualSequence) {
+            const relatedOutputArtifactId = document.visualSequence?.relatedOutputArtifactId ?? null;
+            const relatedOutputPage = document.visualSequence?.relatedOutputPage ?? null;
+            const targetDocument = relatedOutputArtifactId
+              ? saved.source_documents.find((item) => item.id === relatedOutputArtifactId)
+              : undefined;
+            const targetPageAsset = targetDocument?.visualAssets?.find((asset) =>
+              asset.kind === "drawing_page_render" && asset.pageNumber === relatedOutputPage
+            );
+            const targetPagePath = targetDocument && targetPageAsset
+              ? "media/" + saved.project_id + "/" + targetPageAsset.sha256.slice(0, 12) + "_" + targetPageAsset.name.replace(/[^a-zA-Z0-9._-]/g, "_")
+              : null;
+            const sequenceRecord = {
+              project_id: saved.project_id,
+              split: saved.split,
+              source_artifact_id: document.id,
+              source_file: document.name,
+              artifact_role: document.artifactRole ?? "unassigned",
+              sequence: document.visualSequence ?? null,
+              related_output_artifact_id: relatedOutputArtifactId,
+              related_output_page: relatedOutputPage,
+              target_drawing_page: targetPageAsset ? {
+                artifact_id: relatedOutputArtifactId,
+                artifact_role: targetDocument?.artifactRole ?? "unknown",
+                page_number: relatedOutputPage,
+                bundle_path: targetPagePath,
+                included: Boolean(targetPageAsset && files.has(targetPageAsset.id)),
+              } : null,
+              visual_assets: visualAssetEntries,
+            };
+            visualSequenceManifest.push(sequenceRecord);
+          }
         }
       }
+      const visualPairGroups = new Map<string, any>();
+      for (const record of visualSequenceManifest) {
+        if (!["design_input", "change_request", "survey_evidence"].includes(record.artifact_role) ||
+            !record.sequence?.groupId || !record.related_output_artifact_id ||
+            !record.target_drawing_page?.included || !record.target_drawing_page?.bundle_path) continue;
+        const key = [
+          record.project_id,
+          record.sequence.groupId,
+          record.related_output_artifact_id,
+          record.related_output_page,
+        ].join("::");
+        const group = visualPairGroups.get(key) ?? {
+          schema: "fibredraft.visual_sequence_to_drawing_page_pair.v1",
+          project_id: record.project_id,
+          split: record.split,
+          sequence_group_id: record.sequence.groupId,
+          source_sequence: [],
+          target_drawing_page: record.target_drawing_page,
+        };
+        for (const asset of record.visual_assets ?? []) {
+          if (asset.bundle_path) group.source_sequence.push({
+            artifact_id: record.source_artifact_id,
+            asset_id: asset.id,
+            filename: asset.name,
+            media_path: asset.bundle_path,
+            view_kind: record.sequence.viewKind ?? asset.kind,
+            sequence_index: record.sequence.index ?? asset.sequenceIndex ?? 1,
+            width: asset.width,
+            height: asset.height,
+          });
+        }
+        visualPairGroups.set(key, group);
+      }
+      const visualPairs = [...visualPairGroups.values()]
+        .map((group) => ({
+          ...group,
+          source_sequence: group.source_sequence.sort((a: any, b: any) => a.sequence_index - b.sequence_index),
+        }))
+        .filter((group) => group.source_sequence.length > 0);
       zip.file("source_manifest.json", JSON.stringify(sourceManifest, null, 2) + "\n");
+      zip.file("visual_sequence_manifest.json", JSON.stringify(visualSequenceManifest, null, 2) + "\n");
+      zip.file("visual_pairs.jsonl", visualPairs.map((pair) => JSON.stringify(pair)).join("\n") + (visualPairs.length ? "\n" : ""));
       zip.file("README.txt",
-        "FiberDraft full engineering workflow dataset\n\n" +
-        "LITTLE FIG: Extract this ZIP, then select train.jsonl as the local JSONL training file in Little Fig Fine-tuning Studio. Little Fig FigTrainer supports chat messages JSONL and supervises assistant replies. Do not combine validation.jsonl or test.jsonl with train.jsonl.\n\n" +
-        "The mixed-task dataset covers complete FiberDraft project packages, project profiles, asset schedules, route geometry, CAD sheet descriptors and strip-map scene graphs, cable/drum planning, network topology and optical loss budgets, BoQ/material take-off generation, engineering QA, and source-backed HLD-to-LLD route topology.\n\n" +
-        "Geometry is included in engineer-reviewed targets. Model-generated coordinates, chainage, route geometry and CAD layouts must still pass FiberDraft's deterministic engineering validation before use in deliverables.\n\n" +
-        "The bundle contains approved train/validation/test JSONL splits, a task-coverage manifest, source-evidence audit, extracted source metadata and original uploaded source documents. Every example has a named reviewer and approval record. Keep all projects in their assigned split to prevent leakage. This bundle prepares data only; it does not start a training run.\n"
+        "FiberDraft Model Planning Workflow v2 dataset\n\n" +
+        "LITTLE FIG: Extract this ZIP, then select train.jsonl as the local JSONL training file in Little Fig Fine-tuning Studio. Do not combine validation.jsonl or test.jsonl with train.jsonl.\n\n" +
+        "The model-supervised tasks are project-profile interpretation, route-topology planning, asset-design planning, sheet-composition planning, and source-backed HLD-to-LLD topology interpretation. Each full-workflow task starts as a candidate and is exported only after task-scoped engineer approval.\n\n" +
+        "The model is not the calculator of record. Coordinates, CRS transforms, chainage, cable and drum calculations, splice allocation, optical budgets, BoQ quantities, CAD compilation and engineering QA are deterministic FiberDraft operations, not assistant-generated calculation targets.\n\n" +
+        "Source artifacts have explicit roles. Only design inputs, change requests, survey evidence and approved reference standards are allowed into model prompts. Approved LLD/As-Built outputs are retained as target evidence and are excluded from prompt content. Candidate rows are excluded from JSONL exports.\n\n" +
+        "The ZIP contains approved train/validation/test JSONL splits, source files, rendered PDF page images, ordered screenshot media, a visual sequence manifest and visual_pairs.jsonl. The local Transformers/PEFT SFT runner accepts text plus image content blocks and loads media paths relative to the extracted ZIP. Little Fig's current chat fine-tuning handoff is text-only; use the local SFT runner for screenshot/PDF multimodal examples.\n"
       );
       const blob = await zip.generateAsync({ type: "blob", compression: "DEFLATE" });
       download(blob, "fibredraft_full_engineering_training_dataset.zip");
@@ -775,14 +1008,17 @@ export const SourceBackedDataPipelinePanel: React.FC<SourceBackedDataPipelinePan
       </div>
 
       <div className="border-t border-slate-200 pt-4 space-y-3">
+        <div className="rounded-md border border-slate-200 bg-slate-50 p-3 text-[11px] text-slate-700">
+          <strong>Artifact-role gate:</strong> {artifactRoleValidation.errors.length ? artifactRoleValidation.errors.join(" ") : "Input and target roles are present. Only design inputs, change requests, survey evidence and approved standards enter model prompts; design outputs remain target/evaluation evidence."}
+        </div>
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h4 className="text-xs font-bold text-slate-900">1. Add the original project files</h4>
-            <p className="mt-1 max-w-3xl text-[11px] leading-relaxed text-slate-500">Add the drawings, schedules and route maps used to build the active project. Accepted files: VSDX, PDF, KMZ and KML. FiberDraft keeps the originals with the dataset so each learning example can be traced back to its source.</p>
+            <p className="mt-1 max-w-3xl text-[11px] leading-relaxed text-slate-500">Upload HLD/design inputs, change requests, survey evidence, operator standards, LLD/As-Built drawings and KMZ/KML route sources. KMZ/KML is the preferred geospatial input: FiberDRAFT reads route geometry, folder hierarchy, sites, manholes, traced roads, landmarks, crossings and ExtendedData directly. Screenshots (PNG/JPG/WEBP) are optional supporting evidence when the geographic source is incomplete or unavailable, not a substitute for route geometry. Finished drawings remain target/evaluation evidence and never enter the same project's model prompt.</p>
           </div>
           <label className="inline-flex cursor-pointer items-center gap-2 rounded-md bg-blue-700 px-3 py-2 text-xs font-semibold text-white">
             <Upload className="h-3.5 w-3.5" /> Choose project files
-            <input key={uploadInputKey} type="file" multiple accept=".vsdx,.pdf,.kmz,.kml" className="hidden" disabled={!project.project_id || busy} onChange={(event) => void handleSourceFiles(event.target.files)} />
+            <input key={uploadInputKey} type="file" multiple accept=".vsdx,.pdf,.kmz,.kml,.png,.jpg,.jpeg,.webp" className="hidden" disabled={!project.project_id || busy} onChange={(event) => void handleSourceFiles(event.target.files)} />
           </label>
         </div>
         {!project.project_id && <p className="rounded-md border border-amber-200 bg-amber-50 p-3 text-[11px] text-amber-900">A project identity could not be created from the active FiberDraft project. Open a named project or set its project name under Advanced options.</p>}
@@ -796,15 +1032,113 @@ export const SourceBackedDataPipelinePanel: React.FC<SourceBackedDataPipelinePan
                   <span className="flex-1 text-xs font-semibold text-slate-900">{document.name}</span>
                   <span className="rounded bg-slate-100 px-2 py-1 text-[10px] uppercase text-slate-600">{document.format}</span>
                   <span className="text-[10px] text-slate-500">{(document.size_bytes / 1024 / 1024).toFixed(2)} MB</span>
+                  <select aria-label={"Artifact role for " + document.name} className="rounded-md border border-slate-300 bg-white px-2 py-1 text-[10px] text-slate-700" value={getArtifactRole(document)} onChange={(event) => updateProject({ source_documents: project.source_documents.map((item) => item.id === document.id ? { ...item, artifactRole: event.target.value as SourceArtifactRole } : item) })}>
+                    {SOURCE_ARTIFACT_ROLES.map((role) => <option key={role} value={role}>{SOURCE_ARTIFACT_ROLE_LABELS[role]}</option>)}
+                  </select>
                   <button type="button" onClick={() => setExpandedDocument(expandedDocument === document.id ? null : document.id)} className="rounded border border-slate-300 px-2 py-1 text-[10px]">{expandedDocument === document.id ? "Hide" : "Inspect"}</button>
                   <button type="button" onClick={() => updateProject({ source_documents: removeFileFromProject(project, document.id).source_documents, segments: removeFileFromProject(project, document.id).segments })} className="rounded border border-red-200 p-1 text-red-600" title="Remove source file"><Trash2 className="h-3.5 w-3.5" /></button>
                 </div>
                                 <div className="mt-2 flex flex-wrap gap-3 text-[10px] text-slate-600">
-                  <span>{document.schedules.length} text fragments</span><span>{document.named_site_ids.length} named site IDs</span><span>{document.alignments.length} geographic alignments</span>
+                  <span>{document.schedules.length} text fragments</span><span>{document.named_site_ids.length} named site IDs</span><span>{document.alignments.length} geographic alignments</span>{document.kmz_inventory && <><span>{document.kmz_inventory.manholes.length} MH/HH assets</span><span>{document.kmz_inventory.roads.length} traced roads</span><span>{document.kmz_inventory.crossings.length} crossings</span></>}
                 </div>
                 {expandedDocument === document.id && (
                   <div className="mt-3 space-y-2 border-t border-slate-100 pt-3">
+                    <div className="text-[10px] font-semibold text-slate-700">Artifact role: {SOURCE_ARTIFACT_ROLE_LABELS[getArtifactRole(document)]}</div>
                     <div className="break-all text-[9px] text-slate-400">Source fingerprint: {document.sha256}</div>
+                    {document.visualAssets && document.visualAssets.length > 0 && (
+                      <div className="rounded-md border border-slate-200 bg-slate-50 p-2 text-[10px] text-slate-600">
+                        <strong>{document.visualAssets.length} visual asset(s)</strong>
+                        <span className="ml-2">{document.visualAssets.filter((asset) => asset.kind === "drawing_page_render").length} rendered PDF page(s)</span>
+                      </div>
+                    )}
+                    {document.kmz_inventory && (
+                      <div className="rounded-md border border-emerald-200 bg-emerald-50/50 p-3 space-y-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <strong className="text-[10px] text-slate-800">Native KMZ geospatial inventory</strong>
+                          <span className={document.kmz_inventory.coordinate_system.valid ? "text-[10px] font-semibold text-emerald-700" : "text-[10px] font-semibold text-amber-800"}>
+                            {document.kmz_inventory.coordinate_system.valid ? "Coordinate validation passed" : "Coordinate review required"}
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-2 gap-2 md:grid-cols-4 text-[10px] text-slate-700">
+                          <div><strong>{document.kmz_inventory.total_length_m.toLocaleString()} m</strong><span className="block text-slate-500">KMZ route length</span></div>
+                          <div><strong>{document.kmz_inventory.routes.length}</strong><span className="block text-slate-500">Route geometries</span></div>
+                          <div><strong>{document.kmz_inventory.sites.length}</strong><span className="block text-slate-500">Sites</span></div>
+                          <div><strong>{document.kmz_inventory.manholes.length}</strong><span className="block text-slate-500">Manholes / handholes</span></div>
+                          <div><strong>{document.kmz_inventory.roads.length}</strong><span className="block text-slate-500">Traced roads</span></div>
+                          <div><strong>{document.kmz_inventory.landmarks.length}</strong><span className="block text-slate-500">Landmarks</span></div>
+                          <div><strong>{document.kmz_inventory.crossings.length}</strong><span className="block text-slate-500">Crossings</span></div>
+                          <div><strong>{document.kmz_inventory.disconnected_route_count}</strong><span className="block text-slate-500">Disconnected route parts</span></div>
+                          <div><strong>{document.kmz_inventory.duplicate_asset_groups.length}</strong><span className="block text-slate-500">Duplicate labels to review</span></div>
+                        </div>
+                        <div className="space-y-1 text-[10px]">
+                          {document.kmz_inventory.routes.map((route) => (
+                            <div key={route.id} className="rounded bg-white px-2 py-1 text-slate-700">
+                              <strong>{route.name}</strong> · {route.length_m.toLocaleString()} m · {route.vertex_count} vertices
+                              <span className="block text-slate-500">{route.folder_path.join(" / ")} · {route.geometry_source === "synthesized" ? "provisional corridor synthesized from ordered placemarks" : "native KMZ LineString"} · {route.connected_to_previous ? "connected to prior geometry" : "connection needs review"}</span>
+                            </div>
+                          ))}
+                        </div>
+                        {document.kmz_inventory.duplicate_asset_groups.length > 0 && (
+                          <div className="rounded border border-amber-200 bg-amber-50 p-2 text-[10px] text-amber-900">
+                            <strong>Repeated asset labels — review, do not auto-merge</strong>
+                            {document.kmz_inventory.duplicate_asset_groups.map((duplicate, index) => (
+                              <div key={index} className="mt-1">{duplicate.asset_type.toUpperCase()} · {duplicate.normalized_label} · {duplicate.source_refs.length} records · {duplicate.coordinate_relation} · max separation {duplicate.max_separation_m.toFixed(2)} m</div>
+                            ))}
+                          </div>
+                        )}
+                        <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
+                          <div className="rounded bg-white p-2 text-[10px] text-slate-700">
+                            <strong>MH / HH inventory</strong>
+                            {document.kmz_inventory.manholes.slice(0, 12).map((asset) => <div key={asset.id}>{asset.name} · {asset.latitude.toFixed(6)}, {asset.longitude.toFixed(6)} · {asset.lifecycle_status}</div>)}
+                            {document.kmz_inventory.manholes.length > 12 && <div className="text-slate-500">+{document.kmz_inventory.manholes.length - 12} more</div>}
+                          </div>
+                          <div className="rounded bg-white p-2 text-[10px] text-slate-700">
+                            <strong>Traced roads and crossings</strong>
+                            {document.kmz_inventory.roads.slice(0, 8).map((road) => <div key={road.id}>{road.name} · {road.vertex_count} vertices</div>)}
+                            {document.kmz_inventory.crossings.slice(0, 8).map((crossing) => <div key={crossing.id}>{crossing.name} · {crossing.method} · {crossing.length_m} m
+                              <span className="block text-slate-500">Method: {crossing.method_basis} · Length: {crossing.length_basis} · Sleeve: {crossing.sleeve_basis}</span></div>)}
+                          </div>
+                        </div>
+                        {document.kmz_inventory.parse_diagnostics.slice(0, 8).map((issue, index) => (
+                          <div key={index} className={issue.severity === "error" ? "text-[10px] text-red-700" : "text-[10px] text-amber-800"}>
+                            {issue.severity.toUpperCase()} · {issue.code}: {issue.message}
+                          </div>
+                        ))}
+                        {document.kmz_inventory.parse_diagnostics.length > 8 && <div className="text-[10px] text-slate-500">Showing first 8 of {document.kmz_inventory.parse_diagnostics.length} parser diagnostics.</div>}
+                        <div className="text-[9px] text-slate-500">The original KMZ remains the source of record. Structured features retain their source references, folder paths, coordinates and lifecycle metadata.</div>
+                      </div>
+                    )}
+                    {document.format === "image" && (
+                      <div className="rounded-md border border-slate-200 bg-white p-3 space-y-2">
+                        <div className="text-[10px] font-semibold text-slate-800">Google Earth / visual sequence metadata</div>
+                        <div className="grid grid-cols-1 gap-2 md:grid-cols-3">
+                          <label className="text-[10px] text-slate-600">Sequence group
+                            <input className="mt-1 w-full rounded border px-2 py-1 text-xs" value={document.visualSequence?.groupId ?? project.project_id + "-google-earth"} onChange={(event) => updateVisualSequence(document.id, { groupId: event.target.value })} />
+                          </label>
+                          <label className="text-[10px] text-slate-600">Sequence order
+                            <input type="number" min={1} className="mt-1 w-full rounded border px-2 py-1 text-xs" value={document.visualSequence?.index ?? project.source_documents.filter((item) => item.format === "image").findIndex((item) => item.id === document.id) + 1} onChange={(event) => updateVisualSequence(document.id, { index: Math.max(1, Number(event.target.value) || 1) })} />
+                          </label>
+                          <label className="text-[10px] text-slate-600">View type
+                            <select className="mt-1 w-full rounded border px-2 py-1 text-xs" value={document.visualSequence?.viewKind ?? "google_earth_overview"} onChange={(event) => updateVisualSequence(document.id, { viewKind: event.target.value as NonNullable<ExtractedSourceDocument["visualSequence"]>["viewKind"] })}>
+                              <option value="google_earth_overview">Google Earth overview</option>
+                              <option value="google_earth_closeup">Successive close-up</option>
+                              <option value="ground_level">Ground-level / street view</option>
+                              <option value="other">Other visual evidence</option>
+                            </select>
+                          </label>
+                          <label className="text-[10px] text-slate-600 md:col-span-2">Related approved drawing output
+                            <select className="mt-1 w-full rounded border px-2 py-1 text-xs" value={document.visualSequence?.relatedOutputArtifactId ?? ""} onChange={(event) => updateVisualSequence(document.id, { relatedOutputArtifactId: event.target.value || undefined })}>
+                              <option value="">Not mapped yet</option>
+                              {project.source_documents.filter((item) => getArtifactRole(item) === "design_output").map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+                            </select>
+                          </label>
+                          <label className="text-[10px] text-slate-600">Related drawing page
+                            <input type="number" min={1} className="mt-1 w-full rounded border px-2 py-1 text-xs" value={document.visualSequence?.relatedOutputPage ?? ""} onChange={(event) => updateVisualSequence(document.id, { relatedOutputPage: event.target.value.trim() ? Math.max(1, Number(event.target.value) || 1) : undefined })} />
+                          </label>
+                        </div>
+                        <p className="text-[9px] text-slate-500">The screenshot order and drawing-page relationship are stored as evaluation metadata. The approved output page itself is never attached to the model prompt.</p>
+                      </div>
+                    )}
                     {document.warnings.map((warning, index) => <p key={index} className="text-[10px] text-amber-800">Warning: {warning}</p>)}
                     {document.alignments.map((alignment) => (
                       <div key={alignment.id} className="rounded bg-slate-50 p-2 text-[10px]">
@@ -831,8 +1165,8 @@ export const SourceBackedDataPipelinePanel: React.FC<SourceBackedDataPipelinePan
         )}
         {sourceWarnings.length > 0 && <div className="rounded-md border border-amber-200 bg-amber-50 p-3 text-[10px] text-amber-900">{sourceWarnings.map((warning, index) => <div key={index}>{warning}</div>)}</div>}
         <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
-          <div className="rounded-md bg-slate-50 p-3 text-[11px] text-slate-600"><strong>Extracted site identifiers:</strong> {siteIds.length ? siteIds.join(", ") : "None yet."}</div>
-          <div className="rounded-md bg-slate-50 p-3 text-[11px] text-slate-600"><strong>Alignment records:</strong> {allAlignments.length} named LineStrings with source filename, geometry length and nearest-site candidates. Nearest sites are suggestions, not accepted endpoint links.</div>
+          <div className="rounded-md bg-slate-50 p-3 text-[11px] text-slate-600"><strong>Extracted site identifiers (model inputs only):</strong> {siteIds.length ? siteIds.join(", ") : "None yet."}</div>
+          <div className="rounded-md bg-slate-50 p-3 text-[11px] text-slate-600"><strong>Model-input alignments:</strong> {allAlignments.length} named LineStrings from role-approved input files. Output drawings and rendered verification files are excluded.</div>
         </div>
       </div>
 
@@ -975,15 +1309,57 @@ export const SourceBackedDataPipelinePanel: React.FC<SourceBackedDataPipelinePan
           <p className="text-[11px] leading-relaxed text-slate-700">This uses the open FiberDraft project shown above and creates the learning examples automatically. You do not need to enter each route, asset, BoQ item or drawing sheet again.</p>
           <label className="flex items-start gap-2 border-t border-blue-100 pt-2 text-[11px] text-slate-700">
             <input type="checkbox" checked={confirmActivePackage} onChange={(event) => setConfirmActivePackage(event.target.checked)} />
-            <span>I checked that this is the right project and that its engineering data has been reviewed against the files I uploaded.</span>
+            <span>I confirm the active package, source files and approved output belong to this same project revision. Each learning task will still require separate review below.</span>
           </label>
           <button type="button" onClick={() => void approveFullEngineeringWorkflow()} disabled={busy || !project.project_id || !project.source_documents.length || !project.reviewer.trim() || !confirmActivePackage} className="inline-flex items-center gap-2 rounded-md bg-blue-700 px-3 py-2 text-xs font-semibold text-white disabled:opacity-40">
             <ShieldCheck className="h-3.5 w-3.5" />Capture this project
           </button>
           <p className="text-[10px] leading-relaxed text-slate-500">Creates examples for the full engineering workflow. It does not train the model.</p>
         </div>
-        {fullWorkflowTaskCount > 0 && <p className="text-[11px] font-semibold text-emerald-800">{fullWorkflowTaskCount} learning examples created from this project revision.</p>}
+        {fullWorkflowTaskCount > 0 && <p className="text-[11px] font-semibold text-slate-700">{fullWorkflowTaskCount} candidate planning records captured. They are not training-approved until each task is reviewed.</p>}
       </div>
+
+      {candidateTaskRows.length > 0 && (
+        <div className="rounded-lg border border-amber-200 bg-amber-50/50 p-4 space-y-3">
+          <div>
+            <h4 className="text-xs font-bold text-slate-900">Engineer review — candidate planning tasks</h4>
+            <p className="mt-1 text-[11px] leading-relaxed text-slate-600">Inspect each task's source-input and approved-output relationship. Approving one task does not approve the others and does not certify a deterministic calculation or final drawing.</p>
+          </div>
+          {candidateTaskRows.map((row) => {
+            const pairId = String(row.metadata.pair_id);
+            const promptContent = row.messages.find((message) => message.role === "user")?.content ?? "";
+            const targetContent = row.messages.find((message) => message.role === "assistant")?.content ?? "";
+            const promptText = typeof promptContent === "string" ? promptContent : JSON.stringify(promptContent, null, 2);
+            const targetText = typeof targetContent === "string" ? targetContent : JSON.stringify(targetContent, null, 2);
+            const sourceNames = Array.isArray(row.metadata.source_artifact_manifest) ? row.metadata.source_artifact_manifest.map((item: any) => item.filename).join(", ") : "";
+            const targetNames = Array.isArray(row.metadata.target_artifact_manifest) ? row.metadata.target_artifact_manifest.map((item: any) => item.filename).join(", ") : "";
+            return (
+              <div key={pairId} className="rounded-md border border-slate-200 bg-white p-3 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="text-xs font-semibold text-slate-900">{String(row.metadata.task_type).replaceAll("_", " ")}</div>
+                  <span className="rounded bg-amber-100 px-2 py-1 text-[10px] text-amber-900">Candidate</span>
+                </div>
+                <div className="grid grid-cols-1 gap-2 md:grid-cols-2 text-[10px] text-slate-600">
+                  <div><strong>Model inputs:</strong> {sourceNames || "Missing"}</div>
+                  <div><strong>Design target:</strong> {targetNames || "Missing"}</div>
+                </div>
+                <details className="rounded border border-slate-200 px-2 py-1">
+                  <summary className="cursor-pointer text-[10px] font-semibold text-slate-600">Inspect task prompt and proposed target</summary>
+                  <div className="mt-2 space-y-2">
+                    <div><div className="text-[10px] font-semibold text-slate-600">Prompt / source evidence</div><pre className="max-h-48 overflow-auto whitespace-pre-wrap break-all rounded bg-slate-50 p-2 text-[9px]">{promptText}</pre></div>
+                    <div><div className="text-[10px] font-semibold text-slate-600">Approved output-derived target</div><pre className="max-h-48 overflow-auto whitespace-pre-wrap break-all rounded bg-slate-50 p-2 text-[9px]">{targetText}</pre></div>
+                  </div>
+                </details>
+                <label className="flex items-start gap-2 text-[10px] leading-relaxed text-slate-700">
+                  <input type="checkbox" checked={Boolean(taskReviewChecks[pairId])} onChange={(event) => setTaskReviewChecks((previous) => ({ ...previous, [pairId]: event.target.checked }))} />
+                  I compared this task's prompt, target and listed source/output files, confirmed they belong to the same project revision, and approve this specific learning target.
+                </label>
+                <button type="button" disabled={!taskReviewChecks[pairId] || !project.reviewer.trim()} onClick={() => approveCandidateTask(pairId)} className="rounded-md bg-slate-900 px-3 py-2 text-[10px] font-semibold text-white disabled:opacity-40">Approve this task</button>
+              </div>
+            );
+          })}
+        </div>
+      )}
 
       {error && <div className="flex items-start gap-2 rounded-md border border-red-200 bg-red-50 p-3 text-xs text-red-800"><XCircle className="h-4 w-4 shrink-0" /><span className="whitespace-pre-wrap">{error}</span></div>}
       {notice && <div className="flex items-start gap-2 rounded-md border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700"><CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" /><span>{notice}</span></div>}

@@ -44,19 +44,87 @@
 
 /* Subtle architectural drafting mat behind A3 CAD sheets (light & pitch-black dark) */
 .drafting-canvas {
-  background-color: #e8eef5;
+  background-color: #e9edf4;
   background-image:
-    linear-gradient(to right, rgba(15, 23, 42, 0.045) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(15, 23, 42, 0.045) 1px, transparent 1px);
-  background-size: 24px 24px;
+    radial-gradient(ellipse at 50% 0%, rgba(255, 255, 255, 0.92), transparent 58%),
+    linear-gradient(to right, rgba(37, 55, 82, 0.055) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(37, 55, 82, 0.055) 1px, transparent 1px);
+  background-size: auto, 24px 24px, 24px 24px;
 }
 
 .dark .drafting-canvas {
-  background-color: #000000;
+  background-color: #080d17;
   background-image:
-    linear-gradient(to right, rgba(255, 255, 255, 0.045) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(255, 255, 255, 0.045) 1px, transparent 1px);
-  background-size: 24px 24px;
+    radial-gradient(ellipse at 50% 0%, rgba(41, 59, 88, 0.22), transparent 62%),
+    linear-gradient(to right, rgba(177, 195, 222, 0.055) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(177, 195, 222, 0.055) 1px, transparent 1px);
+  background-size: auto, 24px 24px, 24px 24px;
+}
+
+/* Consistent keyboard focus for precision drafting controls. */
+:where(button, input, textarea, select, [tabindex]):focus-visible {
+  outline: 2px solid #818cf8;
+  outline-offset: 2px;
+}
+
+.dark :where(button, input, textarea, select, [tabindex]):focus-visible {
+  outline-color: #a5b4fc;
+}
+
+/* Keep dock and floating-panel transitions smooth without animating SVG geometry. */
+.workspace-drawer {
+  transition: box-shadow 180ms ease, opacity 180ms ease;
+}
+
+/* Studio-style floating shelves shared by the CAD and AI property panels. */
+.workspace-drawer {
+  isolation: isolate;
+  will-change: transform;
+  transition: box-shadow 180ms ease, opacity 180ms ease;
+}
+
+.workspace-drawer-panel {
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+}
+
+.workspace-panel-header {
+  box-shadow: 0 1px 0 rgba(148, 163, 184, 0.06);
+}
+
+.cad-object-inspector {
+  scroll-margin-block: 12px;
+}
+
+/* In edit mode, vector objects respond like selectable objects in a desktop CAD suite. */
+.cad-scene-object {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.cad-scene-object-editable {
+  cursor: crosshair;
+  transition: filter 120ms ease;
+}
+
+.cad-scene-object-editable:hover {
+  filter: drop-shadow(0 0 4px rgba(124, 58, 237, 0.72));
+}
+
+.cad-scene-object-selected {
+  filter: drop-shadow(0 0 5px rgba(124, 58, 237, 0.85));
+}
+
+.cad-scene-object-correction-target:hover,
+.cad-scene-object-correction-target.cad-scene-object-selected {
+  filter: drop-shadow(0 0 7px rgba(168, 85, 247, 0.95));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .workspace-drawer,
+  .cad-scene-object-editable {
+    transition: none !important;
+  }
 }
 
 /* Sleek dark tooltip styling for 3D Earth Globe hover callouts */
@@ -100,9 +168,21 @@
   background: rgba(255, 255, 255, 0.32);
 }
 
-/* Multi-page vector landscape PDF print layout */
+/* Multi-page vector landscape PDF print layout. A3 is the standard default. */
 @page {
   size: A3 landscape;
+  margin: 0;
+}
+@page a3 {
+  size: A3 landscape;
+  margin: 0;
+}
+@page a2 {
+  size: A2 landscape;
+  margin: 0;
+}
+@page a4 {
+  size: A4 landscape;
   margin: 0;
 }
 
@@ -129,6 +209,7 @@
   }
 
   .print-sheet {
+    page: a3;
     width: 420mm !important;
     height: 297mm !important;
     page-break-after: always !important;
@@ -142,6 +223,18 @@
     align-items: center !important;
     justify-content: center !important;
     background: #ffffff !important;
+  }
+
+  .print-sheet--a2 {
+    page: a2;
+    width: 594mm !important;
+    height: 420mm !important;
+  }
+
+  .print-sheet--a4 {
+    page: a4;
+    width: 297mm !important;
+    height: 210mm !important;
   }
 
   .print-sheet:last-child {

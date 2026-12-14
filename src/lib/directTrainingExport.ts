@@ -879,7 +879,8 @@ function buildDomainKnowledgeRows(format: TrainingExportFormat): GeneratedTraini
 
 function buildComparisonPairRows(
   pairs: ModelVsOriginalPair[],
-  format: TrainingExportFormat
+  format: TrainingExportFormat,
+  includeDiagramBlueprint = false
 ): GeneratedPreferenceRow[] {
   const results: GeneratedPreferenceRow[] = [];
 
@@ -889,12 +890,15 @@ function buildComparisonPairRows(
     const rawInput = buildRawProjectPromptInput(pair.handOriginal);
     const modelTarget = buildGeminiDropInDesignTarget(pair.modelDraft);
     const handTarget = buildGeminiDropInDesignTarget(pair.handOriginal);
-    const handDiagram = buildDiagramDrawingBlueprint(pair.handOriginal);
+    const handDiagram = includeDiagramBlueprint
+      ? buildDiagramDrawingBlueprint(pair.handOriginal)
+      : undefined;
 
     const critiquePrompt = {
       task_type: 'model_vs_original_refinement',
-      instruction:
-        'Compare the AI model draft design against telecom OSP engineering standards and the raw project corridor. Identify every engineering or drafting mistake (chambers, road names, joint boxes, crossings, landmarks, sheet pagination, or diagram edits) and output the corrected hand-grade engineering design and diagram layout.',
+      instruction: includeDiagramBlueprint
+        ? 'Compare the AI model draft design against telecom OSP engineering standards and the raw project corridor. Identify engineering and drafting mistakes and output the corrected hand-grade engineering design and diagram layout.'
+        : 'Compare the AI model draft design against the approved hand-made engineering original. Identify engineering and drafting mistakes and output the corrected design. Do not generate diagram geometry or deterministic engineering calculations.',
       input: {
         raw_project: rawInput,
         model_draft: modelTarget,
@@ -908,7 +912,7 @@ function buildComparisonPairRows(
         corrections: diff.items,
       },
       corrected_design: handTarget,
-      corrected_diagram_blueprint: handDiagram,
+      ...(handDiagram ? { corrected_diagram_blueprint: handDiagram } : {}),
     };
 
     const metadata = {
@@ -944,11 +948,13 @@ function buildComparisonPairRows(
       }),
       chosen: JSON.stringify({
         design: handTarget,
-        diagram_blueprint: handDiagram,
+        ...(handDiagram ? { diagram_blueprint: handDiagram } : {}),
       }),
       rejected: JSON.stringify({
         design: modelTarget,
-        diagram_blueprint: buildDiagramDrawingBlueprint(pair.modelDraft),
+        ...(includeDiagramBlueprint
+          ? { diagram_blueprint: buildDiagramDrawingBlueprint(pair.modelDraft) }
+          : {}),
       }),
       metadata: {
         ...metadata,
@@ -1013,7 +1019,7 @@ export function buildDirectTrainingDataset(
     }
   }
 
-  const comparisonRows = buildComparisonPairRows(comparisonPairs, format);
+  const comparisonRows = buildComparisonPairRows(comparisonPairs, format, tasks.includeCadDiagrams);
   for (const comp of comparisonRows) {
     splits[comp.split].push(comp.refinementSftRow);
     taskCounts[comp.refinementSftRow.taskType] =

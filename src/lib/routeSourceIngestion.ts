@@ -1,7 +1,45 @@
 import JSZip from "jszip";
 import { haversineMeters, parseKmzOrKmlFile } from "./kmzParser";
+import type { ParsedKmzData } from "../types/engineering";
 
-export type SourceFormat = "vsdx" | "pdf" | "kmz" | "kml";
+export type SourceFormat = "vsdx" | "pdf" | "kmz" | "kml" | "image";
+
+export type VisualAssetKind = "google_earth_screenshot" | "drawing_page_render" | "reference_image";
+
+export interface SourceVisualAsset {
+  id: string;
+  name: string;
+  mediaType: string;
+  sha256: string;
+  width: number;
+  height: number;
+  kind: VisualAssetKind;
+  pageNumber?: number;
+  sequenceGroupId?: string;
+  sequenceIndex?: number;
+  relatedOutputArtifactId?: string;
+  relatedOutputPage?: number;
+  blob: Blob;
+}
+
+export interface VisualSequenceMetadata {
+  groupId: string;
+  index: number;
+  viewKind: "google_earth_overview" | "google_earth_closeup" | "ground_level" | "drawing_page" | "other";
+  relatedOutputArtifactId?: string;
+  relatedOutputPage?: number;
+}
+
+export type SourceArtifactRole =
+  | "unassigned"
+  | "design_input"
+  | "change_request"
+  | "survey_evidence"
+  | "reference_standard"
+  | "style_reference"
+  | "design_output"
+  | "rendered_verification"
+  | "superseded_output";
 export interface ScheduleFragment {
   text: string;
   shape_id?: string;
@@ -29,8 +67,100 @@ export interface AlignmentSourceRecord {
   explicit_endpoint_pair?: { a_end_site_id: string; b_end_site_id: string };
   source_metadata?: Record<string, string>;
 }
+
+/**
+ * Structured, source-linked KMZ inventory retained by the source/data pipeline.
+ * Coordinates are named explicitly to prevent latitude/longitude order ambiguity.
+ */
+export interface KmzPointInventoryRecord {
+  id: string;
+  source_ref: string;
+  asset_type: "site" | "manhole" | "landmark";
+  name: string;
+  description?: string;
+  folder_path: string[];
+  latitude: number;
+  longitude: number;
+  altitude_m?: number;
+  lifecycle_status: string;
+  extended_data?: Record<string, string>;
+}
+
+export interface KmzRouteInventoryRecord {
+  id: string;
+  source_ref: string;
+  name: string;
+  description?: string;
+  folder_path: string[];
+  length_m: number;
+  vertex_count: number;
+  start: { latitude: number; longitude: number };
+  end: { latitude: number; longitude: number };
+  connected_to_previous: boolean;
+  gap_from_previous_m: number;
+  geometry_source: "kmz" | "synthesized";
+  extended_data?: Record<string, string>;
+}
+
+export interface KmzRoadInventoryRecord {
+  id: string;
+  source_ref: string;
+  name: string;
+  description?: string;
+  folder_path: string[];
+  vertex_count: number;
+  coordinates_lon_lat: Array<{ longitude: number; latitude: number }>;
+}
+
+export interface KmzCrossingInventoryRecord {
+  id: string;
+  source_ref: string;
+  name: string;
+  description: string;
+  folder_path: string[];
+  latitude: number;
+  longitude: number;
+  altitude_m?: number;
+  length_m: number;
+  method: "thrust-bore" | "open-cut";
+  sleeve: string;
+  method_basis: "explicit_in_source" | "parser_default";
+  length_basis: "explicit_in_source" | "parser_default";
+  sleeve_basis: "explicit_in_source" | "parser_default";
+  extended_data?: Record<string, string>;
+}
+
+export interface KmzDuplicateAssetGroup {
+  asset_type: "site" | "manhole" | "landmark";
+  normalized_label: string;
+  names: string[];
+  source_refs: string[];
+  max_separation_m: number;
+  coordinate_relation: "same_coordinates" | "different_coordinates";
+}
+
+export interface KmzSourceInventory {
+  document_name: string;
+  file_name: string;
+  folder_summary: ParsedKmzData["folderSummary"];
+  total_length_m: number;
+  disconnected_route_count: number;
+  bounds: ParsedKmzData["bounds"];
+  coordinate_system: ParsedKmzData["coordinateSystem"];
+  parse_diagnostics: ParsedKmzData["parseDiagnostics"];
+  routes: KmzRouteInventoryRecord[];
+  roads: KmzRoadInventoryRecord[];
+  sites: KmzPointInventoryRecord[];
+  manholes: KmzPointInventoryRecord[];
+  landmarks: KmzPointInventoryRecord[];
+  crossings: KmzCrossingInventoryRecord[];
+  duplicate_asset_groups: KmzDuplicateAssetGroup[];
+}
+
 export interface ExtractedSourceDocument {
   id: string;
+  /** Explicitly assigned by an engineer; absent legacy values are treated as unassigned. */
+  artifactRole?: SourceArtifactRole;
   name: string;
   format: SourceFormat;
   size_bytes: number;
@@ -40,8 +170,12 @@ export interface ExtractedSourceDocument {
   schedules: ScheduleFragment[];
   named_site_ids: string[];
   alignments: AlignmentSourceRecord[];
+  /** Full typed KMZ assets and route context retained independently of model prompt summaries. */
+  kmz_inventory?: KmzSourceInventory;
   supporting_text: Array<{ source_ref: string; text: string }>;
   warnings: string[];
+  visualAssets?: SourceVisualAsset[];
+  visualSequence?: VisualSequenceMetadata;
   original_file: File;
 }
 type PdfJsModule = {
@@ -63,6 +197,16 @@ async function sha256(file: File): Promise<string> {
   const hash = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
   return [...new Uint8Array(hash)].map((value) => value.toString(16).padStart(2, "0")).join("");
 }
+async function sha256Blob(blob: Blob): Promise<string> {
+  const hash = await crypto.subtle.digest("SHA-256", await blob.arrayBuffer());
+  return [...new Uint8Array(hash)].map((value) => value.toString(16).padStart(2, "0")).join("");
+}
+function canvasPng(canvas: HTMLCanvasElement): Promise<Blob> {
+  return new Promise((resolve, reject) => {
+    canvas.toBlob((blob) => blob ? resolve(blob) : reject(new Error("Unable to render source page to PNG.")), "image/png");
+  });
+}
+
 function xmlElements(root: Document | Element, localName: string): Element[] {
   return Array.from(root.getElementsByTagNameNS("*", localName));
 }
@@ -182,7 +326,7 @@ function groupPdfTextItems(items: any[]): string[] {
     .map((line) => line.parts.sort((a, b) => a.x - b.x).map((part) => part.text).join(" ").trim())
     .filter(Boolean);
 }
-async function extractPdf(file: File): Promise<Pick<ExtractedSourceDocument, "schedules" | "supporting_text" | "page_count" | "warnings">> {
+async function extractPdf(file: File): Promise<Pick<ExtractedSourceDocument, "schedules" | "supporting_text" | "page_count" | "warnings" | "visualAssets">> {
   const pdfjs = await loadPdfJs();
   pdfjs.GlobalWorkerOptions.workerSrc = PDFJS_WORKER_URL;
   const loadingTask = pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()) });
@@ -190,9 +334,31 @@ async function extractPdf(file: File): Promise<Pick<ExtractedSourceDocument, "sc
   const schedules: ScheduleFragment[] = [];
   const supportingText: Array<{ source_ref: string; text: string }> = [];
   const warnings: string[] = [];
+  const visualAssets: SourceVisualAsset[] = [];
 
   for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber++) {
     const page = await pdf.getPage(pageNumber);
+    const viewport = page.getViewport({ scale: 1.35 });
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.ceil(viewport.width);
+    canvas.height = Math.ceil(viewport.height);
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("A 2D canvas context is required to render PDF page " + pageNumber + ".");
+    await page.render({ canvasContext: context, viewport }).promise;
+    const rendered = await canvasPng(canvas);
+    visualAssets.push({
+      id: crypto.randomUUID(),
+      name: file.name + ".page-" + pageNumber + ".png",
+      mediaType: "image/png",
+      sha256: await sha256Blob(rendered),
+      width: canvas.width,
+      height: canvas.height,
+      kind: "drawing_page_render",
+      pageNumber,
+      blob: rendered,
+    });
+    canvas.width = 0;
+    canvas.height = 0;
     const content = await page.getTextContent();
     const lines = groupPdfTextItems(content.items ?? []);
     if (!lines.length) {
@@ -208,7 +374,7 @@ async function extractPdf(file: File): Promise<Pick<ExtractedSourceDocument, "sc
     }));
     supportingText.push({ source_ref: file.name + "#page=" + pageNumber, text: lines.join("\n") });
   }
-  return { schedules, supporting_text: supportingText, page_count: pdf.numPages, warnings };
+  return { schedules, supporting_text: supportingText, page_count: pdf.numPages, warnings, visualAssets };
 }
 
 function explicitEndpoints(metadata: Record<string, string> | undefined): { a_end_site_id: string; b_end_site_id: string } | undefined {
@@ -219,8 +385,146 @@ function explicitEndpoints(metadata: Record<string, string> | undefined): { a_en
   if (!a || !b) return undefined;
   return { a_end_site_id: normalizeSourceSiteId(a), b_end_site_id: normalizeSourceSiteId(b) };
 }
-async function extractKmz(file: File): Promise<Pick<ExtractedSourceDocument, "named_site_ids" | "alignments" | "supporting_text" | "warnings">> {
+
+/** Converts the deterministic KMZ parser output into a compact but complete typed source inventory. */
+export function buildKmzSourceInventory(parsed: ParsedKmzData): KmzSourceInventory {
+  const pointRecord = (
+    item: ParsedKmzData["placemarks"][number],
+    index: number,
+    assetType: "site" | "manhole" | "landmark",
+  ): KmzPointInventoryRecord => ({
+    id: "kmz-" + assetType + "-" + (index + 1),
+    source_ref: parsed.fileName + "#placemark=" + (index + 1),
+    asset_type: assetType,
+    name: item.name,
+    description: item.description || undefined,
+    folder_path: [...item.folderPath],
+    latitude: item.lat,
+    longitude: item.lon,
+    altitude_m: item.alt,
+    lifecycle_status: item.assetStatus,
+    extended_data: item.extendedData,
+  });
+
+  const assets = parsed.placemarks.map((item, index) => ({
+    item,
+    index,
+    assetType: item.inferredType,
+  }));
+
+  const duplicateGroups = new Map<string, typeof assets>();
+  for (const asset of assets) {
+    if (asset.assetType === "crossing") continue;
+    const label = asset.item.name.trim().toUpperCase().replace(/[^A-Z0-9]+/g, "");
+    if (!label) continue;
+    const key = asset.assetType + "::" + label;
+    duplicateGroups.set(key, [...(duplicateGroups.get(key) ?? []), asset]);
+  }
+  const duplicateAssetGroups: KmzDuplicateAssetGroup[] = [];
+  for (const [key, group] of duplicateGroups) {
+    if (group.length < 2) continue;
+    let maxSeparation = 0;
+    for (let left = 0; left < group.length; left++) {
+      for (let right = left + 1; right < group.length; right++) {
+        maxSeparation = Math.max(
+          maxSeparation,
+          haversineMeters(
+            group[left].item.lat,
+            group[left].item.lon,
+            group[right].item.lat,
+            group[right].item.lon,
+          ),
+        );
+      }
+    }
+    const coordinateRelation = group.every((asset) =>
+      asset.item.lat === group[0].item.lat && asset.item.lon === group[0].item.lon
+    ) ? "same_coordinates" : "different_coordinates";
+    duplicateAssetGroups.push({
+      asset_type: group[0].assetType as "site" | "manhole" | "landmark",
+      normalized_label: key.split("::")[1],
+      names: group.map((asset) => asset.item.name),
+      source_refs: group.map((asset) => parsed.fileName + "#placemark=" + (asset.index + 1)),
+      max_separation_m: Math.round(maxSeparation * 100) / 100,
+      coordinate_relation: coordinateRelation,
+    });
+  }
+
+  return {
+    document_name: parsed.documentName,
+    file_name: parsed.fileName,
+    folder_summary: { ...parsed.folderSummary },
+    total_length_m: parsed.totalLengthMeters,
+    disconnected_route_count: parsed.disconnectedRouteCount,
+    bounds: { ...parsed.bounds },
+    coordinate_system: parsed.coordinateSystem,
+    parse_diagnostics: [...parsed.parseDiagnostics],
+    routes: parsed.polylines.map((line, index) => ({
+      id: line.id || "route-geo-" + (index + 1),
+      source_ref: parsed.fileName + "#route=" + (index + 1),
+      name: line.name,
+      description: line.description,
+      folder_path: [...line.folderPath],
+      length_m: line.lengthMeters,
+      vertex_count: line.points.length,
+      start: { latitude: line.points[0][0], longitude: line.points[0][1] },
+      end: {
+        latitude: line.points[line.points.length - 1][0],
+        longitude: line.points[line.points.length - 1][1],
+      },
+      connected_to_previous: line.connectedToPrevious,
+      gap_from_previous_m: line.gapFromPreviousMeters,
+      geometry_source: line.source,
+      extended_data: line.extendedData,
+    })),
+    roads: parsed.roads.map((road, index) => ({
+      id: road.id || "road-kmz-" + (index + 1),
+      source_ref: parsed.fileName + "#road=" + (index + 1),
+      name: road.name,
+      description: road.description,
+      folder_path: [...(road.folderPath ?? [])],
+      vertex_count: road.points.length,
+      coordinates_lon_lat: road.points.map(([latitude, longitude]) => ({ longitude, latitude })),
+    })),
+    sites: assets.filter((item) => item.assetType === "site").map(({ item, index }) => pointRecord(item, index, "site")),
+    manholes: assets.filter((item) => item.assetType === "manhole").map(({ item, index }) => pointRecord(item, index, "manhole")),
+    landmarks: assets.filter((item) => item.assetType === "landmark").map(({ item, index }) => pointRecord(item, index, "landmark")),
+    crossings: parsed.crossings.map((crossing, index) => {
+      const metadataText = Object.entries(crossing.extendedData ?? {})
+        .map(([key, value]) => key + " " + value)
+        .join(" ");
+      const sourceText = [crossing.name, crossing.description, metadataText].join(" ");
+      const explicitLength = /\b\d+(?:\.\d+)?\s*m\b/i.test(sourceText) ||
+        Object.entries(crossing.extendedData ?? {}).some(([key, value]) =>
+          /length/i.test(key) && Number.isFinite(Number(value))
+        );
+      const explicitSleeve = /(?:Ø|ø)?\d+\s*mm\s*(?:PVC|GI|HDPE|STEEL)/i.test(sourceText);
+      const explicitMethod = /thrust|bor(?:e|ing)|open[- ]?cut|culvert|drainage/i.test(sourceText);
+      return {
+        id: "kmz-crossing-" + (index + 1),
+        source_ref: parsed.fileName + "#crossing=" + (index + 1),
+        name: crossing.name,
+        description: crossing.description,
+        folder_path: [...crossing.folderPath],
+        latitude: crossing.lat,
+        longitude: crossing.lon,
+        altitude_m: crossing.alt,
+        length_m: crossing.lengthMeters,
+        method: crossing.method,
+        sleeve: crossing.sleeve,
+        method_basis: explicitMethod ? "explicit_in_source" : "parser_default",
+        length_basis: explicitLength ? "explicit_in_source" : "parser_default",
+        sleeve_basis: explicitSleeve ? "explicit_in_source" : "parser_default",
+        extended_data: crossing.extendedData,
+      };
+    }),
+    duplicate_asset_groups: duplicateAssetGroups,
+  };
+}
+
+async function extractKmz(file: File): Promise<Pick<ExtractedSourceDocument, "named_site_ids" | "alignments" | "kmz_inventory" | "supporting_text" | "warnings">> {
   const parsed = await parseKmzOrKmlFile(file);
+  const kmzInventory = buildKmzSourceInventory(parsed);
   const sitePlacemarks = parsed.placemarks.filter((placemark) => placemark.inferredType === "site");
   const namedSiteIds = [...new Set(sitePlacemarks.flatMap((placemark) =>
     siteIdsFromText([placemark.name, placemark.description].join(" "))
@@ -262,7 +566,7 @@ async function extractKmz(file: File): Promise<Pick<ExtractedSourceDocument, "na
     { source_ref: file.name + "#alignments", text: parsed.polylines.map((item) => [item.name, item.description, item.folderPath.join("/")].filter(Boolean).join(" ")).join("\n") },
   ];
   const warnings = parsed.parseDiagnostics.map((issue) => issue.message);
-  return { named_site_ids: namedSiteIds, alignments, supporting_text: supportingText, warnings };
+  return { named_site_ids: namedSiteIds, alignments, kmz_inventory: kmzInventory, supporting_text: supportingText, warnings };
 }
 
 
@@ -384,15 +688,18 @@ export function computeScheduledGeographicQa(
 }
 
 export async function extractSourceDocument(file: File): Promise<ExtractedSourceDocument> {
-  const extension = file.name.split(".").pop()?.toLowerCase() as SourceFormat | undefined;
-  if (!["vsdx", "pdf", "kmz", "kml"].includes(extension ?? "")) {
-    throw new Error("Unsupported source. Upload VSDX, PDF, KMZ or KML.");
+  const extension = file.name.split(".").pop()?.toLowerCase();
+  const isVisualImage = ["png", "jpg", "jpeg", "webp"].includes(extension ?? "");
+  const normalizedExtension: SourceFormat | undefined = isVisualImage ? "image" : extension as SourceFormat | undefined;
+  if (!["vsdx", "pdf", "kmz", "kml", "image"].includes(normalizedExtension ?? "")) {
+    throw new Error("Unsupported source. Upload VSDX, PDF, KMZ, KML or screenshot images (PNG/JPG/WEBP).");
   }
   if (file.size > 100 * 1024 * 1024) throw new Error(file.name + " exceeds the 100 MB per-file limit.");
   const common = {
     id: crypto.randomUUID(),
+    artifactRole: "unassigned" as const,
     name: file.name,
-    format: extension!,
+    format: normalizedExtension!,
     size_bytes: file.size,
     sha256: await sha256(file),
     extracted_at: new Date().toISOString(),
@@ -404,9 +711,35 @@ export async function extractSourceDocument(file: File): Promise<ExtractedSource
     original_file: file,
   };
   let extracted: any;
-  if (extension === "vsdx") extracted = await extractVsdx(file);
-  else if (extension === "pdf") extracted = await extractPdf(file);
-  else extracted = await extractKmz(file);
+  if (normalizedExtension === "vsdx") extracted = await extractVsdx(file);
+  else if (normalizedExtension === "pdf") extracted = await extractPdf(file);
+  else if (normalizedExtension === "image") {
+    const image = new Image();
+    const imageUrl = URL.createObjectURL(file);
+    try {
+      await new Promise<void>((resolve, reject) => {
+        image.onload = () => resolve();
+        image.onerror = () => reject(new Error("Unable to decode uploaded screenshot image."));
+        image.src = imageUrl;
+      });
+      const kind: VisualAssetKind = "google_earth_screenshot";
+      extracted = {
+        visualAssets: [{
+          id: crypto.randomUUID(),
+          name: file.name,
+          mediaType: file.type || (extension === "jpg" || extension === "jpeg" ? "image/jpeg" : "image/" + extension),
+          sha256: await sha256Blob(file),
+          width: image.naturalWidth,
+          height: image.naturalHeight,
+          kind,
+          blob: file,
+        }],
+        warnings: [],
+      };
+    } finally {
+      URL.revokeObjectURL(imageUrl);
+    }
+  } else extracted = await extractKmz(file);
   return { ...common, ...extracted };
 }
 
@@ -465,6 +798,41 @@ export function buildRouteTopologyPromptEvidence(
     source_length_m: alignment.length_m,
     source_metadata: alignment.source_metadata,
   })));
+
+  // The local project record retains the full inventory and road geometry. Model prompts receive
+  // a structured evidence summary with asset coordinates, route continuity and source references.
+  const kmzInventories = documents.flatMap((document) => {
+    const inventory = document.kmz_inventory;
+    if (!inventory) return [];
+    return [{
+      source_file: document.name,
+      source_sha256: document.sha256,
+      document_name: inventory.document_name,
+      folder_summary: inventory.folder_summary,
+      total_length_m: inventory.total_length_m,
+      disconnected_route_count: inventory.disconnected_route_count,
+      bounds: inventory.bounds,
+      coordinate_system: inventory.coordinate_system,
+      parse_diagnostics: inventory.parse_diagnostics,
+      routes: inventory.routes,
+      traced_roads: inventory.roads.map((road) => ({
+        id: road.id,
+        source_ref: road.source_ref,
+        name: road.name,
+        folder_path: road.folder_path,
+        description: road.description,
+        vertex_count: road.vertex_count,
+        start: road.coordinates_lon_lat[0] ?? null,
+        end: road.coordinates_lon_lat[road.coordinates_lon_lat.length - 1] ?? null,
+      })),
+      sites: inventory.sites,
+      manholes: inventory.manholes,
+      landmarks: inventory.landmarks,
+      crossings: inventory.crossings,
+      duplicate_asset_groups: inventory.duplicate_asset_groups,
+    }];
+  });
+
   const pdfPages = documents.flatMap((document) => document.supporting_text
     .filter((item) => document.format === "pdf")
     .map((item) => ({ source_file: document.name, source_ref: item.source_ref, text: item.text })));
@@ -475,6 +843,7 @@ export function buildRouteTopologyPromptEvidence(
       geographic_sources: {
         named_site_ids: [...new Set(documents.flatMap((document) => document.named_site_ids))],
         alignments,
+        kmz_inventories: kmzInventories,
       },
       supporting_pdf_pages: pdfPages,
       source_manifest: documents.map((document) => ({
@@ -484,6 +853,14 @@ export function buildRouteTopologyPromptEvidence(
         size_bytes: document.size_bytes,
         sha256: document.sha256,
         extracted_at: document.extracted_at,
+        kmz_inventory_summary: document.kmz_inventory ? {
+          folder_summary: document.kmz_inventory.folder_summary,
+          total_length_m: document.kmz_inventory.total_length_m,
+          disconnected_route_count: document.kmz_inventory.disconnected_route_count,
+          coordinate_system_valid: document.kmz_inventory.coordinate_system.valid,
+          diagnostic_count: document.kmz_inventory.parse_diagnostics.length,
+          duplicate_asset_group_count: document.kmz_inventory.duplicate_asset_groups.length,
+        } : undefined,
       })),
     },
     reviewed_alignment_associations: reviewedAssociations.map((association) => {

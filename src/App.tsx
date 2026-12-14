@@ -2,27 +2,34 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Braces,
   Calculator,
+  Crosshair,
+  MousePointer2,
   ChevronLeft,
   ChevronRight,
   Download,
   FileCode2,
   FileSpreadsheet,
   Globe2,
+  Layers3,
   Moon,
   PanelLeftClose,
   PanelLeftOpen,
   PanelRightClose,
   PanelRightOpen,
+  Pin,
+  PinOff,
   Printer,
   Sun,
   ZoomIn,
   ZoomOut,
+  Undo2,
 } from 'lucide-react';
 import {
   AssetLifecycleStatus,
   AssetSymbolKind,
   CableCalculatorConfig,
   CrossingKind,
+  DrawingGestureEvent,
   DesignStage,
   EngineeringPackage,
   LandmarkCategory,
@@ -41,6 +48,7 @@ import {
   exportPackageToKml,
 } from './lib/kmzParser';
 import {
+  buildSheetSceneGraph,
   exportPackageSceneGraphJson,
   exportPackageToVsdx,
   Pt2D,
@@ -78,11 +86,33 @@ import {
 } from './components/AiDirectorPanel';
 import { TrainingStudioPanel } from './components/TrainingStudioPanel';
 import { EngineeringSuitePanel } from './components/EngineeringSuitePanel';
+import { DrawingProcessStudio } from './components/DrawingProcessStudio';
 
 const STORAGE_KEY = 'fibredraft_active_package_v3';
 const MODEL_STORAGE_KEY = 'fibredraft_custom_model_id_v1';
 
-type WorkspaceTab = 'sheets' | 'engineering' | 'map' | 'qa' | 'training';
+type WorkspaceTab = 'sheets' | 'drawing-process' | 'engineering' | 'map' | 'qa' | 'training';
+
+function appendDrawingGesture(
+  pkg: EngineeringPackage,
+  event: Omit<DrawingGestureEvent, "id" | "sequence" | "createdAt">,
+): EngineeringPackage {
+  const history = pkg.drawingGestureEvents ?? [];
+  const sequence = (history[history.length - 1]?.sequence ?? -1) + 1;
+  const createdAt = new Date().toISOString();
+  return {
+    ...pkg,
+    drawingGestureEvents: [
+      ...history,
+      {
+        ...event,
+        id: pkg.id + "-gesture-" + sequence + "-" + Date.now(),
+        sequence,
+        createdAt,
+      },
+    ].slice(-10000),
+  };
+}
 
 function loadSavedPackage(): EngineeringPackage {
   try {
@@ -159,17 +189,28 @@ export default function App() {
     }
   });
 
-  // Hideable sidebars — open by default on wide desktop (>= 1280px), collapsed on smaller screens
-  const [showLeftSidebar, setShowLeftSidebar] = useState<boolean>(() =>
-    typeof window !== 'undefined' ? window.innerWidth >= 1280 : true
-  );
-  const [showRightSidebar, setShowRightSidebar] = useState<boolean>(() =>
-    typeof window !== 'undefined' ? window.innerWidth >= 1280 : true
-  );
+  // Floating workspace shelves. Auto-hide is the default; a pinned preference restores both panels.
+  const [autoHidePanels, setAutoHidePanels] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('fibredraft_auto_hide_panels_v1') !== 'false';
+    } catch {
+      return true;
+    }
+  });
+  const [showLeftSidebar, setShowLeftSidebar] = useState<boolean>(() => !autoHidePanels);
+  const [showRightSidebar, setShowRightSidebar] = useState<boolean>(() => !autoHidePanels);
 
   const [activeTab, setActiveTab] = useState<WorkspaceTab>('sheets');
   const [activeSheetNumber, setActiveSheetNumber] = useState<number>(5);
   const [zoom, setZoom] = useState<number>(1);
+  const [pdfPaperSize, setPdfPaperSize] = useState<'A2' | 'A3' | 'A4'>(() => {
+    try {
+      const stored = localStorage.getItem('fibredraft_pdf_paper_size_v1');
+      return stored === 'A2' || stored === 'A4' ? stored : 'A3';
+    } catch {
+      return 'A3';
+    }
+  });
 
   // Interactive CAD Edit Mode State
   const [editMode, setEditMode] = useState<boolean>(false);
@@ -236,6 +277,22 @@ export default function App() {
       // Ignore storage quota errors
     }
   }, [theme]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('fibredraft_auto_hide_panels_v1', String(autoHidePanels));
+    } catch {
+      // Ignore preference storage errors
+    }
+  }, [autoHidePanels]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('fibredraft_pdf_paper_size_v1', pdfPaperSize);
+    } catch {
+      // Ignore preference storage errors
+    }
+  }, [pdfPaperSize]);
 
   useEffect(() => {
     if (activeSheetNumber > sheets.length) {
@@ -312,17 +369,27 @@ export default function App() {
     (stripGroup: number, objectId: string, x: number, y: number) => {
       setPkg((prev) => {
         const nextEdits = ensureSheetEdits(prev, stripGroup);
+        const before = buildSheetSceneGraph(prev, stripGroup).objects.find((object) => object.id === objectId);
         nextEdits[stripGroup].overrides[objectId] = {
           ...(nextEdits[stripGroup].overrides[objectId] || {}),
           x,
           y,
           source: 'user-edit',
         };
-        return {
+        return appendDrawingGesture({
           ...prev,
           sceneEdits: nextEdits,
           updatedAt: new Date().toISOString(),
-        };
+        }, {
+          sheetGroup: stripGroup,
+          kind: 'move-object',
+          objectId,
+          objectType: before?.type,
+          fromX: before?.x,
+          fromY: before?.y,
+          toX: x,
+          toY: y,
+        });
       });
       setSelectedObject((sel) =>
         sel && sel.id === objectId ? { ...sel, x, y, source: 'user-edit' } : sel
@@ -374,12 +441,21 @@ export default function App() {
       const nextEdits = ensureSheetEdits(pkg, stripGroup);
       nextEdits[stripGroup].addedObjects.push(newObj);
       commitPackageChange(
-        {
+        appendDrawingGesture({
           ...pkg,
           sceneEdits: nextEdits,
           updatedAt: new Date().toISOString(),
-        },
-        `Placed ${newObj.label} (saved as user-edit).`
+        }, {
+          sheetGroup: stripGroup,
+          kind: tool === 'add-landmark' ? 'add-landmark' : 'place-symbol',
+          objectId: newObj.id,
+          objectType: newObj.type,
+          symbolKind: tool === 'place-symbol' ? symbolKind : undefined,
+          toX: x,
+          toY: y,
+          label: newObj.label,
+        }),
+        `Placed ${newObj.label} (saved as user-edit and recorded as a drawing gesture).`
       );
       setSelectedObject(newObj);
       setActiveTool('select');
@@ -391,16 +467,25 @@ export default function App() {
     (stripGroup: number, objectId: string, label: string) => {
       setPkg((prev) => {
         const nextEdits = ensureSheetEdits(prev, stripGroup);
+        const before = buildSheetSceneGraph(prev, stripGroup).objects.find((object) => object.id === objectId);
         nextEdits[stripGroup].overrides[objectId] = {
           ...(nextEdits[stripGroup].overrides[objectId] || {}),
           label,
           source: 'user-edit',
         };
-        return {
+        return appendDrawingGesture({
           ...prev,
           sceneEdits: nextEdits,
           updatedAt: new Date().toISOString(),
-        };
+        }, {
+          sheetGroup: stripGroup,
+          kind: 'edit-label',
+          objectId,
+          objectType: before?.type,
+          toX: before?.x,
+          toY: before?.y,
+          label,
+        });
       });
       setSelectedObject((sel) =>
         sel && sel.id === objectId ? { ...sel, label, source: 'user-edit' } : sel
@@ -411,17 +496,26 @@ export default function App() {
 
   const handleDeleteSelectedObject = useCallback(
     (stripGroup: number, objectId: string) => {
+      const before = buildSheetSceneGraph(pkg, stripGroup).objects.find((object) => object.id === objectId);
       const nextEdits = ensureSheetEdits(pkg, stripGroup);
       if (!nextEdits[stripGroup].deletedIds.includes(objectId)) {
         nextEdits[stripGroup].deletedIds.push(objectId);
       }
       commitPackageChange(
-        {
+        appendDrawingGesture({
           ...pkg,
           sceneEdits: nextEdits,
           updatedAt: new Date().toISOString(),
-        },
-        'Removed object from strip sheet (saved in user-edits).'
+        }, {
+          sheetGroup: stripGroup,
+          kind: 'delete-object',
+          objectId,
+          objectType: before?.type,
+          fromX: before?.x,
+          fromY: before?.y,
+          label: before?.label,
+        }),
+        'Removed object from strip sheet and recorded the drawing gesture.'
       );
       setSelectedObject(null);
     },
@@ -432,19 +526,26 @@ export default function App() {
     (stripGroup: number, roadName: string) => {
       if (draftRoadPoints.length < 2) return;
       const nextEdits = ensureSheetEdits(pkg, stripGroup);
+      const roadId = `user-road-${Date.now()}`;
       nextEdits[stripGroup].addedRoads.push({
-        id: `user-road-${Date.now()}`,
+        id: roadId,
         label: roadName,
         points: draftRoadPoints,
         source: 'user-edit',
       });
       commitPackageChange(
-        {
+        appendDrawingGesture({
           ...pkg,
           sceneEdits: nextEdits,
           updatedAt: new Date().toISOString(),
-        },
-        `Added traced road "${roadName}" to Strip ${stripGroup}.`
+        }, {
+          sheetGroup: stripGroup,
+          kind: 'draw-road',
+          objectId: roadId,
+          label: roadName,
+          points: draftRoadPoints.map((point) => ({ x: point.x, y: point.y })),
+        }),
+        `Added traced road "${roadName}" to Strip ${stripGroup} and recorded the drawing gesture.`
       );
       setDraftRoadPoints([]);
       setActiveTool('select');
@@ -592,12 +693,16 @@ export default function App() {
   };
 
   // --- Milestone 2 & 3 Deterministic Engineering Handlers ---
-  const handleApplyCableDrumPlan = (config: CableCalculatorConfig) => {
-    const { pkg: nextPkg, plan } = applyCableDrumPlanToPackage(pkg, config);
-    commitPackageChange(
-      nextPkg,
-      `Applied cable & drum plan: ${plan.totalCableMeters.toLocaleString()}m cable across ${plan.drumsRequired} drum(s) with ${plan.predictedJointCount} Joint Box(es).`
-    );
+  const handleApplyCableDrumPlan = () => {
+    try {
+      const { pkg: nextPkg, plan } = applyCableDrumPlanToPackage(pkg);
+      commitPackageChange(
+        nextPkg,
+        `Applied profile-backed cable & drum plan: ${plan.totalCableMeters.toLocaleString()}m cable across ${plan.drumsRequired} drum(s) with ${plan.predictedJointCount} Joint Box(es).`
+      );
+    } catch (error) {
+      setErrorMessage(error instanceof Error ? error.message : String(error));
+    }
   };
 
   const handleApplySurveyDiff = (report: SurveyDiffReport) => {
@@ -1229,16 +1334,20 @@ export default function App() {
   };
 
   const handleExportDxf = () => {
-    const plan = calculateCableAndDrumPlan(pkg);
-    const dxf = exportPackageToDxf(pkg, plan);
-    const blob = new Blob([dxf], { type: 'application/dxf;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${(pkg.meta.fibreCode || pkg.meta.projectTitle).replace(/\s+/g, '_')}_${pkg.meta.stage}.dxf`;
-    a.click();
-    URL.revokeObjectURL(url);
-    setStatusMessage('Exported layered metric AutoCAD (.dxf) file in UTM coordinates.');
+    try {
+      const plan = calculateCableAndDrumPlan(pkg);
+      const dxf = exportPackageToDxf(pkg, plan);
+      const blob = new Blob([dxf], { type: 'application/dxf;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${(pkg.meta.fibreCode || pkg.meta.projectTitle).replace(/\s+/g, '_')}_${pkg.meta.stage}.dxf`;
+      a.click();
+      URL.revokeObjectURL(url);
+      setStatusMessage('Exported profile-backed metric AutoCAD (.dxf) file in UTM coordinates.');
+    } catch (error) {
+      setErrorMessage(error instanceof Error ? error.message : String(error));
+    }
   };
 
   const editCallbacks: StripCanvasEditCallbacks = useMemo(
@@ -1288,7 +1397,7 @@ export default function App() {
       )}
 
       {/* TOP BAR: Modern studio header, responsive across all screen sizes */}
-      <header className="shrink-0 bg-white dark:bg-[#0b1120] border-b border-slate-200 dark:border-slate-800/90 px-3 sm:px-5 no-print">
+      <header className="relative z-30 shrink-0 bg-[#f8fafc] dark:bg-[#080d17] border-b border-slate-200 dark:border-slate-800/90 px-3 sm:px-5 no-print">
         <div className="h-12 sm:h-14 flex items-center justify-between gap-2 sm:gap-4">
           <div className="flex items-center gap-2.5 shrink-0">
             <button
@@ -1341,7 +1450,7 @@ export default function App() {
             </div>
           </div>
 
-          <nav className="hidden lg:flex items-center gap-5 h-full min-w-0 overflow-x-auto">
+          <nav className="hidden lg:flex items-center gap-1 h-10 px-1 rounded-xl border border-slate-200 bg-slate-100/80 dark:border-slate-800 dark:bg-slate-950/70 min-w-0 overflow-x-auto">
             <button
               type="button"
               onClick={() => setActiveTab('sheets')}
@@ -1352,6 +1461,18 @@ export default function App() {
               }`}
             >
               Drawing Sheets
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('drawing-process')}
+              className={`h-full inline-flex items-center gap-1.5 text-sm font-medium border-b-2 transition-colors whitespace-nowrap shrink-0 ${
+                activeTab === 'drawing-process'
+                  ? 'border-blue-600 dark:border-sky-400 text-slate-900 dark:text-white'
+                  : 'border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+              }`}
+            >
+              <Layers3 className="w-4 h-4 text-violet-600 dark:text-violet-400" />
+              Drawing Process
             </button>
             <button
               type="button"
@@ -1404,6 +1525,23 @@ export default function App() {
           <div className="shrink-0 flex items-center gap-1.5 sm:gap-2">
             <button
               type="button"
+              onClick={() => setAutoHidePanels((value) => {
+                const next = !value;
+                if (!next) {
+                  setShowLeftSidebar(true);
+                  setShowRightSidebar(true);
+                }
+                return next;
+              })}
+              className="hidden sm:inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-[11px] font-semibold text-slate-600 transition hover:border-violet-300 hover:text-violet-700 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:border-violet-800 dark:hover:text-violet-200"
+              title={autoHidePanels ? 'Auto-hide side panels is on. Click to pin panels open.' : 'Side panels are pinned open. Click to enable hover auto-hide.'}
+              aria-label={autoHidePanels ? 'Disable auto-hide side panels' : 'Enable auto-hide side panels'}
+            >
+              {autoHidePanels ? <PinOff className="h-3.5 w-3.5" /> : <Pin className="h-3.5 w-3.5" />}
+              {autoHidePanels ? 'Auto-hide' : 'Pinned'}
+            </button>
+            <button
+              type="button"
               onClick={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
               className="p-1.5 rounded-md border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/70 text-slate-600 dark:text-amber-300 hover:bg-slate-50 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-amber-200 transition-colors"
               title={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
@@ -1420,11 +1558,24 @@ export default function App() {
               <FileSpreadsheet className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">Export .VSDX</span>
             </button>
+            <label className="hidden lg:flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-2 py-1.5 text-[10px] font-semibold text-slate-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300">
+              PDF size
+              <select
+                aria-label="PDF paper size"
+                value={pdfPaperSize}
+                onChange={(event) => setPdfPaperSize(event.target.value as 'A2' | 'A3' | 'A4')}
+                className="bg-transparent text-[11px] font-bold text-slate-800 outline-none dark:text-slate-100"
+              >
+                <option value="A3">A3</option>
+                <option value="A2">A2</option>
+                <option value="A4">A4</option>
+              </select>
+            </label>
             <button
               type="button"
               onClick={handlePrintPdf}
               className="inline-flex items-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 sm:py-2 text-xs font-semibold text-white bg-slate-900 dark:bg-blue-600 rounded-md hover:bg-slate-800 dark:hover:bg-blue-500 transition-colors whitespace-nowrap shrink-0"
-              title="Export Multi-Page Vector PDF"
+              title={`Export Multi-Page Vector PDF · ${pdfPaperSize} landscape`}
             >
               <Printer className="w-3.5 h-3.5" />
               <span className="hidden xl:inline">Export PDF</span>
@@ -1470,6 +1621,18 @@ export default function App() {
             }`}
           >
             Sheets
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('drawing-process')}
+            className={`py-2.5 inline-flex items-center gap-1 text-xs font-semibold border-b-2 transition-colors whitespace-nowrap shrink-0 ${
+              activeTab === 'drawing-process'
+                ? 'border-blue-600 dark:border-sky-400 text-slate-900 dark:text-white'
+                : 'border-transparent text-slate-600 dark:text-slate-400'
+            }`}
+          >
+            <Layers3 className="w-3.5 h-3.5 text-violet-600 dark:text-violet-400" />
+            Draw Process
           </button>
           <button
             type="button"
@@ -1522,10 +1685,10 @@ export default function App() {
 
       {/* MAIN RESPONSIVE WORKSPACE (Hideable Left CAD Tools | Center Viewport | Hideable Right AI Director) */}
       <div className="flex-1 flex min-h-0 overflow-hidden relative no-print">
-        {/* Mobile/Tablet Backdrop when either sidebar drawer is open */}
+        {/* Mobile drawer backdrop. Desktop panels float above the canvas and retract on pointer leave. */}
         {(showLeftSidebar || showRightSidebar) && (
           <div
-            className="fixed inset-0 bg-slate-900/35 z-30 lg:hidden"
+            className="fixed inset-0 z-30 bg-slate-950/35 backdrop-blur-[2px] lg:hidden"
             onClick={() => {
               setShowLeftSidebar(false);
               setShowRightSidebar(false);
@@ -1534,8 +1697,35 @@ export default function App() {
           />
         )}
 
+        {autoHidePanels && !showLeftSidebar && (
+          <button
+            type="button"
+            onMouseEnter={() => setShowLeftSidebar(true)}
+            onClick={() => setShowLeftSidebar(true)}
+            className="absolute inset-y-0 left-0 z-20 hidden w-3.5 items-center justify-center border-r border-slate-300/60 bg-white/35 text-slate-500 transition hover:w-6 hover:bg-white/80 hover:text-blue-600 dark:border-slate-700/70 dark:bg-slate-950/20 dark:text-slate-500 dark:hover:bg-slate-900/80 dark:hover:text-sky-300 lg:flex"
+            aria-label="Open drawing tools"
+            title="Move pointer here to open drawing tools"
+          >
+            <span className="h-10 w-1 rounded-full bg-current opacity-40" />
+          </button>
+        )}
+
         {showLeftSidebar && (
-          <div className="fixed inset-y-0 left-0 z-40 lg:static lg:z-auto h-full flex shadow-xl lg:shadow-none">
+          <div
+            className="workspace-drawer workspace-drawer-left fixed inset-y-0 left-0 z-40 flex h-full shadow-2xl lg:absolute lg:inset-y-0 lg:shadow-[18px_0_50px_-28px_rgba(0,0,0,0.55)]"
+            onMouseEnter={() => setShowLeftSidebar(true)}
+            onMouseLeave={() => {
+              const inspectorNeedsPanel = editMode && Boolean(selectedObject);
+              if (
+                autoHidePanels &&
+                activeTool !== 'correct' &&
+                !inspectorNeedsPanel &&
+                window.matchMedia('(min-width: 1024px)').matches
+              ) {
+                setShowLeftSidebar(false);
+              }
+            }}
+          >
             <CadToolsSidebar
               pkg={pkg}
               isStripSheet={isStripSheet}
@@ -1566,6 +1756,35 @@ export default function App() {
               onResetSheetEdits={handleResetSheetEdits}
               onConfirmSuggestedLandmark={handleConfirmSuggestedLandmark}
               onDismissSuggestedLandmark={handleDismissSuggestedLandmark}
+              onRequestCorrection={(stripGroup, object, instruction) => {
+                const correctionPrompt = [
+                  'FOCUSED DRAWING CORRECTION REQUEST',
+                  `Current sheet: ${currentSheet.title} (sheet ${currentSheet.sheetNumber}).`,
+                  `Target strip group: ${stripGroup}.`,
+                  `Selected object ID: ${object.id}.`,
+                  `Object type: ${object.type}.`,
+                  `Current label: ${object.label}.`,
+                  `Current source/status: ${object.source}.`,
+                  `Current sheet-local position: x=${object.x}, y=${object.y}.`,
+                  `Current chainage: ${object.chainage} metres.`,
+                  `Engineer instruction: ${instruction}`,
+                  'Apply the smallest valid engineering change to the selected object and only the directly dependent elements required by that change. Preserve all unrelated geometry, approved user edits, route topology, and source provenance. Do not invent field-verified information. If the requested correction cannot be safely represented by the current refinement tools, explain the limitation instead of guessing.',
+                ].join('\n');
+                void handleRefineWithPrompt(correctionPrompt).finally(() => {
+                  setPkg((previous) => appendDrawingGesture({
+                    ...previous,
+                    updatedAt: new Date().toISOString(),
+                  }, {
+                    sheetGroup: stripGroup,
+                    kind: 'request-correction',
+                    objectId: object.id,
+                    objectType: object.type,
+                    fromX: object.x,
+                    fromY: object.y,
+                    label: instruction,
+                  }));
+                });
+              }}
               onJumpToSheet={(sheetNo) => {
                 setActiveSheetNumber(Math.min(sheets.length, Math.max(1, sheetNo)));
                 setActiveTab('sheets');
@@ -1576,11 +1795,24 @@ export default function App() {
           </div>
         )}
 
+        {autoHidePanels && !showRightSidebar && (
+          <button
+            type="button"
+            onMouseEnter={() => setShowRightSidebar(true)}
+            onClick={() => setShowRightSidebar(true)}
+            className="absolute inset-y-0 right-0 z-20 hidden w-3.5 items-center justify-center border-l border-slate-300/60 bg-white/35 text-slate-500 transition hover:w-6 hover:bg-white/80 hover:text-violet-600 dark:border-slate-700/70 dark:bg-slate-950/20 dark:text-slate-500 dark:hover:bg-slate-900/80 dark:hover:text-violet-300 lg:flex"
+            aria-label="Open AI design director"
+            title="Move pointer here to open AI design director"
+          >
+            <span className="h-10 w-1 rounded-full bg-current opacity-40" />
+          </button>
+        )}
+
         {/* CENTER VIEWPORT */}
         <main className="flex-1 min-w-0 h-full flex flex-col overflow-hidden">
           {activeTab === 'sheets' && (
             <>
-              <div className="h-11 shrink-0 bg-white dark:bg-[#0d1322] border-b border-slate-200 dark:border-slate-800 px-2.5 sm:px-4 flex items-center justify-between gap-2 sm:gap-4">
+              <div className="h-[52px] shrink-0 bg-white/95 dark:bg-[#0b1220]/95 border-b border-slate-200/80 dark:border-slate-800/80 px-3 sm:px-5 flex items-center justify-between gap-2 sm:gap-4 backdrop-blur-xl">
                 <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
                   <button
                     type="button"
@@ -1613,7 +1845,60 @@ export default function App() {
                   </span>
                 </div>
 
-                <div className="flex items-center gap-1 shrink-0">
+                <div className="flex items-center gap-1.5 shrink-0 rounded-xl border border-slate-200/90 bg-slate-50/90 p-1 shadow-sm dark:border-slate-700/80 dark:bg-slate-900/80">
+                  <button
+                    type="button"
+                    disabled={!isStripSheet}
+                    onClick={() => {
+                      setEditMode((wasEditing) => !wasEditing);
+                      setActiveTool('select');
+                      setSelectedObject(null);
+                      setDraftRoadPoints([]);
+                    }}
+                    className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-[11px] font-bold transition ${
+                      editMode
+                        ? 'bg-blue-600 text-white shadow-sm shadow-blue-950/20'
+                        : 'text-slate-700 hover:bg-white hover:text-blue-700 dark:text-slate-200 dark:hover:bg-slate-800 dark:hover:text-sky-300'
+                    } disabled:cursor-not-allowed disabled:opacity-40`}
+                    title={editMode ? 'Exit drawing edit mode' : 'Enter drawing edit mode'}
+                  >
+                    <MousePointer2 className="h-3.5 w-3.5" />
+                    <span className="hidden sm:inline">{editMode ? 'Exit edit' : 'Edit'}</span>
+                  </button>
+                  <span className="h-5 w-px bg-slate-200 dark:bg-slate-700" />
+                  <button
+                    type="button"
+                    disabled={!isStripSheet}
+                    onClick={() => {
+                      setEditMode(true);
+                      setActiveTool('correct');
+                      setSelectedObject(null);
+                      setShowLeftSidebar(true);
+                    }}
+                    className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-[11px] font-bold transition ${
+                      editMode && activeTool === 'correct'
+                        ? 'bg-violet-600 text-white shadow-sm shadow-violet-950/20'
+                        : 'text-violet-700 hover:bg-violet-50 dark:text-violet-300 dark:hover:bg-violet-950/50'
+                    } disabled:cursor-not-allowed disabled:opacity-40`}
+                    title="Highlight a drawing object and send a focused AI correction"
+                  >
+                    <Crosshair className="h-3.5 w-3.5" />
+                    <span className="hidden sm:inline">AI Correct</span>
+                  </button>
+                  <span className="h-5 w-px bg-slate-200 dark:bg-slate-700" />
+                  <button
+                    type="button"
+                    disabled={undoStack.length === 0}
+                    onClick={handleUndo}
+                    className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-2 text-[11px] font-semibold text-slate-600 transition hover:bg-white hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-35 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white"
+                    title="Undo last package change"
+                    aria-label="Undo last package change"
+                  >
+                    <Undo2 className="h-3.5 w-3.5" />
+                    <span className="hidden xl:inline">Undo</span>
+                  </button>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0 border-l border-slate-200 pl-2 dark:border-slate-800">
                   <button
                     type="button"
                     onClick={() => setZoom((z) => Math.max(0.5, Number((z - 0.15).toFixed(2))))}
@@ -1640,14 +1925,29 @@ export default function App() {
                 </div>
               </div>
 
-              <div className="flex-1 overflow-auto drafting-canvas p-2.5 sm:p-5 flex items-start justify-center">
+              <div className="relative flex-1 overflow-auto drafting-canvas p-3 sm:p-6 lg:p-8 flex items-start justify-center">
+                {isStripSheet && editMode && (
+                  <div className="pointer-events-none absolute left-4 top-4 z-10 flex max-w-[min(70vw,560px)] items-center gap-2 rounded-xl border border-violet-300/70 bg-white/90 px-3 py-2 text-[11px] font-semibold text-slate-700 shadow-lg shadow-slate-900/10 backdrop-blur-md dark:border-violet-700/60 dark:bg-[#111827]/90 dark:text-slate-200">
+                    <span className="h-2 w-2 shrink-0 rounded-full bg-violet-500 shadow-[0_0_0_4px_rgba(139,92,246,0.14)]" />
+                    <span className="shrink-0 uppercase tracking-[0.12em] text-violet-700 dark:text-violet-300">
+                      {activeTool === 'correct' ? 'Correction target' : 'Edit mode'}
+                    </span>
+                    <span className="truncate font-normal text-slate-500 dark:text-slate-400">
+                      {selectedObject
+                        ? `${selectedObject.label} · ${selectedObject.type} · CH ${selectedObject.chainage.toLocaleString()}m`
+                        : activeTool === 'correct'
+                          ? 'Click a drawing object to highlight it for AI correction'
+                          : 'Select and move objects, place symbols, or trace roads'}
+                    </span>
+                  </div>
+                )}
                 <div
                   ref={activeSheetContainerRef}
                   style={{
                     width: zoom === 1 ? 'min(100%, 1040px)' : `${Math.round(1040 * zoom)}px`,
                     aspectRatio: '1400 / 990',
                   }}
-                  className="bg-white border border-slate-300 dark:border-slate-700 shadow-lg dark:shadow-2xl dark:shadow-black/50 shrink-0 transition-[width] duration-150"
+                  className="relative bg-white border border-slate-300 dark:border-slate-600 shadow-[0_22px_70px_-18px_rgba(15,23,42,0.36)] dark:shadow-[0_28px_90px_-20px_rgba(0,0,0,0.9)] shrink-0 transition-[width] duration-200"
                 >
                   <SheetRenderer
                     pkg={pkg}
@@ -1657,6 +1957,29 @@ export default function App() {
                 </div>
               </div>
             </>
+          )}
+
+          {activeTab === 'drawing-process' && (
+            <DrawingProcessStudio
+              pkg={pkg}
+              sheetGroup={currentSheet.kind === 'strip-map'
+                ? (currentSheet.stripGroupIndex || 1)
+                : (pkg.nodes[0]?.sheetGroup ?? 1)}
+              sheetNumber={currentSheet.kind === 'strip-map' ? currentSheet.sheetNumber : undefined}
+              onSaveTrace={(trace) => {
+                const nextTraces = [
+                  ...(pkg.drawingProcessTraces ?? []).filter((item) => item.id !== trace.id),
+                  trace,
+                ];
+                commitPackageChange({
+                  ...pkg,
+                  drawingProcessTraces: nextTraces,
+                  updatedAt: pkg.updatedAt,
+                }, trace.approvalStatus === 'engineer_approved'
+                  ? 'Drawing-process sequence approved for reviewed training use.'
+                  : 'Candidate drawing-process sequence saved to this project.');
+              }}
+            />
           )}
 
           {activeTab === 'engineering' && (
@@ -1694,16 +2017,16 @@ export default function App() {
               }}
               onBuildProjectFromKmz={(parsed) => {
                 const baseline = buildBaselineFromKmz(parsed, {
-                  stage: 'AS-BUILT',
-                  spacingMeters: 480,
-                  cableSpec: pkg.meta.cableSpec || '48F ADSS / Duct OFC',
-                  region: '',
-                  contractor: '',
+                  // A route import is an LLD starting point, not proof of an installed/verified As-Built.
+                  stage: 'LLD',
+                  cableSpec: '',
+                  region: pkg.meta.region || '',
+                  contractor: pkg.meta.contractorName || '',
                   projectTitle:
                     parsed.documentName || parsed.fileName.replace(/\.(kmz|kml)$/i, ''),
-                  nodePrefix: 'HH',
-                  draftingStyle: 'VECTOR_URBAN',
-                  distributionStyle: 'STACKED_WITH_LENGTHS',
+                  nodePrefix: pkg.meta.nodePrefix,
+                  draftingStyle: pkg.meta.draftingStyle,
+                  distributionStyle: pkg.meta.distributionStyle,
                 });
                 commitPackageChange(
                   baseline,
@@ -1747,9 +2070,22 @@ export default function App() {
           )}
         </main>
 
-        {/* RIGHT RAIL: Hideable Project Profile, Disposable Workspace & AI Design Director */}
+        {/* RIGHT RAIL: Hover-to-open AI Director and project panel */}
         {showRightSidebar && (
-          <div className="fixed inset-y-0 right-0 z-40 lg:static lg:z-auto h-full flex shadow-xl lg:shadow-none">
+          <div
+            className="workspace-drawer workspace-drawer-right fixed inset-y-0 right-0 z-40 flex h-full shadow-2xl lg:absolute lg:inset-y-0 lg:shadow-[-18px_0_50px_-28px_rgba(0,0,0,0.55)]"
+            onMouseEnter={() => setShowRightSidebar(true)}
+            onMouseLeave={() => {
+              if (
+                autoHidePanels &&
+                !isGenerating &&
+                !isRefining &&
+                window.matchMedia('(min-width: 1024px)').matches
+              ) {
+                setShowRightSidebar(false);
+              }
+            }}
+          >
             <AiDirectorPanel
               pkg={pkg}
               savedProjects={savedProjects}
@@ -1885,9 +2221,9 @@ export default function App() {
       </footer>
 
       {/* HIDDEN MULTI-PAGE VECTOR PRINT DECK */}
-      <div className="hidden print-deck">
+      <div className={`hidden print-deck print-deck--${pdfPaperSize.toLowerCase()}`}>
         {sheets.map((sheet) => (
-          <div key={`print-${sheet.sheetNumber}`} className="print-sheet">
+          <div key={`print-${sheet.sheetNumber}`} className={`print-sheet print-sheet--${pdfPaperSize.toLowerCase()}`}>
             <SheetRenderer pkg={pkg} sheet={sheet} />
           </div>
         ))}

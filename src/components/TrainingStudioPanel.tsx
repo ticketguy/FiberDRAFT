@@ -518,7 +518,14 @@ export const TrainingStudioPanel: React.FC<TrainingStudioPanelProps> = ({
         for (const docMeta of existingProject.source_documents) {
           const blobFile = existingFiles.get(docMeta.id);
           if (blobFile) {
-            existingFullDocs.push({ ...docMeta, original_file: blobFile });
+            existingFullDocs.push({
+              ...docMeta,
+              visualAssets: (docMeta.visualAssets ?? []).map((asset) => ({
+                ...asset,
+                blob: existingFiles.get(asset.id) ?? new Blob([], { type: asset.mediaType }),
+              })),
+              original_file: blobFile,
+            });
           }
         }
         const mergedDocs = [...existingFullDocs, ...extractedDocs];
@@ -580,7 +587,14 @@ export const TrainingStudioPanel: React.FC<TrainingStudioPanelProps> = ({
       const existingFiles = await getProjectSourceFiles(project.project_id);
       const docs: ExtractedSourceDocument[] = project.source_documents.flatMap((doc) => {
         const file = existingFiles.get(doc.id);
-        return file ? [{ ...doc, original_file: file }] : [];
+        return file ? [{
+          ...doc,
+          visualAssets: (doc.visualAssets ?? []).map((asset) => ({
+            ...asset,
+            blob: existingFiles.get(asset.id) ?? new Blob([], { type: asset.mediaType }),
+          })),
+          original_file: file,
+        }] : [];
       });
       const updated: StoredSourceProject = {
         ...project,
@@ -600,7 +614,14 @@ export const TrainingStudioPanel: React.FC<TrainingStudioPanelProps> = ({
       const remainingMeta = project.source_documents.filter((d) => d.id !== docId);
       const remainingDocs: ExtractedSourceDocument[] = remainingMeta.flatMap((doc) => {
         const file = existingFiles.get(doc.id);
-        return file ? [{ ...doc, original_file: file }] : [];
+        return file ? [{
+          ...doc,
+          visualAssets: (doc.visualAssets ?? []).map((asset) => ({
+            ...asset,
+            blob: existingFiles.get(asset.id) ?? new Blob([], { type: asset.mediaType }),
+          })),
+          original_file: file,
+        }] : [];
       });
       const updated: StoredSourceProject = {
         ...project,
@@ -857,7 +878,21 @@ export const TrainingStudioPanel: React.FC<TrainingStudioPanelProps> = ({
           </div>
         </header>
 
-        {/* Strict Two-Track Switcher */}
+        <section className="space-y-3">
+          <div>
+            <h2 className="text-sm font-bold text-slate-900 dark:text-white">FiberDraft v2 — canonical engineering training pipeline</h2>
+            <p className="mt-1 text-xs leading-relaxed text-slate-600 dark:text-slate-400">
+              Prepare source-backed, engineer-reviewed planning examples here. The model learns how to interpret evidence and plan OSP design; FiberDraft's deterministic tools remain responsible for geometry, cable/drum, optics, BoQ, CAD and QA calculations.
+            </p>
+          </div>
+          <SourceBackedDataPipelinePanel activePackage={activePackage} />
+        </section>
+
+        <div className="rounded-lg border border-amber-300/70 dark:border-amber-900/60 bg-amber-50/70 dark:bg-amber-950/25 px-4 py-3 text-xs leading-relaxed text-amber-900 dark:text-amber-200">
+          <strong>Legacy archive tracks below.</strong> Original Gold and Model Work remain available for historical extraction and model-vs-original comparisons. Their old JSONL/ZIP exports are not FiberDraft v2 training data and must not be passed to the v2 trainer.
+        </div>
+
+        {/* Legacy exploratory archives — not eligible for v2 SFT */}
         <div
           role="tablist"
           aria-label="Dataset Track"
@@ -881,7 +916,7 @@ export const TrainingStudioPanel: React.FC<TrainingStudioPanelProps> = ({
               <div className="flex items-center gap-2">
                 <ShieldCheck className="h-4 w-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
                 <span className="text-sm font-bold text-slate-900 dark:text-white">
-                  1. Original Hand-Made Work (Gold)
+                  Legacy: Original Hand-Made Archive
                 </span>
               </div>
               <span className="font-mono text-xs font-semibold tabular-nums text-emerald-700 dark:text-emerald-400">
@@ -912,7 +947,7 @@ export const TrainingStudioPanel: React.FC<TrainingStudioPanelProps> = ({
               <div className="flex items-center gap-2">
                 <Sparkles className="h-4 w-4 text-sky-600 dark:text-sky-400 shrink-0" />
                 <span className="text-sm font-bold text-slate-900 dark:text-white">
-                  2. FibreDraft Model Work &amp; Comparisons
+                  Legacy: Model Work &amp; Comparisons
                 </span>
               </div>
               <span className="font-mono text-xs font-semibold tabular-nums text-sky-700 dark:text-sky-400">
@@ -940,7 +975,7 @@ export const TrainingStudioPanel: React.FC<TrainingStudioPanelProps> = ({
         )}
 
         {/* =====================================================================
-            TRACK 1: ORIGINAL HAND-MADE WORK (GOLD DATASET)
+            LEGACY TRACK 1: ORIGINAL HAND-MADE WORK (ARCHIVE)
            ===================================================================== */}
         {activeTrack === 'original_gold' && (
           <div className="space-y-5">
@@ -948,7 +983,7 @@ export const TrainingStudioPanel: React.FC<TrainingStudioPanelProps> = ({
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-200/80 dark:border-emerald-900/50 bg-white dark:bg-[#0d1322] px-5 py-3.5">
               <div className="text-xs text-slate-600 dark:text-slate-400 font-mono tabular-nums flex flex-wrap items-center gap-x-3 gap-y-1">
                 <span className="font-sans font-semibold text-emerald-700 dark:text-emerald-400">
-                  Pure Original Gold
+                  Legacy Original Gold
                 </span>
                 <span aria-hidden="true">·</span>
                 <span>{originalGoldDataset.extractedReferencePdfCount}/9 site reference PDFs extracted</span>
@@ -969,7 +1004,7 @@ export const TrainingStudioPanel: React.FC<TrainingStudioPanelProps> = ({
                   className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-40 whitespace-nowrap transition-colors"
                 >
                   <Download className="h-3.5 w-3.5" />
-                  original_train.jsonl
+                  legacy_original_train.jsonl
                 </button>
                 <button
                   type="button"
@@ -978,7 +1013,7 @@ export const TrainingStudioPanel: React.FC<TrainingStudioPanelProps> = ({
                   className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 px-4 py-1.5 text-xs font-semibold text-white disabled:opacity-40 whitespace-nowrap transition-colors"
                 >
                   <FileArchive className="h-3.5 w-3.5" />
-                  {exporting ? 'Building Pack…' : 'Download Original Gold Pack (.zip)'}
+                  {exporting ? 'Building Pack…' : 'Download Legacy Original Gold Archive (.zip)'}
                 </button>
               </div>
             </div>
@@ -1478,38 +1513,12 @@ export const TrainingStudioPanel: React.FC<TrainingStudioPanelProps> = ({
               </div>
             </section>
 
-            {/* Optional Collapsible Strict Segment Auditor & Held-Out Evaluator */}
-            <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0d1322] overflow-hidden">
-              <button
-                type="button"
-                onClick={() => setShowStrictAuditor((prev) => !prev)}
-                className="flex w-full items-center justify-between px-5 py-3.5 text-left hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors"
-              >
-                <div className="min-w-0">
-                  <div className="text-xs font-semibold text-slate-900 dark:text-white">
-                    Optional: Strict Segment-by-Segment Route Auditor &amp; Held-Out Evaluator
-                  </div>
-                  <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
-                    Open only if you want manual segment sign-off, scanned PDF transcription, or to score a trained model&apos;s <span className="font-mono">predictions.jsonl</span>.
-                  </div>
-                </div>
-                {showStrictAuditor ? (
-                  <ChevronDown className="h-4 w-4 text-slate-400 shrink-0" />
-                ) : (
-                  <ChevronRight className="h-4 w-4 text-slate-400 shrink-0" />
-                )}
-              </button>
-              {showStrictAuditor && (
-                <div className="border-t border-slate-200 dark:border-slate-800 p-4 bg-slate-50 dark:bg-slate-900/40">
-                  <SourceBackedDataPipelinePanel activePackage={activePackage} />
-                </div>
-              )}
-            </section>
+
           </div>
         )}
 
         {/* =====================================================================
-            TRACK 2: FIBREDRAFT MODEL WORK & COMPARISONS (STRICTLY SEPARATE)
+            LEGACY TRACK 2: MODEL WORK & COMPARISONS (ARCHIVE)
            ===================================================================== */}
         {activeTrack === 'model_work' && (
           <div className="space-y-5">
@@ -1517,7 +1526,7 @@ export const TrainingStudioPanel: React.FC<TrainingStudioPanelProps> = ({
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-sky-200/80 dark:border-sky-900/50 bg-white dark:bg-[#0d1322] px-5 py-3.5">
               <div className="text-xs text-slate-600 dark:text-slate-400 font-mono tabular-nums flex flex-wrap items-center gap-x-3 gap-y-1">
                 <span className="font-sans font-semibold text-sky-700 dark:text-sky-400">
-                  FibreDraft Model Track (Separate)
+                  Legacy FibreDraft Model Track
                 </span>
                 <span aria-hidden="true">·</span>
                 <span>{modelWorkEntries.filter((e) => e.selected).length} model projects</span>
@@ -1558,7 +1567,7 @@ export const TrainingStudioPanel: React.FC<TrainingStudioPanelProps> = ({
                   className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 px-4 py-1.5 text-xs font-semibold text-white disabled:opacity-40 whitespace-nowrap transition-colors"
                 >
                   <FileArchive className="h-3.5 w-3.5" />
-                  {exporting ? 'Building Pack…' : 'Download Model Work Pack (.zip)'}
+                  {exporting ? 'Building Pack…' : 'Download Legacy Model Work Archive (.zip)'}
                 </button>
               </div>
             </div>
