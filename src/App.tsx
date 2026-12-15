@@ -118,6 +118,12 @@ import {
   restoreHiddenBuiltInReferences,
   toggleCustomReferencePermanent,
 } from './lib/referenceLibrary';
+import {
+  applyDesignPlanToPackage,
+  buildDefaultDesignPlan,
+  KmzDesignPlan,
+  prepareReferencePayloadsForAi,
+} from './lib/kmzDesignEngine';
 
 const LEGACY_STORAGE_KEY = 'fibredraft_active_package_v3';
 const MODEL_STORAGE_KEY = 'fibredraft_custom_model_id_v1';
@@ -306,6 +312,7 @@ export default function App() {
   // New Project / Import Modal + Add Reference Modal
   const [newProjectModalOpen, setNewProjectModalOpen] = useState<boolean>(false);
   const [newProjectModalMode, setNewProjectModalMode] = useState<'kmz' | 'blank' | 'archive'>('kmz');
+  const [pendingKmzForModal, setPendingKmzForModal] = useState<ParsedKmzData | null>(null);
   const [addRefModalOpen, setAddRefModalOpen] = useState<boolean>(false);
   const [managedReferences, setManagedReferences] = useState<ManagedReferenceRecord[]>(
     loadManagedReferences
@@ -1220,40 +1227,69 @@ export default function App() {
     commitPackageChange(fixed, 'Resolved all flagged QA discrepancies.');
   };
 
-  // --- KMZ Import / Generation (Supports Instant Deterministic Import OR AI Pass, New Tab OR Replace) ---
-  const handleGenerateFromKmz = async (
+  // --- KMZ Design Generation (Uses Reviewed KmzDesignPlan + Geodesic Chamber Placement + Read-Only References) ---
+  const handleGenerateFromKmzPlan = async (
     kmz: ParsedKmzData,
-    options: KmzGenerationOptions,
+    plan: KmzDesignPlan,
     openMode: 'new-tab' | 'replace-current' = 'new-tab',
     useAi = true
   ) => {
     setErrorMessage(null);
     setKmzOverlays((prev) => [kmz, ...prev.filter((k) => k.fileName !== kmz.fileName)]);
 
-    const baseline = buildBaselineFromKmz(kmz, options);
+    const rawBaseline = buildBaselineFromKmz(kmz, {
+      stage: plan.stage,
+      cableSpec: plan.cableSpec,
+      region: plan.region,
+      contractor: plan.contractorName,
+      projectTitle: plan.projectTitle,
+      clientName: plan.clientName,
+      partnerName: plan.contractorName,
+      drawnBy: plan.drawnBy,
+      titleBlockStyle: plan.titleBlockStyle,
+      draftingStyle: plan.draftingStyle,
+      nodePrefix: plan.nodePrefix,
+      distributionStyle:
+        plan.draftingStyle === 'HIGHWAY_LONGHAUL' ? 'STACKED_WITH_LENGTHS' : 'INLINE',
+    });
+
+    // Apply engineered chamber placement, 2–4 chamber Strip Map pagination,
+    // deterministic drum-boundary Joint Boxes, cable lengths, and confirmed specs.
+    const designedBaseline = applyDesignPlanToPackage(rawBaseline, kmz, plan);
+    const selectedRefs = managedReferences.filter((r) =>
+      plan.selectedReferenceIds.includes(r.id)
+    );
+
+    const stripSheetCount = new Set(designedBaseline.nodes.map((n) => n.sheetGroup)).size;
+    const jointCount = designedBaseline.nodes.filter((n) => n.isJointBox).length;
+
     const baselineReasoning: AiDesignReasoningEntry = {
       id: `reason-kmz-${Date.now()}`,
       timestamp: new Date().toISOString(),
       action: 'kmz-import',
-      modelUsed: 'Deterministic UTM Baseline Engine',
-      summary: `Imported "${kmz.fileName}" (${(kmz.totalLengthMeters / 1000).toFixed(2)} km) with ${baseline.nodes.length} chamber(s), ${baseline.sites.length} site(s), and ${baseline.landmarks.length} landmark(s).`,
-      modelUnderstanding: `Parsed ${kmz.polylines.length} KML/KMZ route polyline(s), ${kmz.roads.length} traced road(s), and ${kmz.placemarks.length} placemark(s) in exact UTM projection without inventing unverified coordinates or landmarks.`,
+      modelUsed: useAi ? 'KMZ Engineering Planner + Gemini' : 'KMZ Design Plan Engine',
+      prompt: plan.brief || undefined,
+      summary: `Designed "${designedBaseline.meta.projectTitle}" (${(kmz.totalLengthMeters / 1000).toFixed(2)} km) with ${designedBaseline.nodes.length} chamber(s) across ${stripSheetCount} Strip Map sheet(s) and ${jointCount} joint box(es).`,
+      modelUnderstanding: plan.corridorUnderstanding,
       designDecisions: [
-        `Preserved measured route length of ${(kmz.totalLengthMeters / 1000).toFixed(2)} km across ${baseline.routes.length} leg(s).`,
-        `Paginated ${baseline.nodes.length} chamber(s) into ${new Set(baseline.nodes.map((n) => n.sheetGroup)).size} Strip Map sheet(s).`,
-        `Applied ${options.stage} stage template (${options.draftingStyle || 'VECTOR_URBAN'}) with ${options.nodePrefix || 'HH'} node prefix.`,
+        `Chamber strategy: "${plan.chamberStrategy}" at ~${plan.targetSpacingMeters}m spacing (${designedBaseline.nodes.length} total ${plan.nodePrefix} chambers).`,
+        `Paginated into ${stripSheetCount} clean Strip Map sheet(s) (${plan.chambersPerSheet} chambers per sheet).`,
+        `Allocated ${jointCount} drum-boundary Joint Closure(s) for ${plan.drumCapacityMeters}m cable drums (${plan.cableSpec}, ${plan.hdpeSpec}, ${plan.trenchWidthMm}×${plan.trenchDepthMm}mm trench).`,
+        ...(plan.referencePatternsApplied || []),
       ],
       inputsConsidered: [
         kmz.fileName,
         `${(kmz.totalLengthMeters / 1000).toFixed(2)} km`,
-        `${baseline.nodes.length} chambers`,
-        `${baseline.sites.length} sites`,
+        `${designedBaseline.nodes.length} chambers`,
+        `${stripSheetCount} strip sheets`,
+        ...selectedRefs.map((r) => `Ref: ${r.name}`),
       ],
     };
+
     const baselineWithReasoning: EngineeringPackage = {
-      ...baseline,
+      ...designedBaseline,
       aiSummary: baselineReasoning.summary,
-      aiReasoningHistory: [baselineReasoning, ...(baseline.aiReasoningHistory ?? [])],
+      aiReasoningHistory: [baselineReasoning, ...(designedBaseline.aiReasoningHistory ?? [])],
     };
 
     if (!useAi) {
@@ -1261,28 +1297,36 @@ export default function App() {
         openMode,
         isDirty: true,
         sourceFileName: kmz.fileName,
-        note: `Imported "${kmz.fileName}" (${(kmz.totalLengthMeters / 1000).toFixed(2)} km, ${baseline.nodes.length} nodes).`,
+        note: `Built "${designedBaseline.meta.projectTitle}" (${designedBaseline.nodes.length} chambers, ${buildSheetIndex(baselineWithReasoning).length} sheets).`,
       });
       return;
     }
 
     setIsGenerating(true);
-    setStatusMessage('Parsing KMZ folders, computing UTM strip geometry & running AI design…');
+    setStatusMessage(
+      selectedRefs.length > 0
+        ? `Designing "${plan.projectTitle}" with Gemini using ${selectedRefs.length} read-only Reference Design(s)…`
+        : `Finalizing "${plan.projectTitle}" OSP design with Gemini…`
+    );
 
     try {
+      const referencePayloads = await prepareReferencePayloadsForAi(selectedRefs);
+
       const response = await fetch('/api/design/generate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          baselinePackage: baseline,
-          brief: options.brief,
+          baselinePackage: designedBaseline,
+          brief: plan.brief,
+          designPlan: plan,
+          referenceDesigns: referencePayloads,
           modelOverride: customModelId || undefined,
           kmzSummary: {
             fileName: kmz.fileName,
             totalLengthMeters: kmz.totalLengthMeters,
             folderSummary: kmz.folderSummary,
             tracedRoadNames: kmz.roads.map((r) => r.name),
-            pinnedLandmarks: baseline.landmarks.map((l) => ({
+            pinnedLandmarks: designedBaseline.landmarks.map((l) => ({
               id: l.id,
               name: l.name,
               category: l.category,
@@ -1298,7 +1342,7 @@ export default function App() {
 
       const data = await response.json();
       if (!response.ok) {
-        throw new Error(data.error || 'Failed to generate design from KMZ.');
+        throw new Error(data.error || 'Failed to generate AI design from KMZ.');
       }
 
       const d = data.design;
@@ -1319,12 +1363,12 @@ export default function App() {
       const validRoadNames = new Set(
         [
           ...kmz.roads.map((r) => r.name.toLowerCase()),
-          ...baseline.nodes.map((n) => n.roadName.toLowerCase()),
+          ...designedBaseline.nodes.map((n) => n.roadName.toLowerCase()),
         ].filter(Boolean)
       );
 
-      const hasMultipleRoutes = (baseline.routeGeometries?.length ?? 0) > 1;
-      const designedNodes = baseline.nodes.map((node) => {
+      const hasMultipleRoutes = (designedBaseline.routeGeometries?.length ?? 0) > 1;
+      const designedNodes = designedBaseline.nodes.map((node) => {
         const aiNode = nodeDesignMap.get(node.id);
         if (!aiNode) return node;
         const proposedRoad = (aiNode.roadName || '').trim();
@@ -1343,7 +1387,7 @@ export default function App() {
           jointSerial: aiNode.isJointBox ? aiNode.jointSerial || node.jointSerial : undefined,
           nodeType: aiNode.isJointBox
             ? ('JOINT_BOX' as const)
-            : options.nodePrefix === 'MH'
+            : plan.nodePrefix === 'MH'
               ? ('MANHOLE' as const)
               : ('HANDHOLE' as const),
           verified: node.isAutoGenerated || node.assetStatus === 'proposed' ? false : node.verified,
@@ -1358,7 +1402,7 @@ export default function App() {
         routeUpdateMap.set(ru.id, ru);
       }
 
-      const designedRoutes = baseline.routes.map((r) => {
+      const designedRoutes = designedBaseline.routes.map((r) => {
         const upd = routeUpdateMap.get(r.id);
         return upd
           ? {
@@ -1380,8 +1424,8 @@ export default function App() {
       ]);
 
       const designedCrossings =
-        baseline.crossings.length > 0
-          ? baseline.crossings
+        designedBaseline.crossings.length > 0
+          ? designedBaseline.crossings
           : (d.crossings || [])
               .filter((c: { afterNodeId: string }) => validNodeIds.has(c.afterNodeId))
               .map(
@@ -1404,7 +1448,7 @@ export default function App() {
                   roadCrossingLabel: c.roadCrossingLabel || 'Road Crossing',
                   crossingKind: allowedCrossingKinds.has(c.crossingKind as CrossingKind)
                     ? (c.crossingKind as CrossingKind)
-                    : options.draftingStyle === 'HIGHWAY_LONGHAUL'
+                    : plan.draftingStyle === 'HIGHWAY_LONGHAUL'
                       ? 'ROAD_CROSSING'
                       : 'THRUSTBORING',
                 })
@@ -1416,7 +1460,7 @@ export default function App() {
           reviewedLandmarksMap.set(rl.id, { shortLabel: rl.shortLabel });
         }
       }
-      const reviewedLandmarks = baseline.landmarks.map((lm) => {
+      const reviewedLandmarks = designedBaseline.landmarks.map((lm) => {
         const rev = reviewedLandmarksMap.get(lm.id);
         return rev?.shortLabel && rev.shortLabel.trim().length >= 3
           ? { ...lm, name: rev.shortLabel.trim() }
@@ -1459,39 +1503,35 @@ export default function App() {
         id: `reason-gen-${Date.now()}`,
         timestamp: new Date().toISOString(),
         action: 'generate',
-        modelUsed: data.modelUsed || customModelId || 'gemini-default',
-        prompt: options.brief || undefined,
+        modelUsed: data.modelUsed || customModelId || 'gemini-4-hydrogen',
+        prompt: plan.brief || undefined,
         summary:
-          d.aiSummary || 'Generated deterministic UTM strip-map package from KMZ folder data.',
+          d.aiSummary || baselineReasoning.summary,
         modelUnderstanding:
-          d.modelUnderstanding ||
-          `Interpreted ${kmz.fileName} (${(kmz.totalLengthMeters / 1000).toFixed(2)} km) across ${designedRoutes.length} route leg(s), ${designedNodes.length} chamber(s), and ${kmz.roads.length} traced road(s) while preserving source GPS coordinates.`,
+          d.modelUnderstanding || plan.corridorUnderstanding,
         designDecisions:
           Array.isArray(d.designDecisions) && d.designDecisions.length > 0
             ? d.designDecisions
-            : [
-                `Grouped ${designedNodes.length} chamber(s) across ${new Set(designedNodes.map((n) => n.sheetGroup)).size} Strip Map sheet(s).`,
-                `Allocated ${designedNodes.filter((n) => n.isJointBox).length} joint closure(s) and ${designedCrossings.length} crossing specification(s).`,
-                `Flagged ${designedQa.length} QA review item(s) for engineer verification.`,
-              ],
+            : baselineReasoning.designDecisions,
         inputsConsidered: [
           kmz.fileName,
           `${(kmz.totalLengthMeters / 1000).toFixed(2)} km`,
           `${designedNodes.length} chambers`,
           `${designedCrossings.length} crossings`,
+          ...selectedRefs.map((r) => `Ref: ${r.name}`),
         ],
       };
 
       const completePkg: EngineeringPackage = {
-        ...baseline,
+        ...designedBaseline,
         aiSummary: aiReasoningEntry.summary,
         aiReasoningHistory: [aiReasoningEntry, baselineReasoning],
         meta: {
-          ...baseline.meta,
-          projectTitle: d.projectTitle || baseline.meta.projectTitle,
-          region: d.region || baseline.meta.region,
-          fibreCode: d.fibreCode || baseline.meta.fibreCode,
-          cableSpec: d.cableSpec || baseline.meta.cableSpec,
+          ...designedBaseline.meta,
+          projectTitle: d.projectTitle || designedBaseline.meta.projectTitle,
+          region: d.region || designedBaseline.meta.region,
+          fibreCode: d.fibreCode || designedBaseline.meta.fibreCode,
+          cableSpec: d.cableSpec || designedBaseline.meta.cableSpec,
         },
         routes: designedRoutes,
         nodes: designedNodes,
@@ -1505,8 +1545,8 @@ export default function App() {
         saveModelDraftSnapshot(
           completePkg,
           'generate_from_kmz',
-          customModelId || 'gemini-default',
-          options.brief
+          data.modelUsed || customModelId || 'gemini-4-hydrogen',
+          plan.brief
         )
       );
 
@@ -1514,42 +1554,52 @@ export default function App() {
         openMode,
         isDirty: true,
         sourceFileName: kmz.fileName,
-        note: `Generated ${buildSheetIndex(completePkg).length}-sheet ${completePkg.meta.stage} package from ${kmz.fileName}.`,
+        note: `Generated ${buildSheetIndex(completePkg).length}-sheet ${completePkg.meta.stage} package (${designedNodes.length} chambers) from ${kmz.fileName}.`,
       });
     } catch (err) {
       openPackageInStudio(baselineWithReasoning, {
         openMode,
         isDirty: true,
         sourceFileName: kmz.fileName,
-        note: `Loaded deterministic baseline from ${kmz.fileName} (AI refinement skipped: ${err instanceof Error ? err.message : 'API unavailable'}).`,
+        note: `Built "${designedBaseline.meta.projectTitle}" (${designedBaseline.nodes.length} chambers) locally — AI refinement skipped (${err instanceof Error ? err.message : 'API unavailable'}).`,
       });
     } finally {
       setIsGenerating(false);
     }
   };
 
+  // Adapter for AI Director sidebar quick-generate form
+  const handleGenerateFromKmz = async (
+    kmz: ParsedKmzData,
+    options: KmzGenerationOptions,
+    openMode: 'new-tab' | 'replace-current' = 'new-tab',
+    useAi = true
+  ) => {
+    const plan = buildDefaultDesignPlan(kmz, {
+      projectTitle: options.projectTitle,
+      clientName: options.clientName || '',
+      contractorName: options.contractor || '',
+      drawnBy: options.drawnBy || '',
+      region: options.region || '',
+      stage: options.stage,
+      cableSpec: options.cableSpec || 'GYFTY 96F G.652D',
+      draftingStyle: options.draftingStyle || 'VECTOR_URBAN',
+      titleBlockStyle: options.titleBlockStyle || 'CUSTOM',
+      nodePrefix: options.nodePrefix || 'HH',
+      targetSpacingMeters: options.targetSpacingMeters || 480,
+      chambersPerSheet: options.chambersPerSheet || 3,
+      drumCapacityMeters: options.drumCapacityMeters || 3000,
+      selectedReferenceIds: options.selectedReferenceIds || [],
+      brief: options.brief || '',
+    });
+    await handleGenerateFromKmzPlan(kmz, plan, openMode, useAi);
+  };
+
+  // Quick Drop on Project Hub now opens the KMZ Design Studio for review instead of auto-dumping a raw script!
   const handleQuickDropKmzOnHub = (parsed: ParsedKmzData) => {
-    const baseline = buildBaselineFromKmz(parsed, {
-      stage: 'LLD',
-      cableSpec: '',
-      region: 'PROJECT CORRIDOR',
-      contractor: 'OSP CONTRACTOR',
-      projectTitle: parsed.documentName || parsed.fileName.replace(/\.(kmz|kml)$/i, ''),
-      clientName: 'CLIENT',
-      partnerName: 'OSP CONTRACTOR',
-      drawnBy: 'ENG',
-      titleBlockStyle: 'CUSTOM',
-      draftingStyle: 'VECTOR_URBAN',
-      nodePrefix: 'HH',
-      distributionStyle: 'INLINE',
-    });
-    setKmzOverlays((prev) => [parsed, ...prev.filter((k) => k.fileName !== parsed.fileName)]);
-    openPackageInStudio(baseline, {
-      openMode: 'new-tab',
-      isDirty: true,
-      sourceFileName: parsed.fileName,
-      note: `Opened "${parsed.fileName}" in a new tab (${(parsed.totalLengthMeters / 1000).toFixed(2)} km).`,
-    });
+    setPendingKmzForModal(parsed);
+    setNewProjectModalMode('kmz');
+    setNewProjectModalOpen(true);
   };
 
   const handleRefineWithPrompt = async (instruction: string) => {
@@ -2947,23 +2997,9 @@ export default function App() {
                 setStatusMessage(`Removed KMZ overlay "${fileName}" from globe.`);
               }}
               onBuildProjectFromKmz={(parsed) => {
-                const baseline = buildBaselineFromKmz(parsed, {
-                  stage: 'LLD',
-                  cableSpec: '',
-                  region: pkg.meta.region || '',
-                  contractor: pkg.meta.contractorName || '',
-                  projectTitle:
-                    parsed.documentName || parsed.fileName.replace(/\.(kmz|kml)$/i, ''),
-                  nodePrefix: pkg.meta.nodePrefix,
-                  draftingStyle: pkg.meta.draftingStyle,
-                  distributionStyle: pkg.meta.distributionStyle,
-                });
-                openPackageInStudio(baseline, {
-                  openMode: 'new-tab',
-                  isDirty: true,
-                  sourceFileName: parsed.fileName,
-                  note: `Built new tab from "${parsed.fileName}" (${baseline.nodes.length} chambers).`,
-                });
+                setPendingKmzForModal(parsed);
+                setNewProjectModalMode('kmz');
+                setNewProjectModalOpen(true);
               }}
               onUpdatePackage={commitPackageChange}
               onJumpToStripSheet={(stripGroup) => {
@@ -3208,15 +3244,21 @@ export default function App() {
         </div>
       )}
 
-      {/* NEW PROJECT / IMPORT MODAL */}
+      {/* NEW PROJECT / KMZ DESIGN STUDIO MODAL */}
       <NewProjectModal
         isOpen={newProjectModalOpen}
         initialMode={newProjectModalMode}
+        initialKmz={pendingKmzForModal}
         hasActiveProject={hasActiveProject}
         isGenerating={isGenerating}
-        onClose={() => setNewProjectModalOpen(false)}
-        onCreateFromKmz={(kmz, opts, openMode, useAi) =>
-          void handleGenerateFromKmz(kmz, opts, openMode, useAi)
+        managedReferences={managedReferences}
+        customModelId={customModelId}
+        onClose={() => {
+          setNewProjectModalOpen(false);
+          setPendingKmzForModal(null);
+        }}
+        onCreateFromKmz={(kmz, plan, openMode, useAi) =>
+          void handleGenerateFromKmzPlan(kmz, plan, openMode, useAi)
         }
         onCreateBlank={handleCreateBlankProject}
         onImportArchive={handleImportArchive}

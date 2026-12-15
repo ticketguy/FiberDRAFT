@@ -51,15 +51,15 @@ export const TitleBlockSvg: React.FC<TitleBlockProps> = ({
       : `${yr} MTN-BYB FTTS ${stageText}`;
 
   const leftHeader = isCustom
-    ? (meta.clientName || 'CLIENT').toUpperCase().slice(0, 22)
+    ? (meta.clientName || meta.projectTitle || 'OSP FIBER PROJECT').toUpperCase().slice(0, 22)
     : isIciem
       ? 'BAYOBAB NIGERIA'
-      : meta.clientName || 'MTN NIGERIA';
+      : meta.clientName || '—';
   const midHeader = isCustom
-    ? (meta.partnerName || meta.contractorName || 'CONTRACTOR').toUpperCase().slice(0, 22)
+    ? (meta.partnerName || meta.contractorName || meta.region || 'OSP ENGINEERING').toUpperCase().slice(0, 22)
     : isIciem
       ? 'ICHIEM NIGERIA LIMITED'
-      : meta.partnerName || 'BAYOBAB NIGERIA';
+      : meta.partnerName || '—';
 
   const pageLabel =
     isIciem || isCustom

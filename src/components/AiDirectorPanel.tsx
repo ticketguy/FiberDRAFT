@@ -52,6 +52,10 @@ export interface KmzGenerationOptions {
   draftingStyle: DraftingStyle;
   nodePrefix: NodePrefix;
   distributionStyle: DistributionStyle;
+  targetSpacingMeters?: number;
+  chambersPerSheet?: number;
+  drumCapacityMeters?: number;
+  selectedReferenceIds?: string[];
 }
 
 interface AiDirectorPanelProps {
@@ -121,6 +125,9 @@ export const AiDirectorPanel: React.FC<AiDirectorPanelProps> = ({
   const [kmzTitleBlock, setKmzTitleBlock] = useState<TitleBlockStyle>('CUSTOM');
   const [kmzDraftingStyle, setKmzDraftingStyle] = useState<DraftingStyle>('VECTOR_URBAN');
   const [kmzNodePrefix, setKmzNodePrefix] = useState<string>('HH');
+  const [kmzSpacingMeters, setKmzSpacingMeters] = useState<number>(480);
+  const [kmzChambersPerSheet, setKmzChambersPerSheet] = useState<number>(3);
+  const [kmzDrumMeters, setKmzDrumMeters] = useState<number>(3000);
   const [designBrief, setDesignBrief] = useState<string>('');
   const [isDragOver, setIsDragOver] = useState(false);
 
@@ -163,20 +170,24 @@ export const AiDirectorPanel: React.FC<AiDirectorPanelProps> = ({
 
     onGenerateFromKmz(parsedKmz, {
       stage: targetStage,
-      cableSpec,
-      region: region.trim() || 'PROJECT CORRIDOR',
-      contractor: contractor.trim() || 'OSP CONTRACTOR',
+      cableSpec: cableSpec.trim() || 'GYFTY 96F G.652D',
+      region: region.trim(),
+      contractor: contractor.trim(),
       projectTitle:
-        projectTitle.trim() || `${parsedKmz.documentName.toUpperCase()} FIBER PROJECT`,
-      clientName: clientName.trim() || 'CLIENT',
-      partnerName: contractor.trim() || 'OSP CONTRACTOR',
-      drawnBy: (contractor.trim().split(/\s+/)[0] || 'ENG').toUpperCase(),
+        projectTitle.trim() || parsedKmz.documentName || parsedKmz.fileName.replace(/\.(kmz|kml)$/i, ''),
+      clientName: clientName.trim(),
+      partnerName: contractor.trim(),
+      drawnBy: contractor.trim() ? contractor.trim().split(/\s+/)[0].toUpperCase() : '',
       brief: designBrief,
       titleBlockStyle: kmzTitleBlock,
       draftingStyle: kmzDraftingStyle,
       nodePrefix: kmzNodePrefix.trim() || 'HH',
       distributionStyle:
         kmzDraftingStyle === 'HIGHWAY_LONGHAUL' ? 'STACKED_WITH_LENGTHS' : 'INLINE',
+      targetSpacingMeters: kmzSpacingMeters,
+      chambersPerSheet: kmzChambersPerSheet,
+      drumCapacityMeters: kmzDrumMeters,
+      selectedReferenceIds: (managedReferences ?? []).slice(0, 2).map((r) => r.id),
     });
   };
 
@@ -744,33 +755,47 @@ export const AiDirectorPanel: React.FC<AiDirectorPanelProps> = ({
               </div>
             </div>
 
-            <div className="rounded-md border border-amber-200 bg-amber-50/70 p-3 text-[11px] leading-relaxed text-amber-900">
-              KMZ import preserves the supplied route geometry and explicit assets. It does not choose chamber spacing, drum length, slack, duct count or optical parameters. Configure and approve those values in the Project Engineering Rule Profile after the project is created.
-            </div>
-
-            <div className="grid grid-cols-2 gap-2.5">
+            <div className="grid grid-cols-3 gap-2">
               <div>
                 <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
-                  Cable specification
+                  Spacing (m)
                 </label>
                 <input
-                  type="text"
-                  value={cableSpec}
-                  onChange={(e) => setCableSpec(e.target.value)}
-                  placeholder="Enter only when supported by project source"
+                  type="number"
+                  min={50}
+                  max={2500}
+                  step={10}
+                  value={kmzSpacingMeters}
+                  onChange={(e) => setKmzSpacingMeters(Number(e.target.value) || 480)}
                   className="w-full px-2 py-1.5 text-xs bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-md font-mono text-slate-900 dark:text-slate-100"
                 />
               </div>
               <div>
                 <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
-                  Chamber Prefix
+                  Per Sheet
+                </label>
+                <select
+                  value={kmzChambersPerSheet}
+                  onChange={(e) => setKmzChambersPerSheet(Number(e.target.value))}
+                  className="w-full px-2 py-1.5 text-xs bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-md font-mono text-slate-900 dark:text-slate-100"
+                >
+                  <option value={2}>2</option>
+                  <option value={3}>3</option>
+                  <option value={4}>4</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
+                  Drum (m)
                 </label>
                 <input
-                  type="text"
-                  value={kmzNodePrefix}
-                  onChange={(e) => setKmzNodePrefix(e.target.value)}
-                  placeholder="HH, MH, CH-"
-                  className="w-full px-2.5 py-1.5 text-xs bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-md font-mono text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                  type="number"
+                  min={500}
+                  max={6000}
+                  step={500}
+                  value={kmzDrumMeters}
+                  onChange={(e) => setKmzDrumMeters(Number(e.target.value) || 3000)}
+                  className="w-full px-2 py-1.5 text-xs bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-md font-mono text-slate-900 dark:text-slate-100"
                 />
               </div>
             </div>
@@ -784,21 +809,35 @@ export const AiDirectorPanel: React.FC<AiDirectorPanelProps> = ({
                   type="text"
                   value={region}
                   onChange={(e) => setRegion(e.target.value)}
-                  placeholder="e.g. Lagos Island"
+                  placeholder="Optional"
                   className="w-full px-2.5 py-1.5 text-xs bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
                 />
               </div>
               <div>
                 <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
-                  Cable Spec
+                  Chamber Prefix
                 </label>
                 <input
                   type="text"
-                  value={cableSpec}
-                  onChange={(e) => setCableSpec(e.target.value)}
-                  className="w-full px-2.5 py-1.5 text-xs bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-md font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                  value={kmzNodePrefix}
+                  onChange={(e) => setKmzNodePrefix(e.target.value)}
+                  placeholder="HH or MH"
+                  className="w-full px-2.5 py-1.5 text-xs bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-md font-mono text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
                 />
               </div>
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
+                Cable Specification
+              </label>
+              <input
+                type="text"
+                value={cableSpec}
+                onChange={(e) => setCableSpec(e.target.value)}
+                placeholder="e.g. GYFTY 96F G.652D"
+                className="w-full px-2.5 py-1.5 text-xs bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-md font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-blue-500"
+              />
             </div>
 
             <div className="grid grid-cols-2 gap-2.5">

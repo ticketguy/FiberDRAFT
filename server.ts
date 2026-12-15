@@ -8,6 +8,7 @@ import {
   runDesignAudit,
   runDesignGenerate,
   runDesignRefine,
+  runKmzAnalyzePlan,
 } from './server/aiHandlers.ts';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -27,10 +28,19 @@ function handleApiError(res: express.Response, err: unknown) {
 
 async function createServer() {
   const app = express();
-  app.use(express.json({ limit: '10mb' }));
+  app.use(express.json({ limit: '25mb' }));
 
   app.get('/api/health', (_req, res) => {
-    res.json({ ok: true, model: DEFAULT_MODEL, referenceCorpusCount: 9 });
+    res.json({ ok: true, model: DEFAULT_MODEL });
+  });
+
+  app.post('/api/design/analyze-kmz', async (req, res) => {
+    try {
+      const result = await runKmzAnalyzePlan(req.body);
+      res.json(result);
+    } catch (err) {
+      handleApiError(res, err);
+    }
   });
 
   app.post('/api/design/generate', async (req, res) => {
