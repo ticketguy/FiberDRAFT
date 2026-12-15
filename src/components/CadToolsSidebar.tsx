@@ -107,9 +107,9 @@ export const CadToolsSidebar: React.FC<CadToolsSidebarProps> = ({
     : 0;
 
   return (
-    <aside className="workspace-drawer-panel w-[320px] max-w-[90vw] shrink-0 bg-[#f8fafc] dark:bg-[#0a101c] border-r border-slate-200/90 dark:border-slate-800/90 flex flex-col h-full overflow-hidden shadow-2xl shadow-slate-950/10 dark:shadow-black/40">
+    <aside className="workspace-drawer-panel w-[312px] max-w-[90vw] shrink-0 bg-white dark:bg-[#080808] border-r border-neutral-200 dark:border-neutral-800 flex flex-col h-full overflow-hidden shadow-2xl shadow-black/20 dark:shadow-black/70">
       {/* Header & Edit Mode Switch */}
-      <div className="workspace-panel-header px-4 py-3.5 border-b border-slate-200/80 dark:border-slate-800/90 shrink-0 bg-white/90 dark:bg-[#0d1422]">
+      <div className="workspace-panel-header px-4 py-3 border-b border-neutral-200 dark:border-neutral-800 shrink-0 bg-neutral-50/90 dark:bg-[#050505]">
         <div className="flex items-center justify-between gap-2">
           <div className="min-w-0">
             <div className="text-[10px] font-bold uppercase tracking-[0.16em] text-slate-500 dark:text-slate-400">

@@ -301,39 +301,45 @@ export const EngineeringRuleProfileEditor: React.FC<EngineeringRuleProfileEditor
   };
 
   return (
-    <section className="rounded-xl border border-amber-300/70 bg-amber-50/50 p-4 space-y-4">
+    <section className="rounded-2xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#0a0a0a] p-4 sm:p-5 space-y-4 text-neutral-900 dark:text-neutral-100">
       <div>
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-sm font-bold text-slate-900">Project Engineering Rule Profile</h3>
-          <span className="rounded bg-amber-100 px-2 py-1 text-[10px] font-semibold text-amber-900">
+          <h3 className="text-sm font-bold text-neutral-950 dark:text-white">Project Engineering Rule Profile</h3>
+          <span
+            className={`rounded-md px-2 py-1 text-[10px] font-semibold border ${
+              validation.valid
+                ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-300 border-emerald-200 dark:border-emerald-900'
+                : 'bg-amber-50 dark:bg-amber-950/50 text-amber-900 dark:text-amber-300 border-amber-200 dark:border-amber-900'
+            }`}
+          >
             {validation.valid ? "Approved parameters complete" : "Calculations blocked"}
           </span>
         </div>
-        <p className="mt-1 text-xs leading-relaxed text-slate-700">
+        <p className="mt-1 text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
           Values are not prefilled with industry guesses. Enter them from the project/operator documents or approve them explicitly as the responsible engineer. A profile revision is retained whenever it is saved.
         </p>
-        <p className="mt-1 text-[11px] text-slate-600">
+        <p className="mt-1 text-[11px] font-mono text-neutral-500 dark:text-neutral-400">
           Profile: {draft.name} · Revision {draft.version} · {draft.scope.region} · {draft.scope.stage}
         </p>
       </div>
 
       <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-        <label className="text-xs text-slate-700">
+        <label className="text-xs text-neutral-700 dark:text-neutral-300">
           Approval basis
-          <select className="mt-1 w-full rounded-md border border-slate-300 bg-white px-2 py-2" value={basis} onChange={(event) => setBasis(event.target.value as typeof basis)}>
+          <select className="mt-1 w-full rounded-lg border border-neutral-300 dark:border-neutral-800 bg-white dark:bg-black text-neutral-900 dark:text-white px-2.5 py-2 text-xs" value={basis} onChange={(event) => setBasis(event.target.value as typeof basis)}>
             <option value="engineer_approved">Engineer-approved project value</option>
             <option value="source_explicit">Explicitly stated in source document</option>
           </select>
         </label>
-        <label className="text-xs text-slate-700">
+        <label className="text-xs text-neutral-700 dark:text-neutral-300">
           Engineer / reviewer
-          <input className="mt-1 w-full rounded-md border border-slate-300 bg-white px-2 py-2" value={reviewer} onChange={(event) => setReviewer(event.target.value)} placeholder="Reviewer identity" />
+          <input className="mt-1 w-full rounded-lg border border-neutral-300 dark:border-neutral-800 bg-white dark:bg-black text-neutral-900 dark:text-white px-2.5 py-2 text-xs placeholder:text-neutral-500" value={reviewer} onChange={(event) => setReviewer(event.target.value)} placeholder="Reviewer identity" />
         </label>
         {basis === "source_explicit" && (
-          <div className="md:col-span-2 space-y-2 rounded-md border border-slate-200 bg-white p-3">
-            <label className="block text-xs text-slate-700">
+          <div className="md:col-span-2 space-y-2 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-neutral-50 dark:bg-[#050505] p-3">
+            <label className="block text-xs text-neutral-700 dark:text-neutral-300">
               Select a source from this project's uploaded-artifact registry
-              <select className="mt-1 w-full rounded-md border border-slate-300 bg-white px-2 py-2" value={sourceArtifactId} onChange={(event) => setSourceArtifactId(event.target.value)}>
+              <select className="mt-1 w-full rounded-lg border border-neutral-300 dark:border-neutral-800 bg-white dark:bg-black text-neutral-900 dark:text-white px-2.5 py-2 text-xs" value={sourceArtifactId} onChange={(event) => setSourceArtifactId(event.target.value)}>
                 <option value="">Choose an uploaded source…</option>
                 {sourceArtifacts.map((artifact) => (
                   <option key={artifact.id} value={artifact.id}>
@@ -343,30 +349,30 @@ export const EngineeringRuleProfileEditor: React.FC<EngineeringRuleProfileEditor
               </select>
             </label>
             {sourceArtifacts.length === 0 && (
-              <p className="text-[10px] text-amber-800">No classified source artifacts are registered for this project yet. Upload and classify the operator/project source files in Training Studio first.</p>
+              <p className="text-[10px] text-amber-800 dark:text-amber-300">No classified source artifacts are registered for this project yet. Upload and classify the operator/project source files in Training Studio first.</p>
             )}
             {sourceArtifactId && (
-              <p className="break-all text-[10px] text-slate-500">
+              <p className="break-all text-[10px] font-mono text-neutral-500 dark:text-neutral-400">
                 Registry ID: {sourceArtifacts.find((item) => item.id === sourceArtifactId)?.id} · SHA-256: {sourceArtifacts.find((item) => item.id === sourceArtifactId)?.sha256}
               </p>
             )}
           </div>
         )}
         {basis === "engineer_approved" && (
-          <label className="text-xs text-slate-700 md:col-span-2">
+          <label className="text-xs text-neutral-700 dark:text-neutral-300 md:col-span-2">
             Approval basis / engineering note
-            <textarea className="mt-1 w-full rounded-md border border-slate-300 bg-white px-2 py-2" rows={2} value={approvalNote} onChange={(event) => setApprovalNote(event.target.value)} placeholder="Identify the approved operator specification, project instruction or engineering decision." />
+            <textarea className="mt-1 w-full rounded-lg border border-neutral-300 dark:border-neutral-800 bg-white dark:bg-black text-neutral-900 dark:text-white px-2.5 py-2 text-xs placeholder:text-neutral-500" rows={2} value={approvalNote} onChange={(event) => setApprovalNote(event.target.value)} placeholder="Identify the approved operator specification, project instruction or engineering decision." />
           </label>
         )}
         {basis === "source_explicit" && (
-          <label className="text-xs text-slate-700 md:col-span-2">
+          <label className="text-xs text-neutral-700 dark:text-neutral-300 md:col-span-2">
             Review note (optional)
-            <textarea className="mt-1 w-full rounded-md border border-slate-300 bg-white px-2 py-2" rows={2} value={approvalNote} onChange={(event) => setApprovalNote(event.target.value)} placeholder="Optional context for the source values." />
+            <textarea className="mt-1 w-full rounded-lg border border-neutral-300 dark:border-neutral-800 bg-white dark:bg-black text-neutral-900 dark:text-white px-2.5 py-2 text-xs placeholder:text-neutral-500" rows={2} value={approvalNote} onChange={(event) => setApprovalNote(event.target.value)} placeholder="Optional context for the source values." />
           </label>
         )}
-        <label className="text-xs text-slate-700">
+        <label className="text-xs text-neutral-700 dark:text-neutral-300">
           Joint-box placement method
-          <select className="mt-1 w-full rounded-md border border-slate-300 bg-white px-2 py-2" value={draft.parameters.cable.jointPlacementMode.value ?? ""} onChange={(event) => setDraft((previous) => ({
+          <select className="mt-1 w-full rounded-lg border border-neutral-300 dark:border-neutral-800 bg-white dark:bg-black text-neutral-900 dark:text-white px-2.5 py-2 text-xs" value={draft.parameters.cable.jointPlacementMode.value ?? ""} onChange={(event) => setDraft((previous) => ({
             ...previous,
             parameters: {
               ...previous.parameters,
@@ -391,30 +397,30 @@ export const EngineeringRuleProfileEditor: React.FC<EngineeringRuleProfileEditor
       </div>
 
       {draft.parameters.cable.jointPlacementMode.value === "manual" && (
-        <div className="rounded-lg border border-slate-200 bg-white p-3 space-y-3">
+        <div className="rounded-xl border border-neutral-200 dark:border-neutral-800 bg-neutral-50 dark:bg-[#050505] p-3.5 space-y-3">
           <div>
-            <div className="text-xs font-semibold text-slate-900">Manual joint-box placement</div>
-            <p className="mt-1 text-[10px] text-slate-600">
+            <div className="text-xs font-semibold text-neutral-900 dark:text-white">Manual joint-box placement</div>
+            <p className="mt-1 text-[10px] text-neutral-600 dark:text-neutral-400">
               Select the exact chambers to use as joint boxes. Changing the selection returns it to candidate status. The selected IDs must be separately approved before cable/drum calculations can run.
             </p>
-            <div className="mt-1 text-[10px] text-slate-600">
-              Placement status: <strong>{pkg.manualJointPlacementDecision?.status ?? "not selected"}</strong>
+            <div className="mt-1 text-[10px] text-neutral-600 dark:text-neutral-400">
+              Placement status: <strong className="text-neutral-900 dark:text-white">{pkg.manualJointPlacementDecision?.status ?? "not selected"}</strong>
               {pkg.manualJointPlacementDecision?.approvedBy ? " · approved by " + pkg.manualJointPlacementDecision.approvedBy : ""}
             </div>
           </div>
           {pkg.nodes.length === 0 ? (
-            <p className="text-xs text-amber-800">Import and review the route chambers before selecting joint locations.</p>
+            <p className="text-xs text-amber-800 dark:text-amber-300">Import and review the route chambers before selecting joint locations.</p>
           ) : (
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 max-h-56 overflow-auto">
               {pkg.nodes.map((node) => (
-                <label key={node.id} className="flex items-center gap-2 rounded border border-slate-100 px-2 py-1.5 text-[11px] text-slate-700">
+                <label key={node.id} className="flex items-center gap-2 rounded-lg border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-black px-2.5 py-1.5 text-[11px] text-neutral-700 dark:text-neutral-200">
                   <input
                     type="checkbox"
                     checked={manualJointSelection.includes(node.id)}
                     onChange={(event) => updateManualJointSelection(node.id, event.target.checked)}
                   />
-                  <span className="font-mono">{node.id}</span>
-                  <span className="truncate text-slate-500">{node.roadName || node.nodeType}</span>
+                  <span className="font-mono font-semibold">{node.id}</span>
+                  <span className="truncate text-neutral-500 dark:text-neutral-400">{node.roadName || node.nodeType}</span>
                 </label>
               ))}
             </div>
@@ -423,7 +429,7 @@ export const EngineeringRuleProfileEditor: React.FC<EngineeringRuleProfileEditor
             type="button"
             disabled={!manualJointSelection.length || !reviewer.trim() || !approvalNote.trim()}
             onClick={approveManualJointPlacement}
-            className="rounded-md bg-slate-900 px-3 py-2 text-xs font-semibold text-white disabled:opacity-40"
+            className="rounded-lg bg-neutral-900 dark:bg-white px-3 py-2 text-xs font-semibold text-white dark:text-black hover:bg-neutral-800 dark:hover:bg-neutral-200 disabled:opacity-40 transition-colors"
           >
             Approve selected joint locations
           </button>
@@ -431,31 +437,31 @@ export const EngineeringRuleProfileEditor: React.FC<EngineeringRuleProfileEditor
       )}
 
       {GROUPS.map((group) => (
-        <details key={group} open={group === "construction"} className="rounded-lg border border-slate-200 bg-white px-3 py-2">
-          <summary className="cursor-pointer text-xs font-semibold text-slate-900">{GROUP_LABELS[group]}</summary>
+        <details key={group} open={group === "construction"} className="rounded-xl border border-neutral-200 dark:border-neutral-800 bg-neutral-50/70 dark:bg-[#050505] px-3.5 py-2.5">
+          <summary className="cursor-pointer text-xs font-semibold text-neutral-900 dark:text-white">{GROUP_LABELS[group]}</summary>
           <div className="mt-3 space-y-2">
             {RULE_FIELDS[group].map((field) => {
               const parameter = parameterAt(draft, group, field.key);
               const fieldPath = group + "." + field.key;
               return (
-                <div key={field.key} className="grid grid-cols-1 gap-2 border-b border-slate-100 pb-2 md:grid-cols-[minmax(180px,1fr)_140px_minmax(180px,1.2fr)] md:items-center">
+                <div key={field.key} className="grid grid-cols-1 gap-2 border-b border-neutral-200/70 dark:border-neutral-900 pb-2 md:grid-cols-[minmax(180px,1fr)_140px_minmax(180px,1.2fr)] md:items-center">
                   <div>
-                    <div className="text-[11px] font-medium text-slate-800">{field.label}</div>
-                    <div className="text-[10px] text-slate-500">{field.unit} · {parameter.status}</div>
+                    <div className="text-[11px] font-medium text-neutral-800 dark:text-neutral-200">{field.label}</div>
+                    <div className="text-[10px] font-mono text-neutral-500 dark:text-neutral-400">{field.unit} · {parameter.status}</div>
                   </div>
                   <input
                     type="number"
                     step="any"
                     value={parameter.value ?? ""}
                     onChange={(event) => editParameter(field, event.target.value)}
-                    className="w-full rounded-md border border-slate-300 px-2 py-1.5 text-xs tabular-nums"
+                    className="w-full rounded-lg border border-neutral-300 dark:border-neutral-800 bg-white dark:bg-black text-neutral-900 dark:text-white px-2.5 py-1.5 text-xs tabular-nums placeholder:text-neutral-500"
                     placeholder="Required value"
                   />
                   <input
                     type="text"
                     value={sourceRefs[fieldPath] ?? parameter.sourceEvidence[0]?.sourceRef ?? ""}
                     onChange={(event) => editSourceRef(field, event.target.value)}
-                    className="w-full rounded-md border border-slate-300 px-2 py-1.5 text-[10px]"
+                    className="w-full rounded-lg border border-neutral-300 dark:border-neutral-800 bg-white dark:bg-black text-neutral-900 dark:text-white px-2.5 py-1.5 text-[10px] placeholder:text-neutral-500"
                     placeholder={basis === "source_explicit" ? "Page / section / shape / record reference" : "Optional source note reference"}
                   />
                 </div>
@@ -466,19 +472,19 @@ export const EngineeringRuleProfileEditor: React.FC<EngineeringRuleProfileEditor
       ))}
 
       {!validation.valid && (
-        <div className="rounded-md border border-amber-200 bg-white p-3">
-          <div className="text-xs font-semibold text-slate-900">Outstanding profile requirements ({missingCount})</div>
-          <ul className="mt-2 max-h-44 space-y-1 overflow-auto text-[10px] text-slate-700">
+        <div className="rounded-xl border border-amber-200 dark:border-amber-900/70 bg-amber-50/50 dark:bg-amber-950/20 p-3">
+          <div className="text-xs font-semibold text-neutral-900 dark:text-amber-200">Outstanding profile requirements ({missingCount})</div>
+          <ul className="mt-2 max-h-44 space-y-1 overflow-auto text-[10px] text-neutral-700 dark:text-amber-200/80">
             {validation.issues.map((issue) => (
-              <li key={issue.parameterPath + issue.message}><strong>{issue.parameterPath}:</strong> {issue.message}</li>
+              <li key={issue.parameterPath + issue.message}><strong className="text-neutral-900 dark:text-amber-100">{issue.parameterPath}:</strong> {issue.message}</li>
             ))}
           </ul>
         </div>
       )}
 
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="text-[10px] text-slate-500">Saving creates a new immutable profile revision. Candidate values do not authorize calculations.</div>
-        <button type="button" onClick={saveProfileRevision} className="rounded-md bg-slate-900 px-3 py-2 text-xs font-semibold text-white">
+      <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+        <div className="text-[10px] text-neutral-500 dark:text-neutral-400">Saving creates a new immutable profile revision. Candidate values do not authorize calculations.</div>
+        <button type="button" onClick={saveProfileRevision} className="rounded-lg bg-blue-600 hover:bg-blue-500 px-3.5 py-2 text-xs font-semibold text-white transition-colors">
           Save rule profile revision
         </button>
       </div>

@@ -417,7 +417,7 @@ export const TitleBlockSvg: React.FC<TitleBlockProps> = ({
 };
 
 /**
- * Dynamically rotated North Compass Arrow (matching Umuahia, Kwale, Oko, and Legend row 64)
+ * Dynamically rotated North Compass Arrow (matching architectural CAD drafting standard)
  */
 export const NorthCompassSvg: React.FC<{ x: number; y: number; rotationDeg?: number }> = ({
   x,
@@ -425,201 +425,218 @@ export const NorthCompassSvg: React.FC<{ x: number; y: number; rotationDeg?: num
   rotationDeg = 0,
 }) => (
   <g transform={`translate(${x}, ${y}) rotate(${rotationDeg})`}>
+    <circle cx={0} cy={-2} r={24} fill="#ffffff" fillOpacity={0.85} stroke="#cbd5e1" strokeWidth={1} strokeDasharray="3 2" />
+    <line x1={-28} y1={-2} x2={-20} y2={-2} stroke="#94a3b8" strokeWidth={1} />
+    <line x1={20} y1={-2} x2={28} y2={-2} stroke="#94a3b8" strokeWidth={1} />
+    <line x1={0} y1={22} x2={0} y2={28} stroke="#94a3b8" strokeWidth={1} />
     <text
       x={0}
-      y={-34}
+      y={-31}
       textAnchor="middle"
-      fontSize={14}
+      fontSize={13.5}
       fontWeight={800}
       fill="#be185d"
       fontFamily="Plus Jakarta Sans, sans-serif"
     >
       N
     </text>
-    <polygon points="0,-28 -11,22 0,13" fill="#be185d" stroke="#831843" strokeWidth={0.8} />
-    <polygon points="0,-28 11,22 0,13" fill="#f472b6" stroke="#831843" strokeWidth={0.8} />
-    <circle cx={0} cy={13} r={2.2} fill="#ffffff" stroke="#831843" strokeWidth={0.8} />
+    <polygon points="0,-24 -10,18 0,10" fill="#be185d" stroke="#831843" strokeWidth={0.8} />
+    <polygon points="0,-24 10,18 0,10" fill="#f472b6" stroke="#831843" strokeWidth={0.8} />
+    <circle cx={0} cy={10} r={2.2} fill="#ffffff" stroke="#831843" strokeWidth={0.8} />
   </g>
 );
 
 /**
- * Standard Trench Cross-Section Inset (R1: 300mm wide x >=900mm deep, Warning Tape, HDPE, FOC)
+ * Standard Trench Cross-Section Inset (R1: scoped pattern IDs for multi-page PDF printing)
  */
 export const TrenchCrossSectionInset: React.FC<{
   x: number;
   y: number;
   depthMm?: number;
   widthMm?: number;
-}> = ({ x, y, depthMm = 900, widthMm = 300 }) => (
-  <g transform={`translate(${x}, ${y})`}>
-    <defs>
-      <pattern id="soilHatch" width="8" height="8" patternUnits="userSpaceOnUse">
-        <rect width="8" height="8" fill="#1e293b" />
-        <circle cx="2" cy="2" r="0.9" fill="#94a3b8" />
-        <circle cx="6" cy="5" r="0.8" fill="#cbd5e1" />
-        <circle cx="3" cy="7" r="0.7" fill="#64748b" />
-      </pattern>
-    </defs>
+}> = ({ x, y, depthMm, widthMm }) => {
+  const uid = React.useId().replace(/[^a-zA-Z0-9_-]/g, '');
+  const hatchId = `soilHatch-${uid}`;
+  const widthLabel = typeof widthMm === 'number' && widthMm > 0 ? String(widthMm) : 'TBC';
+  const depthLabel = typeof depthMm === 'number' && depthMm > 0 ? `≥${depthMm}` : 'TBC';
 
-    <line x1={32} y1={24} x2={176} y2={24} stroke="#0f172a" strokeWidth={1.6} />
-    {[38, 48, 58, 150, 160, 170].map((gx) => (
-      <line key={gx} x1={gx} y1={24} x2={gx - 5} y2={30} stroke="#0f172a" strokeWidth={1} />
-    ))}
+  return (
+    <g transform={`translate(${x}, ${y})`}>
+      <defs>
+        <pattern id={hatchId} width="8" height="8" patternUnits="userSpaceOnUse">
+          <rect width="8" height="8" fill="#1e293b" />
+          <circle cx="2" cy="2" r="0.9" fill="#94a3b8" />
+          <circle cx="6" cy="5" r="0.8" fill="#cbd5e1" />
+          <circle cx="3" cy="7" r="0.7" fill="#64748b" />
+        </pattern>
+      </defs>
 
-    <line x1={68} y1={14} x2={140} y2={14} stroke="#0f172a" strokeWidth={1} />
-    <line x1={68} y1={9} x2={68} y2={21} stroke="#0f172a" strokeWidth={1} />
-    <line x1={140} y1={9} x2={140} y2={21} stroke="#0f172a" strokeWidth={1} />
-    <text x={104} y={11} textAnchor="middle" fontSize={10} fontWeight={700} fontFamily="JetBrains Mono, monospace">
-      {widthMm}
-    </text>
+      <line x1={32} y1={24} x2={176} y2={24} stroke="#0f172a" strokeWidth={1.6} />
+      {[38, 48, 58, 150, 160, 170].map((gx) => (
+        <line key={gx} x1={gx} y1={24} x2={gx - 5} y2={30} stroke="#0f172a" strokeWidth={1} />
+      ))}
 
-    <rect x={68} y={24} width={72} height={154} fill="url(#soilHatch)" stroke="#0f172a" strokeWidth={1.4} />
+      <line x1={68} y1={14} x2={140} y2={14} stroke="#0f172a" strokeWidth={1} />
+      <line x1={68} y1={9} x2={68} y2={21} stroke="#0f172a" strokeWidth={1} />
+      <line x1={140} y1={9} x2={140} y2={21} stroke="#0f172a" strokeWidth={1} />
+      <text x={104} y={11} textAnchor="middle" fontSize={10} fontWeight={700} fontFamily="JetBrains Mono, monospace">
+        {widthLabel}
+      </text>
 
-    <rect x={70} y={64} width={68} height={6} fill="#FACC15" stroke="#0f172a" strokeWidth={0.8} />
-    <line x1={138} y1={67} x2={162} y2={58} stroke="#0f172a" strokeWidth={1} />
-    <text x={165} y={61} fontSize={9.5} fontWeight={700} fill="#0f172a">
-      Warning Tape
-    </text>
+      <rect x={68} y={24} width={72} height={154} fill={`url(#${hatchId})`} stroke="#0f172a" strokeWidth={1.4} />
 
-    <line x1={140} y1={100} x2={162} y2={96} stroke="#0f172a" strokeWidth={1} />
-    <text x={165} y={99} fontSize={9.5} fontWeight={600} fill="#0f172a">
-      Extracted Materials
-    </text>
+      <rect x={70} y={64} width={68} height={6} fill="#FACC15" stroke="#0f172a" strokeWidth={0.8} />
+      <line x1={138} y1={67} x2={162} y2={58} stroke="#0f172a" strokeWidth={1} />
+      <text x={165} y={61} fontSize={9.5} fontWeight={700} fill="#0f172a">
+        Warning Tape
+      </text>
 
-    <circle cx={104} cy={166} r={9} fill="#ffffff" stroke="#0f172a" strokeWidth={1.6} />
-    <circle cx={104} cy={166} r={3.5} fill="#0f172a" />
+      <line x1={140} y1={100} x2={162} y2={96} stroke="#0f172a" strokeWidth={1} />
+      <text x={165} y={99} fontSize={9.5} fontWeight={600} fill="#0f172a">
+        Extracted Materials
+      </text>
 
-    <line x1={52} y1={24} x2={52} y2={178} stroke="#0f172a" strokeWidth={1} />
-    <line x1={46} y1={67} x2={58} y2={67} stroke="#0f172a" strokeWidth={1} />
-    <line x1={46} y1={178} x2={58} y2={178} stroke="#0f172a" strokeWidth={1} />
-    <text
-      x={44}
-      y={48}
-      textAnchor="middle"
-      fontSize={9}
-      fontWeight={700}
-      transform="rotate(-90 44 48)"
-      fontFamily="JetBrains Mono, monospace"
-    >
-      300
-    </text>
-    <text
-      x={44}
-      y={128}
-      textAnchor="middle"
-      fontSize={9}
-      fontWeight={700}
-      transform="rotate(-90 44 128)"
-      fontFamily="JetBrains Mono, monospace"
-    >
-      &ge;{depthMm}
-    </text>
+      <circle cx={104} cy={166} r={9} fill="#ffffff" stroke="#0f172a" strokeWidth={1.6} />
+      <circle cx={104} cy={166} r={3.5} fill="#dc2626" />
 
-    <line x1={96} y1={162} x2={34} y2={156} stroke="#0f172a" strokeWidth={1} />
-    <text x={8} y={158} fontSize={10} fontWeight={700} fill="#0f172a">
-      HDPE
-    </text>
-    <line x1={101} y1={169} x2={34} y2={174} stroke="#0f172a" strokeWidth={1} />
-    <text x={8} y={176} fontSize={10} fontWeight={700} fill="#0f172a">
-      FOC
-    </text>
+      <line x1={52} y1={24} x2={52} y2={178} stroke="#0f172a" strokeWidth={1} />
+      <line x1={46} y1={67} x2={58} y2={67} stroke="#0f172a" strokeWidth={1} />
+      <line x1={46} y1={178} x2={58} y2={178} stroke="#0f172a" strokeWidth={1} />
+      <text
+        x={44}
+        y={48}
+        textAnchor="middle"
+        fontSize={9}
+        fontWeight={700}
+        transform="rotate(-90 44 48)"
+        fontFamily="JetBrains Mono, monospace"
+      >
+        300
+      </text>
+      <text
+        x={44}
+        y={128}
+        textAnchor="middle"
+        fontSize={9}
+        fontWeight={700}
+        transform="rotate(-90 44 128)"
+        fontFamily="JetBrains Mono, monospace"
+      >
+        {depthLabel}
+      </text>
 
-    <line x1={68} y1={188} x2={140} y2={188} stroke="#0f172a" strokeWidth={1} />
-    <text x={104} y={199} textAnchor="middle" fontSize={10} fontWeight={700} fontFamily="JetBrains Mono, monospace">
-      {widthMm}
-    </text>
-    <text x={104} y={213} textAnchor="middle" fontSize={10.5} fontWeight={800} fill="#0f172a">
-      R1
-    </text>
-    <line x1={94} y1={216} x2={114} y2={216} stroke="#0f172a" strokeWidth={1.6} />
-  </g>
-);
+      <line x1={96} y1={162} x2={34} y2={156} stroke="#0f172a" strokeWidth={1} />
+      <text x={8} y={158} fontSize={10} fontWeight={700} fill="#0f172a">
+        HDPE
+      </text>
+      <line x1={101} y1={169} x2={34} y2={174} stroke="#0f172a" strokeWidth={1} />
+      <text x={8} y={176} fontSize={10} fontWeight={700} fill="#dc2626">
+        FOC
+      </text>
+
+      <line x1={68} y1={188} x2={140} y2={188} stroke="#0f172a" strokeWidth={1} />
+      <text x={104} y={199} textAnchor="middle" fontSize={10} fontWeight={700} fontFamily="JetBrains Mono, monospace">
+        {widthLabel}
+      </text>
+      <text x={104} y={213} textAnchor="middle" fontSize={10.5} fontWeight={800} fill="#0f172a">
+        R1
+      </text>
+      <line x1={94} y1={216} x2={114} y2={216} stroke="#0f172a" strokeWidth={1.6} />
+    </g>
+  );
+};
 
 /**
- * Road Crossing by Thrust Boring Cross-Section Inset (Figure 1)
+ * Road Crossing by Thrust Boring Cross-Section Inset (Figure 1, scoped pattern IDs)
  */
-export const ThrustBoringInset: React.FC<{ x: number; y: number }> = ({ x, y }) => (
-  <g transform={`translate(${x}, ${y})`}>
-    <defs>
-      <pattern id="roadGravel" width="10" height="10" patternUnits="userSpaceOnUse">
-        <rect width="10" height="10" fill="#f8fafc" />
-        <circle cx="2" cy="3" r="0.9" fill="#475569" />
-        <circle cx="7" cy="2" r="0.7" fill="#64748b" />
-        <circle cx="5" cy="7" r="1" fill="#334155" />
-        <circle cx="9" cy="8" r="0.7" fill="#475569" />
-      </pattern>
-    </defs>
+export const ThrustBoringInset: React.FC<{ x: number; y: number }> = ({ x, y }) => {
+  const uid = React.useId().replace(/[^a-zA-Z0-9_-]/g, '');
+  const gravelId = `roadGravel-${uid}`;
 
-    <rect x={82} y={18} width={118} height={15} fill="url(#roadGravel)" stroke="#0f172a" strokeWidth={1.2} />
-    <line x1={120} y1={18} x2={98} y2={8} stroke="#0f172a" strokeWidth={1} />
-    <text x={42} y={11} fontSize={9.5} fontWeight={700} fill="#0f172a">
-      Road Surface
-    </text>
+  return (
+    <g transform={`translate(${x}, ${y})`}>
+      <defs>
+        <pattern id={gravelId} width="10" height="10" patternUnits="userSpaceOnUse">
+          <rect width="10" height="10" fill="#f8fafc" />
+          <circle cx="2" cy="3" r="0.9" fill="#475569" />
+          <circle cx="7" cy="2" r="0.7" fill="#64748b" />
+          <circle cx="5" cy="7" r="1" fill="#334155" />
+          <circle cx="9" cy="8" r="0.7" fill="#475569" />
+        </pattern>
+      </defs>
 
-    <rect x={110} y={33} width={62} height={126} fill="url(#roadGravel)" stroke="#0f172a" strokeWidth={1.2} />
-    <line x1={110} y1={62} x2={86} y2={58} stroke="#0f172a" strokeWidth={1} />
-    <text x={64} y={61} fontSize={9.5} fontWeight={700} fill="#0f172a">
-      Soil
-    </text>
+      <rect x={82} y={18} width={118} height={15} fill={`url(#${gravelId})`} stroke="#0f172a" strokeWidth={1.2} />
+      <line x1={120} y1={18} x2={98} y2={8} stroke="#0f172a" strokeWidth={1} />
+      <text x={42} y={11} fontSize={9.5} fontWeight={700} fill="#0f172a">
+        Road Surface
+      </text>
 
-    <circle cx={141} cy={142} r={14} fill="#ffffff" stroke="#0f172a" strokeWidth={1.6} />
-    <circle cx={136} cy={143} r={4.5} fill="#e2e8f0" stroke="#0f172a" strokeWidth={1.2} />
-    <circle cx={146} cy={143} r={4.5} fill="#e2e8f0" stroke="#0f172a" strokeWidth={1.2} />
-    <circle cx={141} cy={136} r={4.2} fill="#e2e8f0" stroke="#0f172a" strokeWidth={1.2} />
+      <rect x={110} y={33} width={62} height={126} fill={`url(#${gravelId})`} stroke="#0f172a" strokeWidth={1.2} />
+      <line x1={110} y1={62} x2={86} y2={58} stroke="#0f172a" strokeWidth={1} />
+      <text x={64} y={61} fontSize={9.5} fontWeight={700} fill="#0f172a">
+        Soil
+      </text>
 
-    <line x1={128} y1={138} x2={88} y2={92} stroke="#0f172a" strokeWidth={1} />
-    <text x={14} y={95} fontSize={9.5} fontWeight={700} fill="#0f172a">
-      Ø110mm Steel pipe
-    </text>
+      <circle cx={141} cy={142} r={14} fill="#ffffff" stroke="#0f172a" strokeWidth={1.6} />
+      <circle cx={136} cy={143} r={4.5} fill="#e2e8f0" stroke="#0f172a" strokeWidth={1.2} />
+      <circle cx={146} cy={143} r={4.5} fill="#e2e8f0" stroke="#0f172a" strokeWidth={1.2} />
+      <circle cx={141} cy={136} r={4.2} fill="#e2e8f0" stroke="#0f172a" strokeWidth={1.2} />
+      <circle cx={141} cy={136} r={1.6} fill="#dc2626" />
 
-    <line x1={133} y1={144} x2={90} y2={132} stroke="#0f172a" strokeWidth={1} />
-    <text x={62} y={135} fontSize={9.5} fontWeight={700} fill="#0f172a">
-      HDPE
-    </text>
+      <line x1={128} y1={138} x2={88} y2={92} stroke="#0f172a" strokeWidth={1} />
+      <text x={14} y={95} fontSize={9.5} fontWeight={700} fill="#0f172a">
+        Ø110mm Steel pipe
+      </text>
 
-    <line x1={137} y1={148} x2={90} y2={149} stroke="#0f172a" strokeWidth={1} />
-    <text x={66} y={152} fontSize={9.5} fontWeight={700} fill="#0f172a">
-      FOC
-    </text>
+      <line x1={133} y1={144} x2={90} y2={132} stroke="#0f172a" strokeWidth={1} />
+      <text x={62} y={135} fontSize={9.5} fontWeight={700} fill="#0f172a">
+        HDPE
+      </text>
 
-    <line x1={206} y1={18} x2={206} y2={159} stroke="#0f172a" strokeWidth={1} />
-    <line x1={200} y1={18} x2={212} y2={18} stroke="#0f172a" strokeWidth={1} />
-    <line x1={200} y1={128} x2={212} y2={128} stroke="#0f172a" strokeWidth={1} />
-    <line x1={200} y1={159} x2={212} y2={159} stroke="#0f172a" strokeWidth={1} />
-    <text
-      x={216}
-      y={78}
-      textAnchor="middle"
-      fontSize={9}
-      fontWeight={700}
-      transform="rotate(-90 216 78)"
-      fontFamily="JetBrains Mono, monospace"
-    >
-      1500
-    </text>
-    <text
-      x={216}
-      y={145}
-      textAnchor="middle"
-      fontSize={9}
-      fontWeight={700}
-      transform="rotate(-90 216 145)"
-      fontFamily="JetBrains Mono, monospace"
-    >
-      110
-    </text>
+      <line x1={137} y1={148} x2={90} y2={149} stroke="#0f172a" strokeWidth={1} />
+      <text x={66} y={152} fontSize={9.5} fontWeight={700} fill="#dc2626">
+        FOC
+      </text>
 
-    <text x={141} y={172} textAnchor="middle" fontSize={9.5} fontWeight={700} fontFamily="JetBrains Mono, monospace">
-      300
-    </text>
-    <text x={141} y={187} textAnchor="middle" fontSize={9.5} fontWeight={700} fill="#0f172a">
-      Cross Section of
-    </text>
-    <text x={141} y={199} textAnchor="middle" fontSize={9.5} fontWeight={700} fill="#0f172a">
-      Road by Thrust boring (Figure 1)
-    </text>
-  </g>
-);
+      <line x1={206} y1={18} x2={206} y2={159} stroke="#0f172a" strokeWidth={1} />
+      <line x1={200} y1={18} x2={212} y2={18} stroke="#0f172a" strokeWidth={1} />
+      <line x1={200} y1={128} x2={212} y2={128} stroke="#0f172a" strokeWidth={1} />
+      <line x1={200} y1={159} x2={212} y2={159} stroke="#0f172a" strokeWidth={1} />
+      <text
+        x={216}
+        y={78}
+        textAnchor="middle"
+        fontSize={9}
+        fontWeight={700}
+        transform="rotate(-90 216 78)"
+        fontFamily="JetBrains Mono, monospace"
+      >
+        1500
+      </text>
+      <text
+        x={216}
+        y={145}
+        textAnchor="middle"
+        fontSize={9}
+        fontWeight={700}
+        transform="rotate(-90 216 145)"
+        fontFamily="JetBrains Mono, monospace"
+      >
+        110
+      </text>
+
+      <text x={141} y={172} textAnchor="middle" fontSize={9.5} fontWeight={700} fontFamily="JetBrains Mono, monospace">
+        300
+      </text>
+      <text x={141} y={187} textAnchor="middle" fontSize={9.5} fontWeight={700} fill="#0f172a">
+        Cross Section of
+      </text>
+      <text x={141} y={199} textAnchor="middle" fontSize={9.5} fontWeight={700} fill="#0f172a">
+        Road by Thrust boring (Figure 1)
+      </text>
+    </g>
+  );
+};
 
 /**
  * Highway Long-Haul Longitudinal Road-Crossing Profile (Umuahia & Kwale PDFs)

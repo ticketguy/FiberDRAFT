@@ -22,9 +22,7 @@ import {
   TitleBlockStyle,
 } from '../types/engineering';
 import { parseKmzOrKmlFile, parseKmlString, SAMPLE_ENUGU_HLD_KML } from '../lib/kmzParser';
-import { REFERENCE_BLUEPRINTS } from '../data/referenceCorpus';
-import {
-} from '../lib/ospEngineering';
+import { ManagedReferenceRecord } from '../lib/referenceLibrary';
 
 export interface TemplateStylePatch {
   titleBlockStyle?: TitleBlockStyle;
@@ -73,6 +71,8 @@ interface AiDirectorPanelProps {
   onDeleteSavedProject: (projectId: string) => void;
   onChangeStage: (stage: DesignStage) => void;
   onUpdateTemplateStyle: (patch: TemplateStylePatch) => void;
+  managedReferences?: ManagedReferenceRecord[];
+  onClearActiveKmz?: () => void;
   onClose?: () => void;
 }
 
@@ -100,6 +100,8 @@ export const AiDirectorPanel: React.FC<AiDirectorPanelProps> = ({
   onDeleteSavedProject,
   onChangeStage,
   onUpdateTemplateStyle,
+  managedReferences,
+  onClearActiveKmz,
   onClose,
 }) => {
   const [activeMode, setActiveMode] = useState<'director' | 'kmz'>('director');
@@ -122,7 +124,11 @@ export const AiDirectorPanel: React.FC<AiDirectorPanelProps> = ({
   const [designBrief, setDesignBrief] = useState<string>('');
   const [isDragOver, setIsDragOver] = useState(false);
 
-  const loadableRefs = REFERENCE_BLUEPRINTS.filter((b) => Boolean(b.loadablePackage));
+  const loadableRefs = (managedReferences ?? []).map((r) => ({
+    id: r.id,
+    name: r.name,
+    loadablePackage: r.pkg,
+  }));
 
   const handleFileSelected = async (file: File) => {
     setParseError(null);
@@ -186,17 +192,17 @@ export const AiDirectorPanel: React.FC<AiDirectorPanelProps> = ({
   const currentDraftingStyle: DraftingStyle = pkg.meta.draftingStyle || 'VECTOR_URBAN';
 
   return (
-    <aside className="workspace-drawer-panel w-[368px] sm:w-[392px] max-w-[92vw] shrink-0 bg-[#f8fafc] dark:bg-[#0a101c] border-l border-slate-200/90 dark:border-slate-800/90 flex flex-col h-full overflow-hidden no-print shadow-2xl shadow-slate-950/10 dark:shadow-black/40">
+    <aside className="workspace-drawer-panel w-[356px] sm:w-[384px] max-w-[92vw] shrink-0 bg-white dark:bg-[#080808] border-l border-neutral-200 dark:border-neutral-800 flex flex-col h-full overflow-hidden no-print shadow-2xl shadow-black/20 dark:shadow-black/70">
       {/* Mode Switch Header */}
-      <div className="p-3.5 border-b border-slate-200 dark:border-slate-800/90 shrink-0 flex items-center gap-2 bg-white/90 dark:bg-[#0d1422]">
-        <div className="grid grid-cols-2 flex-1 p-0.5 bg-slate-100 dark:bg-slate-950 rounded-md border border-slate-200 dark:border-slate-800">
+      <div className="p-3 border-b border-neutral-200 dark:border-neutral-800 shrink-0 flex items-center gap-2 bg-neutral-50/90 dark:bg-[#050505]">
+        <div className="grid grid-cols-2 flex-1 p-0.5 bg-neutral-200/70 dark:bg-neutral-900 rounded-lg border border-neutral-200 dark:border-neutral-800">
           <button
             type="button"
             onClick={() => setActiveMode('director')}
-            className={`px-2 py-1.5 text-xs font-semibold rounded transition-colors whitespace-nowrap ${
+            className={`px-2 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
               activeMode === 'director'
-                ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
-                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                ? 'bg-white dark:bg-neutral-800 text-neutral-950 dark:text-white shadow-xs'
+                : 'text-neutral-600 dark:text-neutral-400 hover:text-neutral-950 dark:hover:text-white'
             }`}
           >
             AI Director
@@ -280,18 +286,31 @@ export const AiDirectorPanel: React.FC<AiDirectorPanelProps> = ({
 
             {/* Per-Project Custom Profile (No fixed MTN/ICHIEM lock!) */}
             <div className="border-t border-slate-200 dark:border-slate-800 pt-3.5 space-y-2.5">
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-semibold text-slate-800 dark:text-slate-200">
                   Active Project Profile
                 </span>
-                <button
-                  type="button"
-                  onClick={onSaveProjectSnapshot}
-                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-700 dark:text-sky-400 hover:underline"
-                >
-                  <Save className="w-3 h-3" />
-                  Save Snapshot
-                </button>
+                <div className="flex items-center gap-2.5">
+                  {onClearActiveKmz && (pkg.nodes.length > 0 || pkg.polyline.length > 0) && (
+                    <button
+                      type="button"
+                      onClick={onClearActiveKmz}
+                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-rose-600 dark:text-rose-400 hover:underline"
+                      title="Remove loaded KMZ route geometry from this project tab"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                      Clear KMZ
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={onSaveProjectSnapshot}
+                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-700 dark:text-sky-400 hover:underline"
+                  >
+                    <Save className="w-3 h-3" />
+                    Save
+                  </button>
+                </div>
               </div>
 
               <div className="grid grid-cols-2 gap-2">
@@ -419,7 +438,11 @@ export const AiDirectorPanel: React.FC<AiDirectorPanelProps> = ({
                     }}
                     className="w-full px-2 py-1.5 text-[11px] bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-blue-500"
                   >
-                    <option value="">Active Custom Project</option>
+                    <option value="">
+                      {loadableRefs.length === 0
+                        ? 'No references uploaded yet'
+                        : 'Active Custom Project'}
+                    </option>
                     {loadableRefs.map((bp) => (
                       <option key={bp.id} value={bp.loadablePackage!.id}>
                         Ref: {bp.name.split('—')[1]?.trim() || bp.name}
@@ -609,7 +632,7 @@ export const AiDirectorPanel: React.FC<AiDirectorPanelProps> = ({
                 }}
               />
               {parsedKmz ? (
-                <div className="space-y-1">
+                <div className="space-y-1.5">
                   <FileUp className="w-5 h-5 text-blue-600 dark:text-sky-400 mx-auto" />
                   <div className="text-xs font-semibold text-slate-900 dark:text-white truncate">
                     {parsedKmz.fileName}
@@ -626,6 +649,20 @@ export const AiDirectorPanel: React.FC<AiDirectorPanelProps> = ({
                     {parsedKmz.disconnectedRouteCount > 0
                       ? ` · ${parsedKmz.disconnectedRouteCount} disconnected`
                       : ''}
+                  </div>
+                  <div className="pt-1 flex items-center justify-center">
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setParsedKmz(null);
+                        setParseError(null);
+                      }}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-semibold text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-900 hover:bg-rose-100 dark:hover:bg-rose-900/60 transition-colors"
+                    >
+                      <X className="w-3 h-3" />
+                      Remove KMZ
+                    </button>
                   </div>
                 </div>
               ) : (

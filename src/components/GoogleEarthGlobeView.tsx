@@ -36,7 +36,6 @@ import {
   RouteLandmark,
   SavedProjectRecord,
 } from '../types/engineering';
-import { REFERENCE_BLUEPRINTS } from '../data/referenceCorpus';
 import { parseKmzOrKmlFile } from '../lib/kmzParser';
 
 // Explicitly bind MapLibre GL v6 worker URL so Vite dev & production builds never fail to load the worker.
@@ -354,14 +353,7 @@ export const GoogleEarthGlobeView: React.FC<GoogleEarthGlobeViewProps> = ({
       `${pkg.meta.fibreCode || pkg.meta.projectTitle}${pkg.sourceFileName ? ` · ${pkg.sourceFileName}` : ' (Active)'}`
     );
 
-    // 2. All built-in already-designed fiber projects
-    for (const bp of REFERENCE_BLUEPRINTS) {
-      if (bp.loadablePackage) {
-        addPkgLayer(bp.loadablePackage, false, bp.name);
-      }
-    }
-
-    // 3. Any user-saved projects in local workspace
+    // 2. Any user-saved projects in local workspace
     for (const saved of savedProjects) {
       addPkgLayer(saved.pkg, false, saved.projectTitle);
     }

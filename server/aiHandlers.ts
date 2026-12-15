@@ -116,6 +116,7 @@ STRICT DATA-FIRST RULES (MANDATORY):
 4. Preserve custom client/contractor names in baselinePackage.meta — NEVER force MTN, Bayobab, or ICHIEM names onto custom projects.
 5. Group nodes cleanly into 2 to 4 chambers per Strip Map sheet.
 6. Flag genuine engineering QA gaps (missing road names, missing landmarks, long spans, missing approvals).
+7. Populate modelUnderstanding (2-4 sentences explaining how you interpreted the corridor topology, KMZ geometry, sites, and brief) and designDecisions (3-6 concrete engineering rationale bullets explaining why you grouped sheets, allocated joint boxes, classified crossings, and structured the package).
 Keep aiSummary crisp and practical in 2-3 sentences.`;
 
   const response = await ai.models.generateContent({
@@ -128,6 +129,11 @@ Keep aiSummary crisp and practical in 2-3 sentences.`;
         type: Type.OBJECT,
         properties: {
           aiSummary: { type: Type.STRING },
+          modelUnderstanding: { type: Type.STRING },
+          designDecisions: {
+            type: Type.ARRAY,
+            items: { type: Type.STRING },
+          },
           projectTitle: { type: Type.STRING },
           region: { type: Type.STRING },
           fibreCode: { type: Type.STRING },
@@ -205,6 +211,8 @@ Keep aiSummary crisp and practical in 2-3 sentences.`;
         },
         required: [
           'aiSummary',
+          'modelUnderstanding',
+          'designDecisions',
           'projectTitle',
           'region',
           'fibreCode',
@@ -275,7 +283,8 @@ Rules:
 - NEVER invent a landmark or road name. Only populate addLandmarks if the engineer explicitly named a place in their instruction.
 - Only change fields relevant to the instruction. Leave optional arrays empty when unchanged.
 - Do not switch client branding unless explicitly asked.
-- Always write a clear 1-2 sentence changeSummary confirming what was updated.`;
+- Always write a clear 1-2 sentence changeSummary confirming what was updated.
+- Always populate modelUnderstanding (1-3 sentences explaining how you understood the engineer's request in the context of the active design) and designDecisions (2-5 concise bullets describing the exact design changes chosen and why).`;
 
   const response = await ai.models.generateContent({
     model: activeModel,
@@ -287,6 +296,11 @@ Rules:
         type: Type.OBJECT,
         properties: {
           changeSummary: { type: Type.STRING },
+          modelUnderstanding: { type: Type.STRING },
+          designDecisions: {
+            type: Type.ARRAY,
+            items: { type: Type.STRING },
+          },
           resolveAllQaIssues: { type: Type.BOOLEAN },
           recalculateChainage: { type: Type.BOOLEAN },
           fixDuplicateIds: { type: Type.BOOLEAN },
@@ -359,7 +373,7 @@ Rules:
             },
           },
         },
-        required: ['changeSummary'],
+        required: ['changeSummary', 'modelUnderstanding', 'designDecisions'],
       },
     },
   });

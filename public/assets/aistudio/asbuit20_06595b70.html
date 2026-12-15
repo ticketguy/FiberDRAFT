@@ -1,0 +1,1579 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<title>BAYOBAB 2025 MTNN FTTS AS-BUILT DESIGN — T4374 TO IM0403 TO T4582 (20 PAGES)</title>
+<style>
+  @page { size: A4 landscape; margin: 0; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 58px 0 32px;
+    background: #525659;
+    font-family: Calibri, "Segoe UI", Arial, Helvetica, sans-serif;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 18px;
+  }
+  .toolbar {
+    position: fixed;
+    top: 0; left: 0; right: 0;
+    height: 48px;
+    background: #1f2937;
+    color: #fff;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 20px;
+    z-index: 999;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.35);
+    font-size: 13px;
+  }
+  .toolbar-actions { display: flex; gap: 10px; align-items: center; }
+  .btn {
+    border: none;
+    border-radius: 4px;
+    padding: 7px 14px;
+    font-weight: 700;
+    cursor: pointer;
+    font-size: 12.5px;
+  }
+  .btn-green { background: #10b981; color: #fff; }
+  .btn-green:hover { background: #059669; }
+  .btn-yellow { background: #ffcc00; color: #111; }
+  .btn-yellow:hover { background: #eab308; }
+  .sheet {
+    width: 297mm;
+    height: 210mm;
+    background: #ffffff;
+    box-shadow: 0 4px 18px rgba(0,0,0,0.45);
+    page-break-after: always;
+    break-after: page;
+    position: relative;
+    overflow: hidden;
+  }
+  .sheet:last-child { page-break-after: auto; break-after: auto; }
+  svg.page-svg { width: 100%; height: 100%; display: block; }
+  .kmz-trigger { cursor: pointer; }
+  @media print {
+    body { background: #fff; padding: 0; gap: 0; }
+    .toolbar, .no-print { display: none !important; }
+    .sheet { box-shadow: none; margin: 0; width: 297mm; height: 210mm; }
+  }
+</style>
+</head>
+<body>
+
+<div class="toolbar">
+  <div><strong>MTN / Bayobab FTTS As-Built Pack</strong> — Okigwe Route (20 Pages • 52 MHs • 13 Joint Boxes • 37,269m)</div>
+  <div class="toolbar-actions">
+    <input type="file" id="kmzFileInput" accept="image/*" style="display:none" />
+    <button class="btn btn-green" onclick="document.getElementById('kmzFileInput').click()">Load Page 3 KMZ Image</button>
+    <button class="btn btn-yellow" onclick="window.print()">Print / Save Full 20-Page PDF</button>
+  </div>
+</div>
+
+<!-- Shared Reusable SVG Definitions -->
+<svg width="0" height="0" style="position:absolute">
+  <defs>
+    <pattern id="bldgHatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+      <rect width="6" height="6" fill="#e8e8e8" />
+      <line x1="0" y1="0" x2="0" y2="6" stroke="#666" stroke-width="1.3" />
+    </pattern>
+    <pattern id="soilDots" width="12" height="12" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="3" r="0.9" fill="#222"/><circle cx="8" cy="2" r="0.7" fill="#444"/>
+      <circle cx="5" cy="7" r="1.0" fill="#111"/><circle cx="10" cy="9" r="0.8" fill="#333"/>
+      <polygon points="1,10 3,9 2.5,11.5" fill="#222"/><polygon points="7,5 9,6 7.5,7.2" fill="#333"/>
+    </pattern>
+    <pattern id="trenchFill" width="10" height="10" patternUnits="userSpaceOnUse">
+      <rect width="10" height="10" fill="#2c2c2c"/>
+      <circle cx="2" cy="2" r="0.9" fill="#ddd"/><circle cx="7" cy="4" r="0.8" fill="#fff"/>
+      <circle cx="4" cy="8" r="0.7" fill="#ccc"/><circle cx="8.5" cy="8.5" r="0.9" fill="#eee"/>
+    </pattern>
+    <pattern id="concretePat" width="10" height="8" patternUnits="userSpaceOnUse">
+      <rect width="10" height="8" fill="#f2f2f2"/>
+      <circle cx="2" cy="2" r="0.6" fill="#444"/><circle cx="7" cy="5" r="0.7" fill="#333"/>
+      <line x1="4" y1="1" x2="5.5" y2="2.5" stroke="#555" stroke-width="0.6"/>
+    </pattern>
+    <pattern id="waterLines" width="16" height="8" patternUnits="userSpaceOnUse">
+      <rect width="16" height="8" fill="#d8eef8"/>
+      <path d="M1,4 Q4,2 7,4 T13,4" fill="none" stroke="#4a90b8" stroke-width="0.9"/>
+    </pattern>
+
+    <!-- MTN Logo -->
+    <g id="mtnLogo">
+      <rect x="0" y="0" width="84" height="62" fill="#FFCC00"/>
+      <ellipse cx="42" cy="31" rx="28" ry="15" fill="none" stroke="#111" stroke-width="2.4"/>
+      <text x="42" y="36.5" text-anchor="middle" font-size="16" font-weight="900" fill="#111" letter-spacing="0.5">MTN</text>
+    </g>
+
+    <!-- Bayobab Logo Block -->
+    <g id="bayobabBlock">
+      <rect x="0" y="0" width="82" height="62" fill="#3f5d6b"/>
+      <ellipse cx="38" cy="14" rx="10" ry="2.2" fill="none" stroke="#6ec5b8" stroke-width="1.5"/>
+      <ellipse cx="47" cy="10" rx="8" ry="1.8" fill="none" stroke="#6ec5b8" stroke-width="1.4"/>
+      <path d="M36,39 C34,29 37,20 41,20 C45,20 48,29 46,39 C44,41 38,41 36,39 Z" fill="none" stroke="#6ec5b8" stroke-width="1.8"/>
+      <text x="41" y="53" text-anchor="middle" font-size="11.5" font-weight="600" fill="#6ec5b8" letter-spacing="0.4">bayobab</text>
+    </g>
+
+    <!-- Pink North Compass -->
+    <g id="compassRose">
+      <text x="0" y="-26" text-anchor="middle" font-size="12" font-weight="700" fill="#d81b60">N</text>
+      <polygon points="0,-24 -13,14 0,6" fill="#d81b60" stroke="#a01048" stroke-width="1"/>
+      <polygon points="0,-24 13,14 0,6" fill="#ffffff" stroke="#d81b60" stroke-width="1.3"/>
+      <circle cx="0" cy="-2" r="14" fill="none" stroke="#d81b60" stroke-width="0.9" opacity="0.65"/>
+    </g>
+
+    <!-- Red Cell Tower -->
+    <g id="redTower">
+      <circle cx="0" cy="-32" r="2.2" fill="#e11d1d"/>
+      <path d="M-6,-35 A7,7 0 0,0 -6,-29 M6,-35 A7,7 0 0,1 6,-29" fill="none" stroke="#e11d1d" stroke-width="1.3"/>
+      <path d="M-10,-38 A11,11 0 0,0 -10,-26 M10,-38 A11,11 0 0,1 10,-26" fill="none" stroke="#e11d1d" stroke-width="1.1"/>
+      <line x1="0" y1="-30" x2="-12" y2="12" stroke="#e11d1d" stroke-width="1.8"/>
+      <line x1="0" y1="-30" x2="12" y2="12" stroke="#e11d1d" stroke-width="1.8"/>
+      <line x1="0" y1="-30" x2="0" y2="14" stroke="#e11d1d" stroke-width="1.2"/>
+      <line x1="-12" y1="12" x2="12" y2="12" stroke="#e11d1d" stroke-width="1.4"/>
+      <line x1="-9" y1="2" x2="9" y2="2" stroke="#e11d1d" stroke-width="1.2"/>
+      <line x1="-6" y1="-8" x2="6" y2="-8" stroke="#e11d1d" stroke-width="1.1"/>
+      <line x1="-3.5" y1="-17" x2="3.5" y2="-17" stroke="#e11d1d" stroke-width="1"/>
+      <line x1="-9" y1="2" x2="12" y2="12" stroke="#e11d1d" stroke-width="0.9"/>
+      <line x1="9" y1="2" x2="-12" y2="12" stroke="#e11d1d" stroke-width="0.9"/>
+      <line x1="-6" y1="-8" x2="9" y2="2" stroke="#e11d1d" stroke-width="0.9"/>
+      <line x1="6" y1="-8" x2="-9" y2="2" stroke="#e11d1d" stroke-width="0.9"/>
+      <line x1="-3.5" y1="-17" x2="6" y2="-8" stroke="#e11d1d" stroke-width="0.8"/>
+      <line x1="3.5" y1="-17" x2="-6" y2="-8" stroke="#e11d1d" stroke-width="0.8"/>
+    </g>
+
+    <!-- Black Cell Tower -->
+    <g id="blackTower">
+      <line x1="0" y1="-34" x2="-12" y2="12" stroke="#111" stroke-width="1.6"/>
+      <line x1="0" y1="-34" x2="12" y2="12" stroke="#111" stroke-width="1.6"/>
+      <line x1="0" y1="-34" x2="0" y2="15" stroke="#111" stroke-width="1.2"/>
+      <line x1="-12" y1="12" x2="12" y2="12" stroke="#111" stroke-width="1.3"/>
+      <line x1="-9" y1="2" x2="9" y2="2" stroke="#111" stroke-width="1.1"/>
+      <line x1="-6" y1="-8" x2="6" y2="-8" stroke="#111" stroke-width="1"/>
+      <line x1="-3.5" y1="-18" x2="3.5" y2="-18" stroke="#111" stroke-width="0.9"/>
+      <line x1="-9" y1="2" x2="12" y2="12" stroke="#111" stroke-width="0.85"/>
+      <line x1="9" y1="2" x2="-12" y2="12" stroke="#111" stroke-width="0.85"/>
+      <line x1="-6" y1="-8" x2="9" y2="2" stroke="#111" stroke-width="0.85"/>
+      <line x1="6" y1="-8" x2="-9" y2="2" stroke="#111" stroke-width="0.85"/>
+      <line x1="-3.5" y1="-18" x2="6" y2="-8" stroke="#111" stroke-width="0.8"/>
+      <line x1="3.5" y1="-18" x2="-6" y2="-8" stroke="#111" stroke-width="0.8"/>
+    </g>
+
+    <!-- Stylized Grass Tuft -->
+    <g id="grassTuft">
+      <path d="M-7,4 Q-6,-3 -9,-6 M-2,4 Q-2,-4 -4,-8 M2,4 Q2,-4 4,-8 M7,4 Q6,-3 9,-6 M0,4 L0,-9" fill="none" stroke="#2e7d32" stroke-width="1.35" stroke-linecap="round"/>
+      <line x1="-8" y1="4.5" x2="8" y2="4.5" stroke="#4caf50" stroke-width="1.1" stroke-linecap="round"/>
+    </g>
+
+    <!-- Stylized Green Tree -->
+    <g id="greenTree">
+      <rect x="-2" y="2" width="4" height="10" fill="#6d4c41"/>
+      <circle cx="0" cy="-4" r="8" fill="#2e7d32" stroke="#1b5e20" stroke-width="1"/>
+      <circle cx="-5" cy="0" r="6" fill="#388e3c" stroke="#1b5e20" stroke-width="0.9"/>
+      <circle cx="5" cy="0" r="6" fill="#43a047" stroke="#1b5e20" stroke-width="0.9"/>
+      <circle cx="0" cy="-1" r="5" fill="#4caf50"/>
+    </g>
+
+    <!-- R1 Trench Cross-Section Inset -->
+    <g id="trenchDetail">
+      <line x1="0" y1="20" x2="128" y2="20" stroke="#111" stroke-width="1.6"/>
+      <g stroke="#111" stroke-width="0.8">
+        <line x1="4" y1="20" x2="0" y2="25"/><line x1="12" y1="20" x2="8" y2="25"/>
+        <line x1="20" y1="20" x2="16" y2="25"/><line x1="28" y1="20" x2="24" y2="25"/>
+        <line x1="100" y1="20" x2="96" y2="25"/><line x1="108" y1="20" x2="104" y2="25"/>
+        <line x1="116" y1="20" x2="112" y2="25"/><line x1="124" y1="20" x2="120" y2="25"/>
+      </g>
+      <rect x="34" y="20" width="54" height="128" fill="url(#trenchFill)" stroke="#111" stroke-width="1.5"/>
+      <rect x="46" y="48" width="30" height="4.5" fill="#ffe600" stroke="#111" stroke-width="0.7"/>
+      <circle cx="54" cy="141" r="4.8" fill="#fff" stroke="#111" stroke-width="1.4"/><circle cx="54" cy="141" r="1.6" fill="#111"/>
+      <circle cx="66" cy="141" r="4.8" fill="#fff" stroke="#111" stroke-width="1.4"/><circle cx="66" cy="141" r="1.6" fill="#111"/>
+      <line x1="34" y1="10" x2="88" y2="10" stroke="#111" stroke-width="1"/>
+      <line x1="34" y1="6" x2="34" y2="16" stroke="#111" stroke-width="1"/><line x1="88" y1="6" x2="88" y2="16" stroke="#111" stroke-width="1"/>
+      <text x="61" y="8" text-anchor="middle" font-size="9" font-weight="700">300</text>
+      <line x1="18" y1="20" x2="18" y2="148" stroke="#111" stroke-width="1"/>
+      <line x1="13" y1="50" x2="26" y2="50" stroke="#111" stroke-width="1"/><line x1="13" y1="148" x2="32" y2="148" stroke="#111" stroke-width="1"/>
+      <text x="14" y="38" text-anchor="middle" font-size="8.5" font-weight="700" transform="rotate(-90 14 38)">300</text>
+      <text x="14" y="102" text-anchor="middle" font-size="8.5" font-weight="700" transform="rotate(-90 14 102)">≥900</text>
+      <line x1="34" y1="156" x2="88" y2="156" stroke="#111" stroke-width="1"/>
+      <line x1="34" y1="151" x2="34" y2="161" stroke="#111" stroke-width="1"/><line x1="88" y1="151" x2="88" y2="161" stroke="#111" stroke-width="1"/>
+      <text x="61" y="166" text-anchor="middle" font-size="9" font-weight="700">300</text>
+      <text x="61" y="177" text-anchor="middle" font-size="9.5" font-weight="700" text-decoration="underline">R1</text>
+      <polyline points="72,50 96,35 148,35" fill="none" stroke="#111" stroke-width="0.9"/>
+      <text x="98" y="32" font-size="8.5" font-weight="700">Warning Tape</text>
+      <polyline points="75,78 96,70 158,70" fill="none" stroke="#111" stroke-width="0.9"/>
+      <text x="98" y="67" font-size="8.5" font-weight="700">Extracted Materials</text>
+      <polyline points="52,139 10,130 -18,130" fill="none" stroke="#111" stroke-width="0.9"/>
+      <text x="-18" y="127" font-size="8.5" font-weight="700">HDPE</text>
+      <polyline points="54,143 10,145 -18,145" fill="none" stroke="#111" stroke-width="0.9"/>
+      <text x="-18" y="142" font-size="8.5" font-weight="700">FOC</text>
+    </g>
+
+    <!-- Thrust Boring Cross-Section (Figure 1) Inset -->
+    <g id="thrustDetail">
+      <rect x="52" y="16" width="118" height="12" fill="url(#concretePat)" stroke="#111" stroke-width="1.2"/>
+      <rect x="90" y="28" width="44" height="92" fill="url(#soilDots)" stroke="#111" stroke-width="1.2"/>
+      <circle cx="112" cy="107" r="10.5" fill="#fff" stroke="#111" stroke-width="1.6"/>
+      <circle cx="108.5" cy="109" r="3.4" fill="#fff" stroke="#111" stroke-width="1.1"/>
+      <circle cx="115.5" cy="109" r="3.4" fill="#fff" stroke="#111" stroke-width="1.1"/>
+      <circle cx="112" cy="103.5" r="3.4" fill="#fff" stroke="#111" stroke-width="1.1"/>
+      <line x1="176" y1="16" x2="176" y2="120" stroke="#111" stroke-width="0.9"/>
+      <line x1="172" y1="16" x2="180" y2="16" stroke="#111" stroke-width="0.9"/>
+      <line x1="172" y1="100" x2="180" y2="100" stroke="#111" stroke-width="0.9"/>
+      <line x1="172" y1="120" x2="180" y2="120" stroke="#111" stroke-width="0.9"/>
+      <text x="184" y="62" text-anchor="middle" font-size="8.5" font-weight="700" transform="rotate(-90 184 62)">1500</text>
+      <text x="184" y="112" text-anchor="middle" font-size="8" font-weight="700" transform="rotate(-90 184 112)">110</text>
+      <line x1="90" y1="128" x2="134" y2="128" stroke="#111" stroke-width="0.9"/>
+      <line x1="90" y1="124" x2="90" y2="132" stroke="#111" stroke-width="0.9"/>
+      <line x1="134" y1="124" x2="134" y2="132" stroke="#111" stroke-width="0.9"/>
+      <text x="112" y="137" text-anchor="middle" font-size="8.5" font-weight="700">300</text>
+      <polyline points="84,16 62,6 18,6" fill="none" stroke="#111" stroke-width="0.85"/>
+      <text x="18" y="4" font-size="8" font-weight="700">Road Surface</text>
+      <polyline points="92,48 64,38 38,38" fill="none" stroke="#111" stroke-width="0.85"/>
+      <text x="38" y="36" font-size="8" font-weight="700">Soil</text>
+      <polyline points="103,100 66,68 4,68" fill="none" stroke="#111" stroke-width="0.85"/>
+      <text x="4" y="66" font-size="8" font-weight="700">Ø110mm Steel pipe</text>
+      <polyline points="107,108 72,96 42,96" fill="none" stroke="#111" stroke-width="0.85"/>
+      <text x="42" y="94" font-size="8" font-weight="700">HDPE</text>
+      <polyline points="109,111 72,110 42,110" fill="none" stroke="#111" stroke-width="0.85"/>
+      <text x="42" y="108" font-size="8" font-weight="700">FOC</text>
+      <text x="112" y="149" text-anchor="middle" font-size="8" font-weight="700">Cross Section of</text>
+      <text x="112" y="159" text-anchor="middle" font-size="8" font-weight="700" text-decoration="underline">Road by Thrust boring(Figure 1)</text>
+    </g>
+  </defs>
+</svg>
+
+<!-- Container where all 20 crisp vector sheets are mounted -->
+<div id="book"></div>
+
+<script>
+(function() {
+  // === QUICK CONFIG (Change MID_SITE to "IM0436" if you want it to match the GE pin) ===
+  const MID_SITE = "IM0403";
+  const TOTAL_PAGES = 20;
+  const NS = "http://www.w3.org/2000/svg";
+  const book = document.getElementById("book");
+
+  function el(tag, attrs, parent) {
+    const n = document.createElementNS(NS, tag);
+    for (const [k, v] of Object.entries(attrs || {})) n.setAttribute(k, v);
+    if (parent) parent.appendChild(n);
+    return n;
+  }
+  function txt(str, attrs, parent) {
+    const n = el("text", attrs, parent);
+    n.textContent = str;
+    return n;
+  }
+  function createSheet(pageNum) {
+    const div = document.createElement("div");
+    div.className = "sheet";
+    div.id = "page-" + pageNum;
+    const svg = el("svg", { class: "page-svg", viewBox: "0 0 1122 793", id: "svg-" + pageNum });
+    div.appendChild(svg);
+    book.appendChild(div);
+    return svg;
+  }
+
+  // ==================== REUSABLE FRAME & TITLE BLOCK ====================
+  function addFrameAndTitleBlock(svg, pageNum) {
+    const g = el("g", { class: "frame-titleblock" }, svg);
+    el("rect", { x: 16, y: 14, width: 1090, height: 765, fill: "none", stroke: "#111", "stroke-width": 2.4 }, g);
+    el("rect", { x: 21, y: 19, width: 1080, height: 755, fill: "none", stroke: "#111", "stroke-width": 1.0 }, g);
+
+    const tb = el("g", { transform: "translate(528, 653)" }, g);
+    el("rect", { x: 0, y: 0, width: 573, height: 121, fill: "#fff", stroke: "#111", "stroke-width": 2 }, tb);
+    el("line", { x1: 158, y1: 0, x2: 158, y2: 121, stroke: "#111", "stroke-width": 1.6 }, tb);
+    el("line", { x1: 314, y1: 0, x2: 314, y2: 121, stroke: "#111", "stroke-width": 1.6 }, tb);
+    el("line", { x1: 0, y1: 24, x2: 573, y2: 24, stroke: "#111", "stroke-width": 1.4 }, tb);
+
+    txt("MTN NIGERIA", { x: 79, y: 16, "text-anchor": "middle", "font-size": 12, "font-weight": 800 }, tb);
+    txt("BAYOBAB NIGERIA", { x: 236, y: 16, "text-anchor": "middle", "font-size": 12, "font-weight": 800 }, tb);
+    txt("2025 MTN-BYB FTTS AS-BUILT DESIGN", { x: 443.5, y: 16, "text-anchor": "middle", "font-size": 12, "font-weight": 800 }, tb);
+
+    el("use", { href: "#mtnLogo", transform: "translate(1, 25) scale(1.01, 1.53)" }, tb);
+    el("line", { x1: 86, y1: 24, x2: 86, y2: 121, stroke: "#111", "stroke-width": 1.2 }, tb);
+    [48,72,96].forEach(y => el("line", { x1: 86, y1: y, x2: 158, y2: y, stroke: "#111", "stroke-width": 1.1 }, tb));
+    txt("APPROVED", { x: 122, y: 35, "text-anchor": "middle", "font-size": 9.5, "font-weight": 700 }, tb);
+    txt("BY:", { x: 122, y: 45, "text-anchor": "middle", "font-size": 9.5, "font-weight": 700 }, tb);
+    txt("DATE:", { x: 122, y: 88, "text-anchor": "middle", "font-size": 9.5, "font-weight": 700 }, tb);
+
+    el("use", { href: "#bayobabBlock", transform: "translate(159, 25) scale(1.01, 1.53)" }, tb);
+    el("line", { x1: 242, y1: 24, x2: 242, y2: 121, stroke: "#111", "stroke-width": 1.2 }, tb);
+    [48,72,96].forEach(y => el("line", { x1: 242, y1: y, x2: 314, y2: y, stroke: "#111", "stroke-width": 1.1 }, tb));
+    txt("APPROVED", { x: 278, y: 35, "text-anchor": "middle", "font-size": 9.5, "font-weight": 700 }, tb);
+    txt("BY:", { x: 278, y: 45, "text-anchor": "middle", "font-size": 9.5, "font-weight": 700 }, tb);
+    txt("DATE:", { x: 278, y: 88, "text-anchor": "middle", "font-size": 9.5, "font-weight": 700 }, tb);
+
+    el("line", { x1: 314, y1: 56, x2: 573, y2: 56, stroke: "#111", "stroke-width": 1.2 }, tb);
+    el("line", { x1: 314, y1: 88, x2: 573, y2: 88, stroke: "#111", "stroke-width": 1.2 }, tb);
+    el("line", { x1: 386, y1: 24, x2: 386, y2: 121, stroke: "#111", "stroke-width": 1.2 }, tb);
+    el("line", { x1: 456, y1: 24, x2: 456, y2: 88, stroke: "#111", "stroke-width": 1.2 }, tb);
+    el("line", { x1: 494, y1: 24, x2: 494, y2: 88, stroke: "#111", "stroke-width": 1.2 }, tb);
+
+    txt("DRAWN BY:", { x: 350, y: 44, "text-anchor": "middle", "font-size": 10, "font-weight": 700 }, tb);
+    txt("EPATH", { x: 421, y: 44, "text-anchor": "middle", "font-size": 11, "font-weight": 700 }, tb);
+    txt("DATE", { x: 475, y: 44, "text-anchor": "middle", "font-size": 9, "font-weight": 700 }, tb);
+    txt("DEC 2026", { x: 533, y: 44, "text-anchor": "middle", "font-size": 9.5, "font-weight": 600 }, tb);
+    txt("CHECKED BY:", { x: 350, y: 76, "text-anchor": "middle", "font-size": 9.5, "font-weight": 700 }, tb);
+    txt("DATE", { x: 475, y: 76, "text-anchor": "middle", "font-size": 9, "font-weight": 700 }, tb);
+    txt("DRAWING", { x: 350, y: 102, "text-anchor": "middle", "font-size": 10, "font-weight": 700 }, tb);
+    txt("NO.:", { x: 350, y: 114, "text-anchor": "middle", "font-size": 10, "font-weight": 700 }, tb);
+    txt(`${pageNum}/${TOTAL_PAGES}`, { x: 480, y: 109, "text-anchor": "middle", "font-size": 13, "font-weight": 800 }, tb);
+  }
+
+  // ==================== STRIP MAP VECTOR DRAFTING HELPERS ====================
+  function drawRoad(g, d, w = 30, dashed = true) {
+    el("path", { d, fill: "none", stroke: "#2a2a2a", "stroke-width": w, "stroke-linejoin": "round" }, g);
+    el("path", { d, fill: "none", stroke: "#ffffff", "stroke-width": Math.max(w - 3, 6), "stroke-linejoin": "round" }, g);
+    if (dashed) {
+      el("path", { d, fill: "none", stroke: "#666", "stroke-width": 1.15, "stroke-dasharray": "10,7", "stroke-linejoin": "round" }, g);
+    }
+  }
+  function drawDualRoad(g, d, w = 44) {
+    el("path", { d, fill: "none", stroke: "#222", "stroke-width": w, "stroke-linejoin": "round" }, g);
+    el("path", { d, fill: "none", stroke: "#fff", "stroke-width": w - 3, "stroke-linejoin": "round" }, g);
+    el("path", { d, fill: "none", stroke: "#555", "stroke-width": 5, "stroke-linejoin": "round" }, g);
+    el("path", { d, fill: "none", stroke: "#f3f4f6", "stroke-width": 2.4, "stroke-linejoin": "round" }, g);
+  }
+  function drawFiber(g, d) {
+    el("path", { d, fill: "none", stroke: "#e11d1d", "stroke-width": 4.0, "stroke-linejoin": "round", "stroke-linecap": "round" }, g);
+  }
+  function drawLandmark(g, x, y, w, h, rot, fill, stroke, lines, textColor = "#111") {
+    const lg = el("g", { transform: `translate(${x},${y}) rotate(${rot || 0})` }, g);
+    el("rect", { x: 0, y: 0, width: w, height: h, fill, stroke: stroke || "#111", "stroke-width": 1.15, rx: 1 }, lg);
+    const lh = 12;
+    const startY = (h - (lines.length - 1) * lh) / 2 + 3.5;
+    lines.forEach((line, i) => {
+      txt(line, { x: w / 2, y: startY + i * lh, "text-anchor": "middle", "font-size": 9.5, "font-weight": 700, fill: textColor }, lg);
+    });
+  }
+  function drawBuildings(g, list) {
+    const bg = el("g", { fill: "url(#bldgHatch)", stroke: "#222", "stroke-width": 0.95 }, g);
+    list.forEach(([x, y, w = 26, h = 15, rot = 0]) => {
+      el("rect", { x, y, width: w, height: h, transform: rot ? `rotate(${rot} ${x+w/2} ${y+h/2})` : "" }, bg);
+    });
+  }
+  function drawGrass(g, pts) {
+    pts.forEach(([x, y]) => el("use", { href: "#grassTuft", x, y }, g));
+  }
+  function drawTrees(g, pts) {
+    pts.forEach(([x, y]) => el("use", { href: "#greenTree", x, y }, g));
+  }
+  function drawMatchLine(g, x, y, angle, letter, note) {
+    const mg = el("g", { transform: `translate(${x},${y}) rotate(${angle})` }, g);
+    el("line", { x1: 0, y1: -52, x2: 0, y2: 52, stroke: "#111", "stroke-width": 1.8 }, mg);
+    el("polygon", { points: "0,-57 -5,-45 5,-45", fill: "#111" }, mg);
+    el("polygon", { points: "0,57 -5,45 5,45", fill: "#111" }, mg);
+    el("rect", { x: -10, y: -11, width: 20, height: 22, fill: "#fff" }, mg);
+    txt(letter, { x: 0, y: 4, "text-anchor": "middle", "font-size": 12.5, "font-weight": 900 }, mg);
+    if (note) {
+      const ng = el("g", { transform: `translate(${x},${y})` }, g);
+      txt(note, { x: 14, y: -38, "font-size": 9.5, "font-weight": 700, fill: "#333" }, ng);
+    }
+  }
+  function drawThrust(g, px, py, tx, ty, l1 = "Thrustboring, 10m", l2 = "Ø110mm PVC 12m") {
+    el("line", { x1: px, y1: py, x2: tx, y2: ty, stroke: "#9d174d", "stroke-width": 1 }, g);
+    txt(l1, { x: tx + 3, y: ty - 3, "font-size": 9, "font-weight": 700, fill: "#9d174d" }, g);
+    txt(l2, { x: tx + 3, y: ty + 8, "font-size": 9, "font-weight": 700, fill: "#9d174d" }, g);
+  }
+  function drawSiteCompound(g, x, y, code, lat, lon, labelPos = "right") {
+    const sg = el("g", { transform: `translate(${x},${y})` }, g);
+    el("rect", { x: -34, y: -40, width: 88, height: 68, fill: "#fff5f5", stroke: "#b91c1c", "stroke-width": 1.3, "stroke-dasharray": "4,2" }, sg);
+    el("use", { href: "#redTower", x: 24, y: 8 }, sg);
+    el("rect", { x: -24, y: -2, width: 32, height: 21, fill: "#fff", stroke: "#111", "stroke-width": 1.3 }, sg);
+    txt("ODF", { x: -8, y: 12, "text-anchor": "middle", "font-size": 10, "font-weight": 800 }, sg);
+    const lx = labelPos === "left" ? -102 : 62;
+    txt(code, { x: lx, y: -22, "font-size": 13, "font-weight": 900, fill: "#dc2626" }, sg);
+    txt(lat,  { x: lx, y: -8,  "font-size": 9.8, "font-weight": 700, fill: "#dc2626" }, sg);
+    txt(lon,  { x: lx, y: 5,   "font-size": 9.8, "font-weight": 700, fill: "#dc2626" }, sg);
+  }
+  function drawHH(g, hh) {
+    // Solid black square HH marker
+    el("rect", { x: hh.x - 7, y: hh.y - 7, width: 14, height: 14, fill: "#111", stroke: "#fff", "stroke-width": 1 }, g);
+
+    const isJO = Boolean(hh.jo);
+    const strokeCol = isJO ? "#ea580c" : "#3730a3";
+    const textCol   = isJO ? "#c2410c" : "#1e1b4b";
+    const r = 45;
+
+    // Pointer triangle from HH center to bubble edge
+    const dx = hh.bx - hh.x, dy = hh.by - hh.y;
+    const len = Math.hypot(dx, dy) || 1;
+    const ux = dx / len, uy = dy / len;
+    const px = -uy, py = ux; // perpendicular
+    const ex = hh.bx - ux * (r - 4), ey = hh.by - uy * (r - 4);
+    el("polygon", {
+      points: `${hh.x},${hh.y} ${ex + px*14},${ey + py*14} ${ex - px*14},${ey - py*14}`,
+      fill: "none", stroke: strokeCol, "stroke-width": 0.9
+    }, g);
+
+    // Bubble Circle
+    el("circle", { cx: hh.bx, cy: hh.by, r, fill: "#fff", stroke: strokeCol, "stroke-width": isJO ? 1.8 : 1.5 }, g);
+    el("line", { x1: hh.bx - 42, y1: hh.by - 12, x2: hh.bx + 42, y2: hh.by - 12, stroke: strokeCol, "stroke-width": 1.05 }, g);
+    el("line", { x1: hh.bx - 45, y1: hh.by + 5,  x2: hh.bx + 45, y2: hh.by + 5,  stroke: strokeCol, "stroke-width": 1.05 }, g);
+    el("line", { x1: hh.bx,      y1: hh.by - 12, x2: hh.bx,      y2: hh.by + 5,  stroke: strokeCol, "stroke-width": 1.05 }, g);
+
+    txt(hh.id,   { x: hh.bx, y: hh.by - 18, "text-anchor": "middle", "font-size": 10.5, "font-weight": 800, fill: textCol }, g);
+    txt(hh.span, { x: hh.bx - 21, y: hh.by, "text-anchor": "middle", "font-size": 9, "font-weight": 700, fill: textCol }, g);
+    txt(hh.cum,  { x: hh.bx + 21, y: hh.by, "text-anchor": "middle", "font-size": 9, "font-weight": 700, fill: textCol }, g);
+    txt(hh.lat,  { x: hh.bx, y: hh.by + 19, "text-anchor": "middle", "font-size": 9, "font-weight": 700, fill: textCol }, g);
+    txt(hh.lon,  { x: hh.bx, y: hh.by + 30, "text-anchor": "middle", "font-size": 9, "font-weight": 700, fill: textCol }, g);
+
+    // Joint Box JO# badge circle with dotted pointer (matching Reference PDFs!)
+    if (isJO) {
+      const jx = hh.jx ?? (hh.bx + (hh.bx > 880 ? -62 : 62));
+      const jy = hh.jy ?? (hh.by - 28);
+      el("line", { x1: hh.x, y1: hh.y, x2: jx, y2: jy, stroke: "#111", "stroke-width": 0.9, "stroke-dasharray": "2,2" }, g);
+      el("circle", { cx: jx, cy: jy, r: 13.5, fill: "#fff7ed", stroke: "#ea580c", "stroke-width": 1.4 }, g);
+      txt(hh.jo, { x: jx, y: jy + 3.5, "text-anchor": "middle", "font-size": 9, "font-weight": 800, fill: "#c2410c" }, g);
+      txt(hh.id.replace("HH", "0"), { x: jx, y: jy + 23, "text-anchor": "middle", "font-size": 8.5, "font-weight": 700, fill: "#111" }, g);
+    }
+  }
+  function addStripDecor(svg, pageNum, hasThrust = true) {
+    el("use", { href: "#compassRose", transform: "translate(1038, 84)" }, svg);
+    el("use", { href: "#trenchDetail", transform: "translate(54, 562) scale(0.9)" }, svg);
+    if (hasThrust) el("use", { href: "#thrustDetail", transform: "translate(232, 594) scale(0.9)" }, svg);
+    addFrameAndTitleBlock(svg, pageNum);
+  }
+
+  // ==================== PAGE 1: COVER SHEET ====================
+  function buildPage1() {
+    const svg = createSheet(1);
+    el("rect", { x: 76, y: 48, width: 970, height: 696, fill: "#fff", stroke: "#444", "stroke-width": 1.2 }, svg);
+    const logos = el("g", { transform: "translate(478, 94)" }, svg);
+    el("use", { href: "#mtnLogo", transform: "scale(0.86)" }, logos);
+    const byb = el("g", { transform: "translate(86, 4)" }, logos);
+    el("ellipse", { cx: 22, cy: 12, rx: 14, ry: 3, fill: "none", stroke: "#111", "stroke-width": 1.8 }, byb);
+    el("ellipse", { cx: 33, cy: 6, rx: 11, ry: 2.2, fill: "none", stroke: "#111", "stroke-width": 1.6 }, byb);
+    el("path", { d: "M16,46 C13,34 17,22 23,22 C29,22 33,34 30,46 C27,50 19,50 16,46 Z", fill: "none", stroke: "#111", "stroke-width": 2 }, byb);
+    txt("bayobab", { x: 42, y: 39, "font-size": 25, "font-weight": 700, fill: "#111" }, byb);
+    txt("An MTN Group Company", { x: 43, y: 54, "font-size": 9.5, "font-weight": 600, fill: "#333" }, byb);
+
+    const box = el("g", { transform: "translate(132, 186)" }, svg);
+    el("rect", { x: 0, y: 0, width: 858, height: 78, fill: "#fff", stroke: "#111", "stroke-width": 1.3 }, box);
+    txt("BAYOBAB 2025 MTNN FTTS PROJECT AS-BUILT DESIGN", { x: 429, y: 34, "text-anchor": "middle", "font-size": 25, "font-weight": 800 }, box);
+    txt("(IMO REGION)", { x: 429, y: 65, "text-anchor": "middle", "font-size": 24, "font-weight": 800 }, box);
+
+    el("rect", { x: 0, y: 78, width: 208, height: 72, fill: "#fff", stroke: "#111", "stroke-width": 1.3 }, box);
+    txt("Fibre Name/", { x: 104, y: 109, "text-anchor": "middle", "font-size": 23, "font-weight": 800 }, box);
+    txt("Code:", { x: 104, y: 138, "text-anchor": "middle", "font-size": 23, "font-weight": 800 }, box);
+
+    el("rect", { x: 208, y: 78, width: 650, height: 72, fill: "#fff", stroke: "#111", "stroke-width": 1.3 }, box);
+    txt(`T4374 – ${MID_SITE} – T4582`, { x: 533, y: 126, "text-anchor": "middle", "font-size": 34, "font-weight": 900 }, box);
+
+    // Table
+    const cols = [
+      ["", 70], ["Route ID", 94], ["Route Name", 112], ["A–End Site", 84],
+      ["A–End Lat", 88], ["A–End Long", 88], ["B–End Site", 82],
+      ["B–End Lat", 82], ["B–End Long", 82], ["Route Len.", 76]
+    ];
+    const rows = [
+      ["ROUTE 1", "Owerre Nkworji\n– Okwelle", "Owerre Nkworji\n– Okwelle", "T4374", "5.747820° N", "7.114510° E", MID_SITE, "5.792110° N", "7.200420° E", "17,516m"],
+      ["ROUTE 2", "Okwelle –\nOkigwe", "Okwelle –\nOkigwe Town", MID_SITE, "5.792110° N", "7.200420° E", "T4582", "5.823520° N", "7.331980° E", "19,753m"]
+    ];
+    const tg = el("g", { transform: "translate(0, 150)", "font-size": 11 }, box);
+    let cx = 0;
+    cols.forEach(([h, w]) => {
+      el("rect", { x: cx, y: 0, width: w, height: 32, fill: "#f4f4f5", stroke: "#111", "stroke-width": 1.1 }, tg);
+      txt(h, { x: cx + w/2, y: 20, "text-anchor": "middle", "font-weight": 700 }, tg);
+      cx += w;
+    });
+    rows.forEach((row, rIdx) => {
+      let rx = 0;
+      const ry = 32 + rIdx * 36;
+      row.forEach((val, cIdx) => {
+        const w = cols[cIdx][1];
+        el("rect", { x: rx, y: ry, width: w, height: 36, fill: "#fff", stroke: "#111", "stroke-width": 1.1 }, tg);
+        const parts = val.split("\n");
+        parts.forEach((p, pi) => {
+          txt(p, {
+            x: rx + w/2, y: parts.length === 1 ? ry + 22 : ry + 15 + pi * 13,
+            "text-anchor": "middle", "font-weight": (cIdx === 3 || cIdx === 6 || cIdx === 9) ? 700 : 500
+          }, tg);
+        });
+        rx += w;
+      });
+    });
+    el("rect", { x: 0, y: 104, width: 782, height: 28, fill: "#f9fafb", stroke: "#111", "stroke-width": 1.1 }, tg);
+    txt("TOTAL: GYFTY 96F SM G.652D • 3km/DRUM • 52 MHs (15m SLACK EA.) • 13 JOINT BOXES • 38,049m CABLE PULLED", { x: 391, y: 122, "text-anchor": "middle", "font-size": 10.5, "font-weight": 700 }, tg);
+    el("rect", { x: 782, y: 104, width: 76, height: 28, fill: "#fff8d6", stroke: "#111", "stroke-width": 1.1 }, tg);
+    txt("37,269m", { x: 820, y: 122, "text-anchor": "middle", "font-size": 12, "font-weight": 800 }, tg);
+
+    // Epath Footer Logo
+    const ep = el("g", { transform: "translate(505, 588)" }, svg);
+    txt("Epath",   { x: 0, y: 24, "font-size": 19, "font-weight": 800, fill: "#1e3a8a" }, ep);
+    txt("Project", { x: 0, y: 43, "font-size": 19, "font-weight": 800, fill: "#1e3a8a" }, ep);
+    txt("Nigeria", { x: 0, y: 62, "font-size": 19, "font-weight": 800, fill: "#1e3a8a" }, ep);
+    const pw = el("g", { transform: "translate(82, 26)" }, ep);
+    [
+      ["M0,0 C4,-14 14,-16 14,-8 C14,-2 6,0 0,0 Z", "#10b981"],
+      ["M0,0 C14,-4 20,4 13,10 C8,14 2,6 0,0 Z", "#06b6d4"],
+      ["M0,0 C6,12 0,20 -8,14 C-13,10 -5,3 0,0 Z", "#1d4ed8"],
+      ["M0,0 C-12,8 -20,0 -13,-8 C-8,-13 -2,-5 0,0 Z", "#0ea5e9"],
+      ["M0,0 C-10,-12 -2,-20 6,-14 C10,-10 4,-3 0,0 Z", "#34d399"]
+    ].forEach(([d, fill]) => el("path", { d, fill }, pw));
+    txt("DECEMBER, 2026", { x: 561, y: 704, "text-anchor": "middle", "font-size": 27, "font-weight": 900, fill: "#111" }, svg);
+  }
+
+  // ==================== PAGE 2: 64-SYMBOL LEGEND ====================
+  function buildPage2() {
+    const svg = createSheet(2);
+    const items = [
+      [1,"Building","rect"],[2,"Highway","hwy"],[3,"Main Road","road"],[4,"Path","path"],
+      [5,"Fence","fence"],[6,"Bridge","bridge"],[7,"Crossover","cross"],[8,"Drainage","drain"],
+      [9,"River","river"],[10,"Dam","dam"],[11,"Mountain or Hill","hill"],[12,"Downfold","oval"],
+      [13,"Highland","highland"],[14,"Pond or Lake","pond"],[15,"Dry field","dry"],[16,"Paddy field","paddy"],
+      [17,"Protection slope & bank","slope"],[18,"Forest","forest"],[19,"Tree","tree"],[20,"Orchard","orchard"],
+      [21,"Grass","grass"],[22,"Tomb","tomb"],[23,"Well","well"],[24,"Railway (Railway wall)","rail"],
+      [25,"Tower","tower"],[26,"Electric Line","eline"],[27,"KM Pole","kmpole"],[28,"Water Pipe","wpipe"],
+      [29,"Direct-buried OFC 3512m","db"],[30,"Direct-buried Trench","trenchline"],[31,"Duct OFC 3512m","duct"],[32,"Existing FOC","efoc"],
+      [33,"Existing Handhole","ehh"],[34,"Suburban Handhole","shh"],[35,"Urban Handhole","uhh"],[36,"Beeline Marker","mkB"],
+      [37,"Joint Marker","mkJ"],[38,"Corner Marker","mkC"],[39,"Reservation Marker","mkR"],[40,"Pit Marker for Blow Fiber","mkP"],
+      [41,"Culvert","culv"],[42,"Rising Steel Pipe & Cable","riser"],[43,"Electric pole","epole"],[44,"Wooden pole","wpole"],
+      [45,"Existing Concrete pole","ecp"],[46,"New Concrete pole","ncp"],[47,"Cable Duct In-Building","induct"],[48,"Wall Hole","wh"],
+      [49,"Wire Netting","wire"],[50,"Cable Connecting Cabinet","cab"],[51,"Data Equipment Site","data"],[52,"Station","sta"],
+      [53,"Gravel Soil (GS)","gs"],[54,"Swamp Area (SA)","sa"],[55,"Rock Area (RA)","ra"],[56,"ID of Manhole",""],
+      [57,"Distance from Last Manhole",""],[58,"Coordinate of Manhole",""],[59,"Distance from Reference",""],[60,"Joint Box Manhole ID",""],
+      [61,"Symbol of Joint Box Manhole",""],[62,"Joint Box Coordinates",""],[63,"Compass",""],[64,"North Direction",""]
+    ];
+    const startX = 56, startY = 36, colW = 252, rowH = 34.5, headH = 30;
+    const g = el("g", {}, svg);
+    el("rect", { x: startX, y: startY, width: colW*4, height: headH + rowH*16, fill: "#fff", stroke: "#111", "stroke-width": 1.4 }, g);
+    for (let c = 0; c < 4; c++) {
+      const cx = startX + c * colW;
+      el("rect", { x: cx, y: startY, width: 32, height: headH, fill: "#f4f4f4", stroke: "#111", "stroke-width": 1 }, g);
+      el("rect", { x: cx+32, y: startY, width: 120, height: headH, fill: "#f4f4f4", stroke: "#111", "stroke-width": 1 }, g);
+      el("rect", { x: cx+152, y: startY, width: 100, height: headH, fill: "#f4f4f4", stroke: "#111", "stroke-width": 1 }, g);
+      txt("NO.", { x: cx+16, y: startY+19, "text-anchor": "middle", "font-size": 10.5, "font-weight": 800 }, g);
+      txt("Name", { x: cx+92, y: startY+19, "text-anchor": "middle", "font-size": 10.5, "font-weight": 800 }, g);
+      txt("Symbol", { x: cx+202, y: startY+19, "text-anchor": "middle", "font-size": 10.5, "font-weight": 800 }, g);
+      for (let r = 0; r < 16; r++) {
+        const [num, name, sym] = items[c*16 + r];
+        const ry = startY + headH + r * rowH;
+        el("rect", { x: cx, y: ry, width: 32, height: rowH, fill: "none", stroke: "#111", "stroke-width": 0.9 }, g);
+        el("rect", { x: cx+32, y: ry, width: 120, height: rowH, fill: "none", stroke: "#111", "stroke-width": 0.9 }, g);
+        if (!(c === 3 && r >= 7)) el("rect", { x: cx+152, y: ry, width: 100, height: rowH, fill: "none", stroke: "#111", "stroke-width": 0.9 }, g);
+        txt(String(num), { x: cx+16, y: ry+21, "text-anchor": "middle", "font-size": 10, "font-weight": 700 }, g);
+        txt(name, { x: cx+92, y: ry+21, "text-anchor": "middle", "font-size": 9.3, "font-weight": 600 }, g);
+        drawLegendSym(g, sym, cx + 202, ry + rowH/2);
+      }
+    }
+    const c4x = startX + 3*colW + 152, y56 = startY + headH + 7*rowH;
+    el("rect", { x: c4x, y: y56, width: 100, height: rowH*4, fill: "#fff", stroke: "#111", "stroke-width": 0.9 }, g);
+    const bx = c4x + 56, by = y56 + 64;
+    el("circle", { cx: bx, cy: by, r: 34, fill: "#fff", stroke: "#2563eb", "stroke-width": 1.3 }, g);
+    el("line", { x1: bx-31, y1: by-10, x2: bx+31, y2: by-10, stroke: "#2563eb", "stroke-width": 0.9 }, g);
+    el("line", { x1: bx-34, y1: by+2, x2: bx+34, y2: by+2, stroke: "#2563eb", "stroke-width": 0.9 }, g);
+    el("line", { x1: bx, y1: by-10, x2: bx, y2: by+2, stroke: "#2563eb", "stroke-width": 0.9 }, g);
+    txt("HH##", { x: bx, y: by-15, "text-anchor": "middle", "font-size": 8, "font-weight": 700, fill: "#2563eb" }, g);
+    txt("950m", { x: bx-15, y: by-1, "text-anchor": "middle", "font-size": 7, fill: "#2563eb" }, g);
+    txt("Cum.", { x: bx+15, y: by-1, "text-anchor": "middle", "font-size": 7, fill: "#2563eb" }, g);
+    txt("N: XX.XXXX°", { x: bx, y: by+12, "text-anchor": "middle", "font-size": 6.5, fill: "#2563eb" }, g);
+    txt("E: XX.XXXX°", { x: bx, y: by+21, "text-anchor": "middle", "font-size": 6.5, fill: "#2563eb" }, g);
+    el("polygon", { points: `${bx-14},${by+31} ${bx-26},${by+56} ${bx-2},${by+34}`, fill: "none", stroke: "#2563eb", "stroke-width": 0.9 }, g);
+
+    const y60 = startY + headH + 11*rowH;
+    el("rect", { x: c4x, y: y60, width: 100, height: rowH*3, fill: "#fff", stroke: "#111", "stroke-width": 0.9 }, g);
+    const jx = c4x + 56, jy = y60 + 46;
+    el("circle", { cx: jx, cy: jy, r: 30, fill: "#fff", stroke: "#ea580c", "stroke-width": 1.3 }, g);
+    el("line", { x1: jx-28, y1: jy-8, x2: jx+28, y2: jy-8, stroke: "#ea580c", "stroke-width": 0.9 }, g);
+    el("line", { x1: jx-30, y1: jy+3, x2: jx+30, y2: jy+3, stroke: "#ea580c", "stroke-width": 0.9 }, g);
+    el("line", { x1: jx, y1: jy-8, x2: jx, y2: jy+3, stroke: "#ea580c", "stroke-width": 0.9 }, g);
+    txt("JO# / HH", { x: jx, y: jy-12, "text-anchor": "middle", "font-size": 7.5, "font-weight": 700, fill: "#ea580c" }, g);
+    txt("950m", { x: jx-13, y: jy+1, "text-anchor": "middle", "font-size": 6.5, fill: "#ea580c" }, g);
+    txt("Cum.", { x: jx+13, y: jy+1, "text-anchor": "middle", "font-size": 6.5, fill: "#ea580c" }, g);
+    txt("N: XX.XXXX°", { x: jx, y: jy+13, "text-anchor": "middle", "font-size": 6.2, fill: "#ea580c" }, g);
+    txt("E: XX.XXXX°", { x: jx, y: jy+21, "text-anchor": "middle", "font-size": 6.2, fill: "#ea580c" }, g);
+
+    const y63 = startY + headH + 14*rowH;
+    el("rect", { x: c4x, y: y63, width: 100, height: rowH*2, fill: "#fff", stroke: "#111", "stroke-width": 0.9 }, g);
+    el("use", { href: "#compassRose", transform: `translate(${c4x+50}, ${y63+40}) scale(0.85)` }, g);
+    addFrameAndTitleBlock(svg, 2);
+  }
+
+  function drawLegendSym(g, sym, x, y) {
+    switch (sym) {
+      case "rect": el("rect", { x: x-24, y: y-10, width: 48, height: 20, fill: "url(#bldgHatch)", stroke: "#111", "stroke-width": 1 }, g); break;
+      case "hwy":
+        el("line", { x1: x-32, y1: y-7, x2: x+32, y2: y-7, stroke: "#111", "stroke-width": 1.2 }, g);
+        el("line", { x1: x-32, y1: y, x2: x+32, y2: y, stroke: "#111", "stroke-width": 1, "stroke-dasharray": "6,4" }, g);
+        el("line", { x1: x-32, y1: y+7, x2: x+32, y2: y+7, stroke: "#111", "stroke-width": 1.2 }, g); break;
+      case "road":
+        el("line", { x1: x-30, y1: y-5, x2: x+30, y2: y-5, stroke: "#111", "stroke-width": 1.1 }, g);
+        el("line", { x1: x-30, y1: y+5, x2: x+30, y2: y+5, stroke: "#111", "stroke-width": 1.1 }, g); break;
+      case "path":
+        el("line", { x1: x-28, y1: y-4, x2: x+28, y2: y-4, stroke: "#111", "stroke-width": 1, "stroke-dasharray": "4,3" }, g);
+        el("line", { x1: x-28, y1: y+4, x2: x+28, y2: y+4, stroke: "#111", "stroke-width": 1, "stroke-dasharray": "4,3" }, g); break;
+      case "fence":
+        el("line", { x1: x-28, y1: y, x2: x+28, y2: y, stroke: "#111", "stroke-width": 1 }, g);
+        [-18,0,18].forEach(dx => el("circle", { cx: x+dx, cy: y, r: 1.5, fill: "#111" }, g)); break;
+      case "bridge":
+        el("path", { d: `M${x-20},${y-8} L${x-14},${y-4} L${x+14},${y-4} L${x+20},${y-8} M${x-20},${y+8} L${x-14},${y+4} L${x+14},${y+4} L${x+20},${y+8}`, fill: "none", stroke: "#111", "stroke-width": 1.2 }, g); break;
+      case "cross":
+        el("path", { d: `M${x-16},${y-4} L${x-12},${y} L${x-16},${y+4} M${x-12},${y} L${x+12},${y} M${x+16},${y-4} L${x+12},${y} L${x+16},${y+4}`, fill: "none", stroke: "#111", "stroke-width": 1.1 }, g); break;
+      case "drain":
+        el("line", { x1: x-26, y1: y-5, x2: x+26, y2: y-5, stroke: "#111", "stroke-width": 1 }, g);
+        el("line", { x1: x-26, y1: y+5, x2: x+26, y2: y+5, stroke: "#111", "stroke-width": 1 }, g);
+        for (let dx=-20; dx<=20; dx+=10) el("line", { x1: x+dx, y1: y-5, x2: x+dx, y2: y, stroke: "#111", "stroke-width": 0.9 }, g); break;
+      case "river": el("path", { d: `M${x-26},${y-3} Q${x},${y-9} ${x+26},${y-4} M${x-26},${y+5} Q${x},${y-1} ${x+26},${y+4}`, fill: "none", stroke: "#0284c7", "stroke-width": 1.2 }, g); break;
+      case "dam":
+        el("line", { x1: x-26, y1: y-3, x2: x+26, y2: y-3, stroke: "#111", "stroke-width": 1.2 }, g);
+        for (let dx=-22; dx<=22; dx+=8) el("line", { x1: x+dx, y1: y-3, x2: x+dx, y2: y+5, stroke: "#111", "stroke-width": 0.9 }, g); break;
+      case "hill":
+        el("ellipse", { cx: x, cy: y, rx: 16, ry: 8, fill: "none", stroke: "#111", "stroke-width": 1 }, g);
+        el("ellipse", { cx: x, cy: y, rx: 7, ry: 3.5, fill: "none", stroke: "#111", "stroke-width": 0.9 }, g); break;
+      case "oval": el("ellipse", { cx: x, cy: y, rx: 14, ry: 7, fill: "none", stroke: "#111", "stroke-width": 1, "stroke-dasharray": "3,2" }, g); break;
+      case "highland":
+        el("ellipse", { cx: x, cy: y-2, rx: 18, ry: 8, fill: "none", stroke: "#111", "stroke-width": 1 }, g);
+        el("line", { x1: x, y1: y+6, x2: x, y2: y+12, stroke: "#111", "stroke-width": 1 }, g); break;
+      case "pond": el("ellipse", { cx: x, cy: y, rx: 18, ry: 9, fill: "url(#waterLines)", stroke: "#0284c7", "stroke-width": 1 }, g); break;
+      case "dry": [[-14,-4],[-4,2],[6,-5],[14,3],[-8,6],[4,6]].forEach(([dx,dy]) => el("circle", { cx: x+dx, cy: y+dy, r: 1, fill: "#555" }, g)); break;
+      case "paddy": [[-14,0],[0,-3],[14,2]].forEach(([dx,dy]) => txt("v", { x: x+dx, y: y+dy+3, "text-anchor": "middle", "font-size": 8, fill: "#2e7d32" }, g)); break;
+      case "slope":
+        el("line", { x1: x-28, y1: y-2, x2: x+28, y2: y-2, stroke: "#111", "stroke-width": 1 }, g);
+        for (let dx=-24; dx<=24; dx+=8) el("line", { x1: x+dx, y1: y-2, x2: x+dx, y2: y+6, stroke: "#111", "stroke-width": 0.8 }, g); break;
+      case "forest":
+        el("circle", { cx: x-8, cy: y, r: 4, fill: "none", stroke: "#2e7d32", "stroke-width": 1 }, g);
+        el("circle", { cx: x+4, cy: y-3, r: 5, fill: "none", stroke: "#2e7d32", "stroke-width": 1 }, g);
+        el("circle", { cx: x+10, cy: y+4, r: 3.5, fill: "none", stroke: "#2e7d32", "stroke-width": 1 }, g); break;
+      case "tree": el("use", { href: "#greenTree", transform: `translate(${x},${y+1}) scale(0.75)` }, g); break;
+      case "orchard": [[-10,2],[0,-4],[10,2]].forEach(([dx,dy]) => el("circle", { cx: x+dx, cy: y+dy, r: 3, fill: "none", stroke: "#2e7d32", "stroke-width": 1 }, g)); break;
+      case "grass": el("use", { href: "#grassTuft", transform: `translate(${x},${y+1}) scale(1.05)` }, g); break;
+      case "tomb": el("path", { d: `M${x-10},${y+5} A10,10 0 0,1 ${x+10},${y+5} Z`, fill: "#333" }, g); el("line", { x1: x-14, y1: y+5, x2: x+14, y2: y+5, stroke: "#111", "stroke-width": 1.2 }, g); break;
+      case "well": el("rect", { x: x-12, y: y-9, width: 24, height: 18, fill: "none", stroke: "#111", "stroke-width": 1 }, g); txt("#", { x, y: y+4, "text-anchor": "middle", "font-size": 12, "font-weight": 700 }, g); break;
+      case "rail":
+        el("line", { x1: x-28, y1: y-2, x2: x+28, y2: y-2, stroke: "#111", "stroke-width": 1.2 }, g);
+        el("line", { x1: x-28, y1: y+2, x2: x+28, y2: y+2, stroke: "#111", "stroke-width": 1.2 }, g);
+        for (let dx=-24; dx<=24; dx+=8) el("line", { x1: x+dx, y1: y-5, x2: x+dx, y2: y+5, stroke: "#111", "stroke-width": 1 }, g); break;
+      case "tower":
+        el("rect", { x: x-7, y: y-7, width: 14, height: 14, fill: "none", stroke: "#111", "stroke-width": 1 }, g);
+        el("line", { x1: x-10, y1: y-10, x2: x+10, y2: y+10, stroke: "#111", "stroke-width": 1 }, g);
+        el("line", { x1: x+10, y1: y-10, x2: x-10, y2: y+10, stroke: "#111", "stroke-width": 1 }, g); break;
+      case "eline": el("line", { x1: x-28, y1: y, x2: x+28, y2: y, stroke: "#111", "stroke-width": 1 }, g); txt("⚡", { x: x-8, y: y+4, "font-size": 9 }, g); txt("⚡", { x: x+8, y: y+4, "font-size": 9 }, g); break;
+      case "kmpole": el("rect", { x: x-6, y: y-10, width: 12, height: 20, fill: "#ddd", stroke: "#111", "stroke-width": 1 }, g); el("line", { x1: x-4, y1: y-3, x2: x+4, y2: y-3, stroke: "#111", "stroke-width": 1 }, g); break;
+      case "wpipe": el("line", { x1: x-28, y1: y, x2: x+28, y2: y, stroke: "#0284c7", "stroke-width": 1.2 }, g); txt("W  W", { x, y: y+3, "text-anchor": "middle", "font-size": 8, "font-weight": 700, fill: "#0284c7" }, g); break;
+      case "db": el("line", { x1: x-32, y1: y+4, x2: x+32, y2: y+4, stroke: "#e11d1d", "stroke-width": 2.6 }, g); txt("K3+512", { x, y: y-2, "text-anchor": "middle", "font-size": 8, "font-weight": 700 }, g); break;
+      case "trenchline": el("line", { x1: x-30, y1: y, x2: x+30, y2: y, stroke: "#111", "stroke-width": 2 }, g); for (let dx=-18; dx<=18; dx+=9) el("line", { x1: x+dx, y1: y, x2: x+dx-4, y2: y+6, stroke: "#111", "stroke-width": 1 }, g); break;
+      case "duct": el("line", { x1: x-32, y1: y+3, x2: x+32, y2: y+3, stroke: "#111", "stroke-width": 2.4 }, g); el("circle", { cx: x, cy: y+3, r: 6, fill: "#fff", stroke: "#111", "stroke-width": 1.2 }, g); txt("3512", { x, y: y-6, "text-anchor": "middle", "font-size": 8, "font-weight": 700 }, g); break;
+      case "efoc": el("line", { x1: x-30, y1: y, x2: x+30, y2: y, stroke: "#1d4ed8", "stroke-width": 1.4 }, g); txt("FOC", { x, y: y+3, "text-anchor": "middle", "font-size": 8, "font-weight": 700, fill: "#1d4ed8" }, g); break;
+      case "ehh": el("rect", { x: x-12, y: y-8, width: 24, height: 16, fill: "#fff", stroke: "#111", "stroke-width": 1.2 }, g); txt("E", { x, y: y+4, "text-anchor": "middle", "font-size": 10, "font-weight": 800 }, g); break;
+      case "shh": el("rect", { x: x-10, y: y-10, width: 20, height: 20, fill: "#111" }, g); break;
+      case "uhh": el("rect", { x: x-12, y: y-8, width: 24, height: 16, fill: "#fff", stroke: "#111", "stroke-width": 1.2 }, g); el("circle", { cx: x, cy: y, r: 4.5, fill: "none", stroke: "#111", "stroke-width": 1.1 }, g); break;
+      case "mkB": case "mkJ": case "mkC": case "mkR": case "mkP": el("rect", { x: x-7, y: y-10, width: 14, height: 20, fill: "#fff", stroke: "#111", "stroke-width": 1 }, g); txt(sym.slice(2), { x, y: y+3, "text-anchor": "middle", "font-size": 9, "font-weight": 800 }, g); break;
+      case "culv": el("path", { d: `M${x-20},${y-6} L${x+20},${y-6} M${x-20},${y+6} L${x+20},${y+6}`, fill: "none", stroke: "#111", "stroke-width": 1, "stroke-dasharray": "4,2" }, g); el("path", { d: `M${x-24},${y-10} L${x-18},${y-6} L${x-18},${y+6} L${x-24},${y+10} M${x+24},${y-10} L${x+18},${y-6} L${x+18},${y+6} L${x+24},${y+10}`, fill: "none", stroke: "#111", "stroke-width": 1.1 }, g); break;
+      case "riser": el("polyline", { points: `${x-18},${y+6} ${x+4},${y+6} ${x+4},${y-6}`, fill: "none", stroke: "#111", "stroke-width": 1.3 }, g); el("circle", { cx: x+4, cy: y-6, r: 3.5, fill: "#111" }, g); break;
+      case "epole": el("circle", { cx: x, cy: y, r: 6.5, fill: "#fff", stroke: "#111", "stroke-width": 1 }, g); txt("N", { x, y: y+3, "text-anchor": "middle", "font-size": 7.5, "font-weight": 700 }, g); break;
+      case "wpole": el("circle", { cx: x, cy: y, r: 6, fill: "#fff", stroke: "#111", "stroke-width": 1 }, g); el("circle", { cx: x, cy: y, r: 2, fill: "#111" }, g); break;
+      case "ecp": el("rect", { x: x-6, y: y-6, width: 12, height: 12, fill: "#fff", stroke: "#111", "stroke-width": 1 }, g); break;
+      case "ncp": el("rect", { x: x-6, y: y-6, width: 12, height: 12, fill: "#fff", stroke: "#111", "stroke-width": 1 }, g); el("circle", { cx: x, cy: y, r: 3, fill: "#111" }, g); break;
+      case "induct": el("polygon", { points: `${x-16},${y+7} ${x-16},${y-7} ${x+16},${y+7}`, fill: "#111" }, g); el("rect", { x: x-16, y: y-7, width: 32, height: 14, fill: "none", stroke: "#111", "stroke-width": 1 }, g); break;
+      case "wh": el("polygon", { points: `${x-16},${y+7} ${x+16},${y-7} ${x+16},${y+7}`, fill: "#111" }, g); el("rect", { x: x-16, y: y-7, width: 32, height: 14, fill: "none", stroke: "#111", "stroke-width": 1 }, g); break;
+      case "wire": el("line", { x1: x-26, y1: y, x2: x+26, y2: y, stroke: "#111", "stroke-width": 1 }, g); txt("x  x  x  x", { x, y: y+3, "text-anchor": "middle", "font-size": 8.5 }, g); break;
+      case "cab": el("rect", { x: x-16, y: y-7, width: 32, height: 14, fill: "#fff", stroke: "#111", "stroke-width": 1 }, g); el("line", { x1: x-16, y1: y-7, x2: x+16, y2: y+7, stroke: "#111", "stroke-width": 0.9 }, g); el("line", { x1: x+16, y1: y-7, x2: x-16, y2: y+7, stroke: "#111", "stroke-width": 0.9 }, g); break;
+      case "data": el("polygon", { points: `${x},${y-11} ${x-10},${y+10} ${x+10},${y+10}`, fill: "#111" }, g); break;
+      case "sta": el("path", { d: `M${x-14},${y+6} L${x-14},${y-6} L${x+14},${y-6} L${x+14},${y+6} L${x+5},${y+6} L${x+5},${y} L${x-5},${y} L${x-5},${y+6} Z`, fill: "none", stroke: "#111", "stroke-width": 1.1 }, g); break;
+      case "gs": el("line", { x1: x-28, y1: y, x2: x+28, y2: y, stroke: "#dc2626", "stroke-width": 2 }, g); break;
+      case "sa": el("line", { x1: x-28, y1: y, x2: x+28, y2: y, stroke: "#f97316", "stroke-width": 2 }, g); break;
+      case "ra": el("line", { x1: x-28, y1: y, x2: x+28, y2: y, stroke: "#16a34a", "stroke-width": 2 }, g); break;
+    }
+  }
+
+  // ==================== PAGE 3: GOOGLE EARTH KMZ SATELLITE OVERVIEW ====================
+  function buildPage3() {
+    const svg = createSheet(3);
+    const g = el("g", {}, svg);
+    // Clickable Frame for KMZ Satellite Image
+    const frame = el("g", { class: "kmz-trigger", onclick: "document.getElementById('kmzFileInput').click()" }, g);
+    el("rect", { x: 46, y: 34, width: 1030, height: 590, fill: "#2d3b2d", stroke: "#111", "stroke-width": 1.4 }, frame);
+
+    // Fallback helper text (hidden once image loads)
+    const ph = el("g", { id: "kmzPlaceholder", class: "no-print" }, frame);
+    txt("CLICK HERE (OR USE TOP GREEN BUTTON) TO LOAD YOUR KMZ SATELLITE IMAGE", { x: 561, y: 312, "text-anchor": "middle", "font-size": 17, "font-weight": 800, fill: "#fef08a" }, ph);
+    txt("Or save your Google Earth KMZ screenshot as 'kmz_overview.png' in the same folder as this HTML file.", { x: 561, y: 340, "text-anchor": "middle", "font-size": 12.5, fill: "#e5e7eb" }, ph);
+
+    // Embedded KMZ Image Element
+    const img = el("image", {
+      id: "kmzImgEl", href: "kmz_overview.png",
+      x: 47, y: 35, width: 1028, height: 588, preserveAspectRatio: "xMidYMid slice"
+    }, frame);
+    img.addEventListener("load", () => { const p = document.getElementById("kmzPlaceholder"); if (p) p.style.display = "none"; });
+
+    // Google Earth Title Banner Overlay (bottom-left inside map, matching Reference PDF 2 Page 3)
+    const banner = el("g", { transform: "translate(56, 526)" }, g);
+    el("rect", { x: 0, y: 0, width: 474, height: 84, fill: "#ffffff", "fill-opacity": 0.90, stroke: "#222", "stroke-width": 1 }, banner);
+    txt("BAYOBAB 2025 MTNN FTTS PROJECT (IMO REGION)", { x: 14, y: 28, "font-size": 18.5, "font-weight": 900, fill: "#111" }, banner);
+    txt(`T4374 TO ${MID_SITE} TO T4582 — OWERRE NKWORJI TO OKIGWE`, { x: 14, y: 51, "font-size": 13, "font-weight": 700, fill: "#222" }, banner);
+    txt("Google Earth KMZ Route Overview  |  Total Route Length: 37,269m  |  52 Manholes", { x: 14, y: 71, "font-size": 10.5, fill: "#444" }, banner);
+
+    // Compass overlay
+    el("use", { href: "#compassRose", transform: "translate(1036, 94) scale(0.95)" }, g);
+
+    // Legend below map (Bottom-Left)
+    const leg = el("g", { transform: "translate(62, 650)" }, g);
+    txt("LEGEND:", { x: 0, y: 14, "font-size": 14, "font-weight": 800, fill: "#111" }, leg);
+    el("line", { x1: 88, y1: 36, x2: 195, y2: 36, stroke: "#1d4ed8", "stroke-width": 5, "stroke-linecap": "round" }, leg);
+    txt("Existing Fiber Route", { x: 208, y: 41, "font-size": 13.5, "font-weight": 600, fill: "#111" }, leg);
+    el("line", { x1: 88, y1: 64, x2: 195, y2: 64, stroke: "#e11d1d", "stroke-width": 5, "stroke-linecap": "round" }, leg);
+    txt("New Fiber Route (GYFTY 96F SM G.652D)", { x: 208, y: 69, "font-size": 13.5, "font-weight": 600, fill: "#111" }, leg);
+
+    addFrameAndTitleBlock(svg, 3);
+  }
+
+  // ==================== PAGE 4: VECTOR CORRIDOR OVERVIEW MAP ====================
+  function buildPage4() {
+    const svg = createSheet(4);
+    const g = el("g", {}, svg);
+    el("rect", { x: 46, y: 34, width: 1030, height: 585, fill: "#f4f7f2", stroke: "#111", "stroke-width": 1.3 }, g);
+    // Grid
+    const grid = el("g", { stroke: "#dce4d8", "stroke-width": 0.7 }, g);
+    [196,346,496,646,796,946].forEach(x => el("line", { x1: x, y1: 34, x2: x, y2: 619 }, grid));
+    [150,266,382,498].forEach(y => el("line", { x1: 46, y1: y, x2: 1076, y2: y }, grid));
+
+    // Imo River
+    el("path", { d: "M775,65 C765,140 790,210 818,280 C845,350 832,455 860,570", fill: "none", stroke: "#8ecae6", "stroke-width": 14, opacity: 0.65 }, g);
+    el("path", { d: "M775,65 C765,140 790,210 818,280 C845,350 832,455 860,570", fill: "none", stroke: "#219ebc", "stroke-width": 1.5, "stroke-dasharray": "10,6" }, g);
+    txt("Imo River", { x: 838, y: 400, "font-size": 11, "font-style": "italic", "font-weight": 700, fill: "#1d6f8a", transform: "rotate(75 838 400)" }, g);
+
+    // Secondary roads
+    const sroads = el("g", { fill: "none", stroke: "#bdbdbd", "stroke-width": 3 }, g);
+    ["M126,90 L118,580","M235,510 L292,385","M350,480 L345,590","M475,270 L660,260","M510,595 L630,400"].forEach(d => el("path", { d }, sroads));
+
+    const routeD = "M124,352 L195,375 L268,402 L348,468 L398,402 L416,320 L460,265 L425,250 L438,160 L512,135 L522,102 L512,135 L588,225 L678,222 L722,300 L795,245 L872,188 L968,142 L995,95";
+    el("path", { d: routeD, fill: "none", stroke: "#ffd60a", "stroke-width": 8, "stroke-linejoin": "round", "stroke-linecap": "round", opacity: 0.55 }, g);
+    el("path", { d: routeD, fill: "none", stroke: "#e11d1d", "stroke-width": 3.2, "stroke-linejoin": "round", "stroke-linecap": "round" }, g);
+
+    [[120,348],[191,371],[264,398],[344,464],[394,398],[412,316],[456,261],[434,156],[508,131],[584,221],[674,218],[718,296],[791,241],[868,184],[964,138]].forEach(([x,y]) => {
+      el("rect", { x, y, width: 8, height: 8, fill: "#111", stroke: "#fff", "stroke-width": 1 }, g);
+    });
+
+    el("use", { href: "#redTower", transform: "translate(124, 344) scale(0.85)" }, g);
+    el("use", { href: "#redTower", transform: "translate(522, 96) scale(0.85)" }, g);
+    el("use", { href: "#redTower", transform: "translate(995, 89) scale(0.85)" }, g);
+
+    [
+      [62,302,136,"START: T4374","Owerre Nkworji (0m)"],
+      [546,66,160,`MID SITE: ${MID_SITE}`,"Okwelle Spur (17,516m)"],
+      [898,42,154,"END: T4582","Okigwe Town (37,269m)"]
+    ].forEach(([x,y,w,t1,t2]) => {
+      el("rect", { x, y, width: w, height: 32, rx: 4, fill: "#fff", stroke: "#e11d1d", "stroke-width": 1.3 }, g);
+      txt(t1, { x: x+w/2, y: y+14, "text-anchor": "middle", "font-size": 11.5, "font-weight": 800, fill: "#b91c1c" }, g);
+      txt(t2, { x: x+w/2, y: y+27, "text-anchor": "middle", "font-size": 9.5, "font-weight": 700, fill: "#111" }, g);
+    });
+
+    [
+      [175,405,"Abba (MH05–08)"],[315,490,"Ekezala Market (MH10)"],[424,388,"Owerro–Ngugu Rd (MH11–12)"],
+      [472,276,"Okwelle (MH14–15)"],[598,210,"Osina–Dikenafai Rd (MH28–31)"],[655,242,"Onuimo LGA (MH33–35)"],
+      [720,320,"Afor Umuna (MH37)"],[772,226,"Imo River Basin (MH39–40)"],[866,210,"Owerri Rd (MH43–47)"],
+      [930,165,"Abakpa Market (MH48–50)"]
+    ].forEach(([x,y,l]) => txt(l, { x, y, "font-size": 10.5, "font-weight": 600, fill: "#334155" }, g));
+
+    const banner = el("g", { transform: "translate(56, 520)" }, g);
+    el("rect", { x: 0, y: 0, width: 478, height: 86, fill: "#fff", "fill-opacity": 0.92, stroke: "#333", "stroke-width": 1 }, banner);
+    txt("BAYOBAB 2025 MTNN FTTS PROJECT (IMO REGION)", { x: 14, y: 28, "font-size": 19, "font-weight": 900, fill: "#111" }, banner);
+    txt(`T4374 TO ${MID_SITE} TO T4582 — VECTOR CORRIDOR MAP`, { x: 14, y: 51, "font-size": 13.5, "font-weight": 700, fill: "#333" }, banner);
+    txt("Leg 1: 17,516m (MH01–MH24)  |  Leg 2: 19,753m (MH25–MH52)  |  Total: 37,269m", { x: 14, y: 72, "font-size": 11, fill: "#555" }, banner);
+
+    el("use", { href: "#compassRose", transform: "translate(1032, 128) scale(0.95)" }, g);
+    const sc = el("g", { transform: "translate(880, 565)" }, g);
+    el("polyline", { points: "0,0 0,8 140,8 140,0", fill: "none", stroke: "#111", "stroke-width": 1.6 }, sc);
+    el("line", { x1: 70, y1: 3, x2: 70, y2: 8, stroke: "#111", "stroke-width": 1.2 }, sc);
+    txt("Approx. 5 km", { x: 70, y: -3, "text-anchor": "middle", "font-size": 11, "font-weight": 700 }, sc);
+
+    const leg = el("g", { transform: "translate(62, 650)" }, g);
+    txt("LEGEND:", { x: 0, y: 14, "font-size": 14, "font-weight": 800, fill: "#111" }, leg);
+    el("line", { x1: 88, y1: 36, x2: 195, y2: 36, stroke: "#1d4ed8", "stroke-width": 5, "stroke-linecap": "round" }, leg);
+    txt("Existing Fiber Route", { x: 208, y: 41, "font-size": 13.5, "font-weight": 600, fill: "#111" }, leg);
+    el("line", { x1: 88, y1: 64, x2: 195, y2: 64, stroke: "#e11d1d", "stroke-width": 5, "stroke-linecap": "round" }, leg);
+    txt("New Fiber Route (GYFTY 96F SM G.652D)", { x: 208, y: 69, "font-size": 13.5, "font-weight": 600, fill: "#111" }, leg);
+
+    addFrameAndTitleBlock(svg, 4);
+  }
+
+  // ==================== PAGE 5: CABLE DISTRIBUTION DRAWING ====================
+  function buildPage5() {
+    const svg = createSheet(5);
+    const g = el("g", {}, svg);
+    txt("Fibre Optics Cable Distribution Drawing", { x: 561, y: 102, "text-anchor": "middle", "font-size": 23, "font-weight": 800 }, g);
+    txt(`T4374 – ${MID_SITE} – T4582`, { x: 561, y: 142, "text-anchor": "middle", "font-size": 27, "font-weight": 900 }, g);
+
+    // Connecting lines
+    el("line", { x1: 252, y1: 312, x2: 466, y2: 312, stroke: "#111", "stroke-width": 2 }, g);
+    txt("Route: 17,516m", { x: 359, y: 299, "text-anchor": "middle", "font-size": 14, "font-weight": 800 }, g);
+    txt("Cable: 17,876m (7 Drums)", { x: 359, y: 332, "text-anchor": "middle", "font-size": 13.5, "font-weight": 700, fill: "#b91c1c" }, g);
+    txt("GYFTY 96F G.652D", { x: 359, y: 352, "text-anchor": "middle", "font-size": 12.5, "font-weight": 700 }, g);
+    txt("JO1 – JO6 (6 Joint Boxes)", { x: 359, y: 370, "text-anchor": "middle", "font-size": 11, fill: "#444" }, g);
+
+    el("line", { x1: 656, y1: 312, x2: 870, y2: 312, stroke: "#111", "stroke-width": 2 }, g);
+    txt("Route: 19,753m", { x: 763, y: 299, "text-anchor": "middle", "font-size": 14, "font-weight": 800 }, g);
+    txt("Cable: 20,173m (8 Drums)", { x: 763, y: 332, "text-anchor": "middle", "font-size": 13.5, "font-weight": 700, fill: "#b91c1c" }, g);
+    txt("GYFTY 96F G.652D", { x: 763, y: 352, "text-anchor": "middle", "font-size": 12.5, "font-weight": 700 }, g);
+    txt("JO7 – JO13 (7 Joint Boxes)", { x: 763, y: 370, "text-anchor": "middle", "font-size": 11, fill: "#444" }, g);
+
+    // Three Site Circles
+    [
+      { cx: 157, code: "T4374", port: "A", sub: "Owerre Nkworji", leftSide: true },
+      { cx: 561, code: MID_SITE, port: "B", sub: "Okwelle Spur", leftSide: false },
+      { cx: 965, code: "T4582", port: "C", sub: "Okigwe Town", leftSide: false }
+    ].forEach(s => {
+      const sg = el("g", { transform: `translate(${s.cx}, 312)` }, g);
+      el("circle", { cx: 0, cy: 0, r: 95, fill: "#fff", stroke: "#111", "stroke-width": 1.6 }, sg);
+      el("line", { x1: -95, y1: 0, x2: 95, y2: 0, stroke: "#111", "stroke-width": 1.4 }, sg);
+      const vx = s.leftSide ? -30 : 30;
+      el("line", { x1: vx, y1: -90, x2: vx, y2: 90, stroke: "#111", "stroke-width": 1.4 }, sg);
+      const lx = s.leftSide ? -60 : 60, rx = s.leftSide ? 28 : -28;
+      txt("SITE", { x: lx, y: -26, "text-anchor": "middle", "font-size": 13, "font-weight": 700 }, sg);
+      txt("NAME", { x: lx, y: -10, "text-anchor": "middle", "font-size": 13, "font-weight": 700 }, sg);
+      txt("PORT", { x: lx, y: 34,  "text-anchor": "middle", "font-size": 13, "font-weight": 700 }, sg);
+      txt(s.code, { x: rx, y: -18, "text-anchor": "middle", "font-size": 24, "font-weight": 900 }, sg);
+      txt(s.port, { x: rx, y: 42,  "text-anchor": "middle", "font-size": 24, "font-weight": 900 }, sg);
+      txt(s.sub,  { x: 0,  y: 116, "text-anchor": "middle", "font-size": 12, "font-weight": 700, fill: "#333" }, sg);
+    });
+
+    // Legend bottom-left
+    const lg = el("g", { transform: "translate(82, 488)" }, g);
+    el("circle", { cx: 42, cy: 42, r: 36, fill: "#fff", stroke: "#111", "stroke-width": 1.2 }, lg);
+    el("line", { x1: 6, y1: 42, x2: 78, y2: 42, stroke: "#111", "stroke-width": 1 }, lg);
+    el("line", { x1: 30, y1: 8, x2: 30, y2: 76, stroke: "#111", "stroke-width": 1 }, lg);
+    txt("Site", { x: 18, y: 32, "text-anchor": "middle", "font-size": 8, "font-weight": 700 }, lg);
+    txt("Name", { x: 18, y: 40, "text-anchor": "middle", "font-size": 8, "font-weight": 700 }, lg);
+    txt("Port", { x: 18, y: 56, "text-anchor": "middle", "font-size": 8, "font-weight": 700 }, lg);
+    txt("Code", { x: 52, y: 34, "text-anchor": "middle", "font-size": 10, "font-weight": 700 }, lg);
+    txt("A",    { x: 52, y: 60, "text-anchor": "middle", "font-size": 12, "font-weight": 800 }, lg);
+    txt("Site Information", { x: 96, y: 46, "font-size": 11, "font-weight": 700 }, lg);
+
+    el("circle", { cx: 42, cy: 112, r: 14, fill: "#fff7ed", stroke: "#ea580c", "stroke-width": 1.3 }, lg);
+    txt("JO1", { x: 42, y: 116, "text-anchor": "middle", "font-size": 9.5, "font-weight": 800, fill: "#c2410c" }, lg);
+    txt("006", { x: 42, y: 137, "text-anchor": "middle", "font-size": 9, "font-weight": 700 }, lg);
+    txt("Joint No. marked in circle & Handhole No. under circle", { x: 96, y: 118, "font-size": 11, "font-weight": 700 }, lg);
+
+    el("line", { x1: 20, y1: 168, x2: 64, y2: 168, stroke: "#111", "stroke-width": 1.6 }, lg);
+    txt("17,516", { x: 42, y: 163, "text-anchor": "middle", "font-size": 9, "font-weight": 700 }, lg);
+    txt("17,876", { x: 42, y: 180, "text-anchor": "middle", "font-size": 9, "font-weight": 700 }, lg);
+    txt("Route length marked above line & cable length (incl. 15m/HH slack) under line", { x: 96, y: 172, "font-size": 11, "font-weight": 700 }, lg);
+
+    txt("GYFTY 96F", { x: 42, y: 210, "text-anchor": "middle", "font-size": 9.5, "font-weight": 700 }, lg);
+    txt("3km / Drum", { x: 42, y: 223, "text-anchor": "middle", "font-size": 9 }, lg);
+    txt("Single-Mode 96-Core Fibre Optic Cable (G.652D) — 15 Drums Total", { x: 96, y: 216, "font-size": 11, "font-weight": 700 }, lg);
+
+    addFrameAndTitleBlock(svg, 5);
+  }
+
+  // ==================== PAGES 6 TO 19: ALL 14 STRIP MAP SHEETS ====================
+  function buildStripMaps() {
+    // --- PAGE 6 (Sheet 1: T4374 -> HH01, HH02, HH03, HH04 | Onisha Rd -> Abba-Owerrenkworji Rd) ---
+    {
+      const svg = createSheet(6), g = el("g", {}, svg);
+      drawRoad(g, "M188,36 C168,125 148,175 182,250 C206,302 222,340 218,425 C215,495 206,565 198,625", 32);
+      drawRoad(g, "M262,332 L385,245 L560,158 L760,145", 13, false);
+      drawRoad(g, "M624,424 L656,558", 12, false);
+      drawRoad(g, "M475,388 L448,478", 11, false);
+      drawRoad(g, "M510,395 L535,315", 11, false);
+      drawRoad(g, "M222,326 C285,342 360,368 465,392 C555,412 635,420 715,432 C805,445 875,500 970,522 L1068,530", 30);
+      el("circle", { cx: 220, cy: 326, r: 13, fill: "#fff" }, g);
+      txt("Onisha Road", { x: 196, y: 458, "font-size": 11.5, "font-weight": 700, transform: "rotate(92 196 458)" }, g);
+      txt("Abba – Owerrenkworji Rd", { x: 525, y: 410, "font-size": 11.5, "font-weight": 700, transform: "rotate(10 525 410)" }, g);
+      txt("Abba – Owerrenkworji Rd", { x: 842, y: 492, "font-size": 11, "font-weight": 700, transform: "rotate(24 842 492)" }, g);
+
+      drawLandmark(g, 58, 276, 98, 42, -8, "#fbbf24", "#92400e", ["Owerre Nkworji", "Market"]);
+      drawLandmark(g, 46, 138, 94, 34, 0, "#dbeafe", "#1e3a8a", ["Assemblies of", "God Church"], "#1e3a8a");
+      drawLandmark(g, 230, 56, 126, 34, 0, "#fde68a", "#92400e", ["Owerre Nkworji", "Secondary School"]);
+      drawLandmark(g, 262, 464, 118, 40, 4, "#86efac", "#14532d", ["Saint Thomas", "Aquinas Parish"]);
+      drawLandmark(g, 604, 72, 114, 28, 0, "#e9d5ff", "#581c87", ["Ishiowere Village Hall"], "#3b0764");
+
+      drawBuildings(g, [
+        [92,200,26,15,-12],[122,222,24,15,-10],[118,352,26,15,6],[148,388,24,15,4],[332,294,26,15,14],
+        [372,308,24,15,14],[415,286,26,15,-18],[448,330,26,15,12],[556,348,26,15,10],[600,362,24,15,10],
+        [815,382,38,14,24],[858,400,34,14,24],[292,388,26,15,16],[342,405,24,15,16],[412,424,26,15,14],
+        [492,438,26,15,12],[556,452,26,15,10],[688,468,26,15,10],[752,485,28,15,20]
+      ]);
+      drawGrass(g, [[780,195],[830,185],[875,210],[920,190],[965,220],[810,255],[860,275],[915,265],[975,285],[1020,255],[945,355],[995,375],[965,430],[1020,445],[425,545],[480,560],[535,540],[590,572],[710,555],[765,575],[485,135],[705,195]]);
+      drawTrees(g, [[762,230],[902,232],[996,318],[918,395],[520,510],[735,528],[642,252],[362,192]]);
+      drawSiteCompound(g, 292, 232, "T4374", "5.747820°N", "7.114510°E");
+      drawFiber(g, "M283,254 L283,322 C338,340 402,364 494,385 C580,404 655,410 725,420 C815,432 885,488 978,510 L1068,518");
+      drawThrust(g, 504, 382, 520, 336);
+      drawThrust(g, 620, 408, 646, 352, "Road Crossing, 10m");
+
+      drawHH(g, { id:"HH01", x:283, y:298, bx:118, by:86,  span:"15m",  cum:"15m",  lat:"5.747710°N", lon:"7.114560°E" });
+      drawHH(g, { id:"HH02", x:283, y:322, bx:332, by:592, span:"35m",  cum:"50m",  lat:"5.747460°N", lon:"7.114690°E" });
+      drawHH(g, { id:"HH03", x:494, y:385, bx:512, by:184, span:"400m", cum:"450m", lat:"5.746510°N", lon:"7.118050°E" });
+      drawHH(g, { id:"HH04", x:725, y:420, bx:724, by:202, span:"420m", cum:"870m", lat:"5.745820°N", lon:"7.121790°E" });
+      drawMatchLine(g, 1038, 524, 0, "A", "To Page 7");
+      addStripDecor(svg, 6, true);
+    }
+
+    // --- PAGE 7 (Sheet 2: HH05, HH06[JO1], HH07, HH08 | Abba-Owerrenkworji Rd / Amauzari-Dikenafai Rd) ---
+    {
+      const svg = createSheet(7), g = el("g", {}, svg);
+      drawRoad(g, "M38,248 C155,250 245,255 340,282 C445,312 525,355 615,398 C720,448 825,478 925,525 L1055,590", 30);
+      drawRoad(g, "M452,320 C425,395 405,465 345,520", 14, false); // Amauzari - Dikenafai Rd
+      drawRoad(g, "M452,320 L515,205 L565,120", 13, false); // North to Holy Cross & Abba PHC
+      drawRoad(g, "M695,436 L755,345 L830,245", 13, false); // Church of Epiphany street
+      drawRoad(g, "M875,500 L820,595", 12, false);
+      txt("Abba – Owerrenkworji Rd", { x: 180, y: 266, "font-size": 11.5, "font-weight": 700, transform: "rotate(10 180 266)" }, g);
+      txt("Abba – Owerrenkworji Rd", { x: 640, y: 422, "font-size": 11.5, "font-weight": 700, transform: "rotate(24 640 422)" }, g);
+      txt("Amauzari – Dikenafai Rd", { x: 350, y: 486, "font-size": 10.5, "font-weight": 700, transform: "rotate(-48 350 486)" }, g);
+
+      drawLandmark(g, 420, 148, 108, 32, 0, "#dbeafe", "#1e3a8a", ["Holy Cross", "Parish Aba"], "#1e3a8a");
+      drawLandmark(g, 522, 212, 118, 36, 0, "#fee2e2", "#991b1b", ["Abba Primary", "Health Centre"], "#991b1b");
+      drawLandmark(g, 616, 314, 118, 36, 14, "#86efac", "#14532d", ["St. Theresa Catholic", "Church Abba"]);
+      drawLandmark(g, 764, 344, 108, 32, 0, "#dbeafe", "#1e3a8a", ["Church of", "Epiphany"], "#1e3a8a");
+      drawLandmark(g, 874, 412, 126, 38, 16, "#fde68a", "#92400e", ["Christ The King", "Catholic Church, Abba"]);
+      drawLandmark(g, 895, 250, 116, 34, 0, "#e9d5ff", "#581c87", ["Living Christ", "Mission Abba"], "#3b0764");
+
+      drawBuildings(g, [
+        [270,222,26,15,10],[312,232,24,15,12],[368,248,26,15,16],[485,294,26,15,22],[532,315,24,15,22],
+        [595,432,26,15,24],[645,455,26,15,24],[715,485,26,15,22],[770,510,26,15,22],[830,536,24,15,24],
+        [458,365,24,15,20],[505,392,26,15,22],[925,470,26,15,22]
+      ]);
+      drawGrass(g, [[85,180],[135,195],[190,175],[250,188],[100,320],[165,345],[225,365],[285,380],[150,435],[215,450],[275,465],[665,175],[735,190],[815,170],[685,245],[955,345],[995,380],[510,505],[575,525],[635,548]]);
+      drawTrees(g, [[120,385],[240,415],[340,175],[710,210],[855,295],[545,475],[675,525],[995,495]]);
+
+      drawFiber(g, "M38,236 C155,238 245,243 340,270 C445,300 525,343 615,386 C720,436 825,466 925,513 L1055,578");
+      drawThrust(g, 456, 308, 412, 266);
+      drawThrust(g, 695, 422, 718, 384);
+
+      drawHH(g, { id:"HH05", x:185, y:241, bx:176, by:110, span:"950m", cum:"1,820m", lat:"5.749510°N", lon:"7.123820°E" });
+      drawHH(g, { id:"HH06", x:520, y:338, bx:362, by:112, span:"950m", cum:"2,770m", lat:"5.747120°N", lon:"7.129940°E", jo:"JO1", jx:432, jy:88 });
+      drawHH(g, { id:"HH07", x:738, y:438, bx:665, by:120, span:"950m", cum:"3,720m", lat:"5.741850°N", lon:"7.139410°E" });
+      drawHH(g, { id:"HH08", x:915, y:508, bx:892, by:140, span:"950m", cum:"4,670m", lat:"5.736940°N", lon:"7.147120°E" });
+      drawMatchLine(g, 74, 244, 0, "A", "From Page 6");
+      drawMatchLine(g, 1022, 566, 26, "B", "To Page 8");
+      addStripDecor(svg, 7, true);
+    }
+
+    // --- PAGE 8 (Sheet 3: HH09[JO2], HH10, HH11 | Ekezala Market -> Owerro-Ngugu Rd + Pond) ---
+    {
+      const svg = createSheet(8), g = el("g", {}, svg);
+      // Road coming from NW -> SE past Ekezala Market to HH10, turning NE onto Owerro-Ngugu Rd -> curving N past HH11
+      drawRoad(g, "M92,70 L132,175 L340,285 L598,386 L785,295 C865,245 925,180 956,42", 30);
+      drawRoad(g, "M598,386 L552,555", 22, true); // Owerri-Okwele Rd going South
+      drawRoad(g, "M598,386 L740,422", 14, false); // East branch at HH10
+      drawRoad(g, "M340,285 L270,455", 13, false); // Crossroad at Ekezala Timber Market
+      drawRoad(g, "M340,285 L395,165", 13, false);
+      drawRoad(g, "M795,288 L725,195", 12, false); // Road to St. Joseph Oboh
+      el("circle", { cx: 598, cy: 386, r: 14, fill: "#fff" }, g);
+
+      txt("Ekezala Rd", { x: 222, y: 238, "font-size": 11, "font-weight": 700, transform: "rotate(27 222 238)" }, g);
+      txt("Owerri–Okwele Rd", { x: 562, y: 505, "font-size": 10.5, "font-weight": 700, transform: "rotate(-76 562 505)" }, g);
+      txt("Owerro–Ngugu Rd", { x: 705, y: 344, "font-size": 11.5, "font-weight": 700, transform: "rotate(-26 705 344)" }, g);
+
+      // Prominent Pond / Lake right beside HH11 (from Screenshot #5!)
+      el("path", { d: "M775,205 C795,165 855,108 898,98 C918,94 912,135 882,175 C848,218 792,238 775,205 Z", fill: "url(#waterLines)", stroke: "#0284c7", "stroke-width": 1.6 }, g);
+      txt("Pond / Lake", { x: 846, y: 162, "text-anchor": "middle", "font-size": 10, "font-weight": 700, fill: "#0369a1", transform: "rotate(-36 846 162)" }, g);
+
+      drawLandmark(g, 198, 266, 98, 30, 12, "#fce7f3", "#9d174d", ["Lex Optimus Farms"], "#831843");
+      drawLandmark(g, 336, 316, 118, 36, 22, "#fbbf24", "#92400e", ["Ekezala Timber", "Market"]);
+      drawLandmark(g, 466, 362, 108, 36, 20, "#f59e0b", "#78350f", ["Ekezala", "Market"]);
+      drawLandmark(g, 682, 344, 134, 34, -18, "#dbeafe", "#1e3a8a", ["Packiff Technical Works", "Nig Water Supply"], "#1e3a8a");
+      drawLandmark(g, 608, 136, 126, 34, 0, "#86efac", "#14532d", ["St. Joseph's Catholic", "Church Oboh"]);
+
+      drawBuildings(g, [
+        [235,192,26,15,24],[282,216,26,15,24],[410,275,26,15,22],[455,295,28,15,22],[505,314,26,15,22],
+        [548,332,26,15,22],[410,378,28,15,20],[452,402,28,15,20],[632,422,26,15,12],[675,435,26,15,12],
+        [848,285,26,15,-34],[885,254,26,15,-40],[922,212,26,15,-55],[968,145,26,15,-75]
+      ]);
+      drawGrass(g, [[85,345],[145,365],[205,390],[135,445],[200,470],[455,485],[505,510],[755,480],[825,465],[895,440],[955,395],[995,335],[998,255],[520,165],[570,210],[655,235],[185,105],[255,120]]);
+      drawTrees(g, [[115,395],[240,490],[795,435],[935,365],[985,295],[505,195],[615,245]]);
+
+      drawFiber(g, "M104,68 L142,168 L345,274 L598,374 L778,285 C855,236 914,174 944,42");
+      drawThrust(g, 345, 274, 368, 224);
+      drawThrust(g, 598, 374, 622, 466, "Thrustboring, 12m", "Ø110mm PVC 14m");
+
+      drawHH(g, { id:"HH09", x:142, y:168, bx:278, by:104, span:"950m", cum:"5,620m", lat:"5.730210°N", lon:"7.153840°E", jo:"JO2", jx:352, jy:82 });
+      drawHH(g, { id:"HH10", x:598, y:374, bx:482, by:202, span:"950m", cum:"6,570m", lat:"5.726390°N", lon:"7.160990°E" });
+      drawHH(g, { id:"HH11", x:884, y:205, bx:978, by:296, span:"950m", cum:"7,520m", lat:"5.728910°N", lon:"7.171420°E" });
+
+      drawMatchLine(g, 114, 96, -68, "B", "From Page 7");
+      drawMatchLine(g, 950, 72, 82, "C", "To Page 9");
+      addStripDecor(svg, 8, true);
+    }
+
+    // --- PAGE 9 (Sheet 4: HH12[JO3], HH13 | Owerro-Ngugu Rd -> Owerri-Okwele Rd) ---
+    {
+      const svg = createSheet(9), g = el("g", {}, svg);
+      // Bottom-left rising NNE -> North along Owerro-Ngugu / Owerri-Okwele Rd -> curving NE at top right
+      drawRoad(g, "M395,580 L452,375 C466,315 470,255 470,195 C470,130 520,82 615,44", 30);
+      drawRoad(g, "M470,195 L455,38", 22, true); // Straight continuation of Owerri-Okwele Rd North
+      drawRoad(g, "M220,395 L690,468", 14, false); // Crossroad near HH12 (Umunchi)
+      drawRoad(g, "M200,520 L580,558", 13, false); // Road past ECO House & PHC
+      drawRoad(g, "M470,285 L680,262", 13, false); // Side road near Saint Mary Hospital
+      el("circle", { cx: 470, cy: 195, r: 13, fill: "#fff" }, g);
+
+      txt("Owerro–Ngugu Rd", { x: 432, y: 495, "font-size": 11.5, "font-weight": 700, transform: "rotate(-74 432 495)" }, g);
+      txt("Owerri–Okwele Rd", { x: 484, y: 268, "font-size": 11.5, "font-weight": 700, transform: "rotate(-90 484 268)" }, g);
+      txt("Okwele Rd", { x: 548, y: 92, "font-size": 11, "font-weight": 700, transform: "rotate(-30 548 92)" }, g);
+
+      drawLandmark(g, 224, 496, 88, 28, 0, "#e9d5ff", "#581c87", ["ECO House"], "#3b0764");
+      drawLandmark(g, 488, 524, 156, 36, 4, "#fee2e2", "#991b1b", ["Umunchi Osu Owerri", "Primary Health Centre"], "#991b1b");
+      drawLandmark(g, 514, 460, 148, 34, 0, "#fde68a", "#92400e", ["Aquinas Model", "Secondary School"]);
+      drawLandmark(g, 504, 346, 134, 32, 0, "#fef08a", "#854d0e", ["Central School", "Umunachi"]);
+      drawLandmark(g, 535, 392, 142, 32, 0, "#86efac", "#14532d", ["Saint Anthony's", "Catholic Church"]);
+      drawLandmark(g, 512, 266, 118, 34, 0, "#fecaca", "#991b1b", ["Saint Mary", "Hospital"], "#991b1b");
+      drawLandmark(g, 332, 166, 110, 30, 0, "#fbbf24", "#92400e", ["Leno Filling", "Station"]);
+      drawLandmark(g, 616, 48, 158, 32, 0, "#fde68a", "#92400e", ["Okwelle Community", "Primary School"]);
+
+      drawBuildings(g, [
+        [345,420,26,15,10],[385,432,26,15,10],[310,348,26,15,6],[355,355,24,15,6],[365,285,26,15,0],
+        [375,235,24,15,0],[515,212,26,15,0],[555,216,26,15,0],[595,185,26,15,-12],[655,148,28,15,-22],
+        [715,392,26,15,8],[762,402,26,15,8],[690,478,28,15,6]
+      ]);
+      drawGrass(g, [[85,120],[145,145],[205,115],[120,210],[185,235],[255,215],[110,305],[180,325],[140,420],[765,175],[835,195],[905,180],[965,210],[810,275],[885,295],[955,285],[825,365],[900,385],[965,415],[845,485],[925,515],[755,555]]);
+      drawTrees(g, [[165,175],[240,280],[865,235],[945,335],[795,445],[915,470],[685,195]]);
+
+      drawFiber(g, "M382,580 L439,375 C454,315 458,255 458,195 C458,132 508,85 604,44");
+      drawThrust(g, 439, 412, 310, 442);
+      drawThrust(g, 458, 282, 336, 298);
+
+      drawHH(g, { id:"HH12", x:434, y:392, bx:232, by:308, span:"950m", cum:"8,470m", lat:"5.737040°N", lon:"7.174220°E", jo:"JO3", jx:316, jy:262 });
+      drawHH(g, { id:"HH13", x:458, y:215, bx:222, by:136, span:"950m", cum:"9,420m", lat:"5.745010°N", lon:"7.174540°E" });
+
+      drawMatchLine(g, 396, 545, 16, "C", "From Page 8");
+      drawMatchLine(g, 578, 60, -28, "D", "To Page 10");
+      addStripDecor(svg, 9, true);
+    }
+
+    // --- PAGE 10 (Sheet 5: HH14, HH15[JO4], HH16, HH17 | Okigwe-Okwele Rd -> North past Okwelle Sec. School) ---
+    {
+      const svg = createSheet(10), g = el("g", {}, svg);
+      // From bottom-center NE to HH14 -> WNW along Okigwe-Okwele Rd to HH15 -> sharp North to HH16 -> HH17 -> top
+      drawRoad(g, "M560,578 C610,515 660,475 732,452 L488,365 L510,225 L555,140 L578,42", 28);
+      drawRoad(g, "M732,452 L1045,462", 22, true); // Eastbound Okigwe-Okwele continuation
+      drawRoad(g, "M488,365 L235,360 L150,435", 16, false); // Westbound past Super Fine Resort
+      drawRoad(g, "M545,175 L820,160", 13, false); // East branch
+      el("circle", { cx: 732, cy: 452, r: 12, fill: "#fff" }, g);
+      el("circle", { cx: 488, cy: 365, r: 12, fill: "#fff" }, g);
+
+      txt("Okigwe Rd", { x: 605, y: 518, "font-size": 11, "font-weight": 700, transform: "rotate(-42 605 518)" }, g);
+      txt("Okigwe – Okwele Rd", { x: 562, y: 406, "font-size": 11, "font-weight": 700, transform: "rotate(20 562 406)" }, g);
+
+      drawLandmark(g, 434, 520, 128, 34, 0, "#fde68a", "#92400e", ["Okwelle Community", "Primary School"]);
+      drawLandmark(g, 835, 412, 152, 34, 0, "#dbeafe", "#1e3a8a", ["Esocs Church Mount", "of Healing Okwelle"], "#1e3a8a");
+      drawLandmark(g, 198, 444, 108, 30, 0, "#dbeafe", "#1e3a8a", ["Jehovah's Witness"], "#1e3a8a");
+      drawLandmark(g, 205, 310, 108, 30, 0, "#fce7f3", "#9d174d", ["Super Fine Resort"], "#831843");
+      drawLandmark(g, 524, 290, 128, 32, 0, "#86efac", "#14532d", ["St. Charles", "Catholic Church"]);
+      drawLandmark(g, 548, 240, 126, 30, 0, "#fce7f3", "#9d174d", ["Olympia Suites", "Okwelle"], "#831843");
+      drawLandmark(g, 374, 152, 118, 30, 0, "#e0e7ff", "#3730a3", ["SKY BEST", "ALUMINIUM"], "#312e81");
+      drawLandmark(g, 608, 72, 134, 34, 0, "#fde68a", "#92400e", ["Okwelle Secondary", "School"]);
+
+      drawBuildings(g, [
+        [436,286,26,15,0],[442,248,26,15,0],[452,208,24,15,4],[618,370,26,15,20],[662,386,26,15,20],
+        [782,482,26,15,4],[832,486,26,15,4],[885,488,28,15,4],[325,382,26,15,0],[375,384,26,15,0],
+        [635,190,26,15,0],[685,186,26,15,0],[745,180,24,15,0]
+      ]);
+      drawGrass(g, [[85,120],[145,140],[215,125],[105,215],[175,245],[255,215],[765,120],[845,130],[915,155],[795,250],[875,270],[955,260],[845,345],[935,365],[995,385],[745,545],[825,565],[910,555]]);
+      drawTrees(g, [[155,180],[285,250],[825,210],[925,310],[975,205],[775,325],[335,485]]);
+
+      drawFiber(g, "M548,578 C598,512 652,468 725,442 L478,358 L500,225 L544,140 L566,42");
+      drawThrust(g, 725, 442, 756, 398, "Thrustboring, 10m");
+      drawThrust(g, 478, 358, 342, 332);
+
+      drawHH(g, { id:"HH14", x:725, y:442, bx:815, by:335, span:"950m", cum:"10,370m", lat:"5.748420°N", lon:"7.183600°E" });
+      drawHH(g, { id:"HH15", x:478, y:358, bx:332, by:246, span:"480m", cum:"10,850m", lat:"5.749510°N", lon:"7.179480°E", jo:"JO4", jx:398, jy:218 });
+      drawHH(g, { id:"HH16", x:505, y:215, bx:224, by:132, span:"950m", cum:"11,800m", lat:"5.756840°N", lon:"7.178210°E" });
+      drawHH(g, { id:"HH17", x:552, y:125, bx:788, by:112, span:"950m", cum:"12,750m", lat:"5.764120°N", lon:"7.177920°E" });
+
+      drawMatchLine(g, 568, 558, -42, "D", "From Page 9");
+      drawMatchLine(g, 572, 62, 12, "E", "To Page 11");
+      addStripDecor(svg, 10, true);
+    }
+
+    // --- PAGE 11 (Sheet 6: HH18[JO5], HH19, HH20, HH21[JO6] | Rural Bush/Grass Corridor NNE -> NE) ---
+    {
+      const svg = createSheet(11), g = el("g", {}, svg);
+      drawRoad(g, "M160,520 L255,390 C310,315 360,285 450,275 L615,248 C685,235 725,255 775,205 L875,112 L1045,95", 26);
+      drawRoad(g, "M200,348 L515,432", 12, false); // Rural crossroad at HH19
+      drawRoad(g, "M875,112 L815,42", 12, false); // Crossroad at HH21
+      drawRoad(g, "M875,112 L945,255", 12, false);
+
+      txt("Okwelle – Osina Rural Corridor", { x: 465, y: 266, "font-size": 11.5, "font-weight": 700, transform: "rotate(-9 465 266)" }, g);
+
+      drawBuildings(g, [
+        [345,355,24,14,12],[380,368,22,14,12],[315,392,24,14,10],[425,228,24,14,-15],[465,218,22,14,-15],
+        [895,148,24,14,18],[915,182,22,14,18],[842,68,22,14,-25]
+      ]);
+      // Rich rural vegetation (Screenshots #10 & #11 are dense bush/farmland)
+      drawGrass(g, [
+        [95,120],[155,145],[225,115],[295,150],[365,125],[445,140],[525,118],[615,135],[695,115],
+        [105,215],[175,245],[245,220],[315,235],[525,195],[615,185],[695,175],[125,315],[175,385],
+        [455,345],[525,365],[595,355],[675,340],[745,325],[825,310],[905,320],[985,295],
+        [495,465],[575,485],[655,465],[735,485],[815,465],[895,475],[975,455],[465,545],[565,565],[665,555],[765,565],[865,555]
+      ]);
+      drawTrees(g, [
+        [135,175],[265,185],[395,175],[565,155],[665,155],[765,135],[545,315],[645,310],[785,275],
+        [945,235],[995,215],[525,425],[695,425],[845,415],[965,385],[615,525],[795,525]
+      ]);
+
+      drawFiber(g, "M150,515 L245,385 C300,308 355,275 446,264 L612,238 C680,226 718,244 768,196 L868,103 L1045,86");
+      drawThrust(g, 338, 308, 222, 276, "Culvert Crossing", "Ø110mm PVC 12m");
+
+      drawHH(g, { id:"HH18", x:205, y:438, bx:132, by:295, span:"950m", cum:"13,700m", lat:"5.772230°N", lon:"7.176800°E", jo:"JO5", jx:196, jy:265 });
+      drawHH(g, { id:"HH19", x:356, y:295, bx:356, by:115, span:"950m", cum:"14,650m", lat:"5.783120°N", lon:"7.174810°E" });
+      drawHH(g, { id:"HH20", x:635, y:236, bx:618, by:108, span:"820m", cum:"15,470m", lat:"5.789840°N", lon:"7.181920°E" });
+      drawHH(g, { id:"HH21", x:868, y:103, bx:915, by:224, span:"820m", cum:"16,290m", lat:"5.792450°N", lon:"7.189640°E", jo:"JO6", jx:982, jy:202 });
+
+      drawMatchLine(g, 168, 495, 36, "E", "From Page 10");
+      drawMatchLine(g, 1020, 92, -6, "F", "To Page 12");
+      addStripDecor(svg, 11, true);
+    }
+
+    // --- PAGE 12 (Sheet 7: MID-SITE SPUR IM0403 | HH22, HH23, HH24 -> IM0403 -> HH25, HH26, HH27) ---
+    {
+      const svg = createSheet(12), g = el("g", {}, svg);
+      // Incoming road from West to Market junction (HH22), North spur road up to IM0403, Osina-Dikenafai Rd heading SE
+      drawRoad(g, "M42,438 L525,382 L945,275", 26); // West-East road through Market junction
+      drawRoad(g, "M438,85 L525,382 L768,588", 30); // Spur North + Osina-Dikenafai Rd heading SE
+      drawRoad(g, "M350,248 L675,215", 13, false); // Residential side road along spur
+      drawRoad(g, "M525,382 L415,525", 13, false);
+      el("circle", { cx: 525, cy: 382, r: 15, fill: "#fff" }, g);
+
+      txt("Osina – Dikenafai Rd", { x: 630, y: 492, "font-size": 12, "font-weight": 700, transform: "rotate(40 630 492)" }, g);
+      txt("IM0403 Site Access Spur", { x: 472, y: 280, "font-size": 10.5, "font-weight": 700, transform: "rotate(74 472 280)" }, g);
+
+      drawLandmark(g, 408, 412, 86, 32, -8, "#fbbf24", "#92400e", ["Market", "Junction"]);
+
+      drawBuildings(g, [
+        [240,378,28,16,-6],[295,372,26,16,-6],[355,365,28,16,-6],[265,442,26,16,-6],[325,436,28,16,-6],
+        [418,285,28,16,12],[428,325,26,16,12],[528,275,26,16,-12],[545,315,28,16,-12],[585,298,26,16,-12],
+        [635,285,26,16,-12],[605,405,28,16,38],[645,438,26,16,38],[545,468,26,16,38],[585,505,28,16,38],
+        [695,482,26,16,38],[735,515,26,16,38],[555,145,28,16,-8],[605,155,26,16,-8]
+      ]);
+      drawGrass(g, [[85,120],[145,145],[215,125],[105,215],[175,245],[125,315],[195,335],[745,120],[815,135],[885,125],[785,195],[865,215],[945,205],[845,365],[925,385],[985,365],[865,455],[945,485]]);
+      drawTrees(g, [[155,180],[255,210],[835,165],[925,245],[955,425],[465,535]]);
+
+      // Mid Site Compound IM0403 (West side of North spur)
+      drawSiteCompound(g, 378, 128, MID_SITE, "5.792110°N", "7.200420°E", "left");
+
+      // Red Fiber: Incoming from West -> HH22 -> up West edge of spur (HH23, HH24 -> ODF) -> out ODF -> HH25 -> down East edge of spur (HH26, HH27) -> SE on Osina-Dikenafai Rd!
+      drawFiber(g, "M42,428 L512,374 L452,162 L370,152 L370,136"); // Leg 1 IN
+      drawFiber(g, "M370,146 L468,148 L536,378 L774,580"); // Leg 2 OUT
+
+      drawThrust(g, 524, 376, 566, 355, "Road Crossing, 12m");
+
+      drawHH(g, { id:"HH22", x:512, y:374, bx:302, by:518, span:"910m", cum:"17,200m", lat:"5.789980°N", lon:"7.200710°E" });
+      drawHH(g, { id:"HH23", x:468, y:215, bx:228, by:272, span:"280m", cum:"17,480m", lat:"5.791840°N", lon:"7.200510°E" });
+      drawHH(g, { id:"HH24", x:452, y:162, bx:218, by:118, span:"36m",  cum:"17,516m", lat:"5.792080°N", lon:"7.200450°E" });
+      drawHH(g, { id:"HH25", x:468, y:148, bx:648, by:92,  span:"15m",  cum:"17,531m", lat:"5.792090°N", lon:"7.200490°E" });
+      drawHH(g, { id:"HH26", x:486, y:208, bx:788, by:148, span:"36m",  cum:"17,567m", lat:"5.791810°N", lon:"7.200550°E" });
+      drawHH(g, { id:"HH27", x:536, y:378, bx:862, by:395, span:"280m", cum:"17,847m", lat:"5.789960°N", lon:"7.200780°E" });
+
+      drawMatchLine(g, 76, 434, -8, "F", "From Page 11");
+      drawMatchLine(g, 742, 558, 40, "G", "To Page 13");
+      addStripDecor(svg, 12, true);
+    }
+
+    // --- PAGE 13 (Sheet 8: HH28, HH29, HH30[JO7], HH31 | Osina-Dikenafai Rd -> Sharp NE Turn at HH31) ---
+    {
+      const svg = createSheet(13), g = el("g", {}, svg);
+      // Osina-Dikenafai Rd heading SE through HH28 -> HH29/HH30 -> HH31 -> sharp NE turn!
+      drawRoad(g, "M68,95 C195,185 320,255 465,305 C565,340 655,395 758,475 L885,320 C930,275 995,255 1068,242", 28);
+      drawRoad(g, "M758,475 L845,595", 22, true); // Continuation of Osina-Dikenafai SE
+      drawRoad(g, "M452,302 L585,222", 14, false); // Side road at HH29/HH30 road crossing!
+      drawRoad(g, "M452,302 L345,425", 13, false);
+      drawRoad(g, "M758,475 L635,175", 14, false); // Road North from HH31 to Onowere Okwelle PHC
+      el("circle", { cx: 758, cy: 475, r: 14, fill: "#fff" }, g);
+
+      txt("Osina – Dikenafai Rd", { x: 255, y: 232, "font-size": 11.5, "font-weight": 700, transform: "rotate(28 255 232)" }, g);
+      txt("Osina – Dikenafai Rd", { x: 585, y: 374, "font-size": 11.5, "font-weight": 700, transform: "rotate(35 585 374)" }, g);
+      txt("Okwelle – Onuimo Rd", { x: 878, y: 308, "font-size": 11, "font-weight": 700, transform: "rotate(-40 878 308)" }, g);
+
+      drawLandmark(g, 520, 74, 152, 34, 0, "#fee2e2", "#991b1b", ["Onowere Okwelle", "Primary Health Centre"], "#991b1b");
+      drawLandmark(g, 476, 406, 146, 36, 26, "#dbeafe", "#1e3a8a", ["Divisional Police", "Headquarters, Okwelle"], "#1e3a8a");
+
+      drawBuildings(g, [
+        [145,215,26,15,28],[192,242,26,15,28],[238,268,28,15,28],[288,292,26,15,24],[345,315,26,15,20],
+        [495,242,28,15,-22],[538,225,26,15,-22],[615,318,26,15,32],[662,352,26,15,32],[848,405,36,15,-42],
+        [882,425,30,15,48],[705,495,26,15,32],[742,525,26,15,32]
+      ]);
+      drawGrass(g, [[85,295],[145,325],[215,365],[115,415],[185,445],[255,465],[315,485],[415,515],[495,535],[325,115],[395,135],[465,155],[735,115],[815,135],[895,125],[755,195],[835,205],[935,385],[995,415],[925,495],[985,525]]);
+      drawTrees(g, [[155,375],[285,425],[375,165],[775,155],[855,175],[965,335],[955,455]]);
+
+      // Fiber stays on NE edge of Osina-Dikenafai Rd -> crosses road between HH29 and HH30 -> follows SW edge -> turns NE at HH31!
+      drawFiber(g, "M76,86 C202,175 326,245 462,292 L450,312 C555,348 648,402 752,482 L878,315 C925,268 990,248 1068,234");
+      drawThrust(g, 456, 302, 504, 286, "Thrustboring, 10m", "Road Crossing");
+
+      drawHH(g, { id:"HH28", x:195, y:168, bx:278, by:86,  span:"950m", cum:"18,797m", lat:"5.784820°N", lon:"7.204110°E" });
+      drawHH(g, { id:"HH29", x:462, y:292, bx:418, by:162, span:"950m", cum:"19,747m", lat:"5.782860°N", lon:"7.208380°E" });
+      drawHH(g, { id:"HH30", x:450, y:312, bx:362, by:502, span:"25m",  cum:"19,772m", lat:"5.782710°N", lon:"7.208490°E", jo:"JO7", jx:434, jy:476 });
+      drawHH(g, { id:"HH31", x:752, y:482, bx:862, by:528, span:"950m", cum:"20,722m", lat:"5.780380°N", lon:"7.214860°E" });
+
+      drawMatchLine(g, 102, 110, 34, "G", "From Page 12");
+      drawMatchLine(g, 1032, 240, -10, "H", "To Page 14");
+      addStripDecor(svg, 13, true);
+    }
+
+    // --- PAGE 14 (Sheet 9: HH32, HH33[JO8], HH34, HH35 | Eastbound Onuimo LGA -> St. Michael's Church) ---
+    {
+      const svg = createSheet(14), g = el("g", {}, svg);
+      drawRoad(g, "M42,395 C145,365 255,342 385,342 C495,342 585,332 675,358 C745,378 810,382 872,338 C930,295 985,282 1068,312", 28);
+      drawRoad(g, "M295,342 L345,165", 13, false); // North road near Onuimo LGA
+      drawRoad(g, "M295,342 L255,515", 13, false); // South road toward Saint Benard's
+      drawRoad(g, "M795,372 L745,545", 13, false);
+      drawRoad(g, "M985,292 L935,145", 14, false); // Crossroad at St. Michael's Church
+
+      txt("Okwelle – Onuimo – Umuna Rd", { x: 455, y: 356, "font-size": 11.5, "font-weight": 700 }, g);
+
+      drawLandmark(g, 298, 286, 138, 34, 0, "#dbeafe", "#1e3a8a", ["Onuimo Local", "Government Area"], "#1e3a8a");
+      drawLandmark(g, 332, 404, 114, 30, 0, "#e0e7ff", "#3730a3", ["Osolink Design"], "#312e81");
+      drawLandmark(g, 522, 212, 166, 34, 0, "#fef08a", "#854d0e", ["Baco OnuimoFadama", "Multi Purpose Co-op"]);
+      drawLandmark(g, 295, 58, 116, 28, 0, "#f3e8ff", "#6b21a8", ["Umulowe Village"], "#581c87");
+      drawLandmark(g, 922, 336, 138, 34, 0, "#86efac", "#14532d", ["St. Michael's", "Catholic Church"]);
+
+      drawBuildings(g, [
+        [115,322,26,15,-14],[158,312,26,15,-12],[185,412,24,15,48],[205,442,24,15,48],[225,472,24,15,48],
+        [458,382,26,15,0],[502,384,26,15,0],[765,412,26,15,-10],[815,405,24,15,-15],[865,382,26,15,-22]
+      ]);
+      drawGrass(g, [[85,155],[155,175],[225,155],[105,245],[185,265],[435,125],[515,145],[615,125],[715,145],[795,125],[865,155],[695,245],[775,265],[855,245],[465,465],[545,485],[625,475],[705,495],[855,485],[945,475],[995,435],[525,555],[625,565],[725,555]]);
+      drawTrees(g, [[145,215],[235,235],[475,175],[745,195],[835,215],[585,435],[665,445],[915,435],[975,215]]);
+
+      drawFiber(g, "M42,384 C145,354 255,332 385,332 C495,332 585,322 675,348 C745,368 810,372 872,328 C930,285 985,272 1068,302");
+      drawThrust(g, 295, 334, 246, 292);
+      drawThrust(g, 795, 362, 746, 404);
+
+      drawHH(g, { id:"HH32", x:148, y:352, bx:145, by:138, span:"950m", cum:"21,672m", lat:"5.783420°N", lon:"7.224110°E" });
+      drawHH(g, { id:"HH33", x:368, y:332, bx:388, by:185, span:"950m", cum:"22,622m", lat:"5.792140°N", lon:"7.228940°E", jo:"JO8", jx:462, jy:155 });
+      drawHH(g, { id:"HH34", x:632, y:338, bx:665, by:125, span:"950m", cum:"23,572m", lat:"5.794720°N", lon:"7.234820°E" });
+      drawHH(g, { id:"HH35", x:855, y:336, bx:852, by:188, span:"950m", cum:"24,522m", lat:"5.795910°N", lon:"7.241210°E" });
+
+      drawMatchLine(g, 74, 384, -14, "H", "From Page 13");
+      drawMatchLine(g, 1034, 298, 18, "I", "To Page 15");
+      addStripDecor(svg, 14, true);
+    }
+
+    // --- PAGE 15 (Sheet 10: HH36[JO9], HH37 | St. Michael's -> Afor Umuna Junction -> Okigwe-Okwele Rd) ---
+    {
+      const svg = createSheet(15), g = el("g", {}, svg);
+      drawRoad(g, "M42,155 C145,115 245,112 345,165 C418,205 462,272 522,338 C578,400 622,448 672,492 L855,505 C935,498 1005,442 1068,385", 28);
+      drawRoad(g, "M672,492 L538,615", 24, true); // Major road heading SW from Afor Umuna
+      drawRoad(g, "M185,122 L152,38", 14, false); // North branch at St. Michael's
+      drawRoad(g, "M875,502 L945,585", 13, false); // SE branch
+      el("circle", { cx: 672, cy: 492, r: 14, fill: "#fff" }, g);
+
+      txt("Umuna – Okohia Rd", { x: 455, y: 295, "font-size": 11, "font-weight": 700, transform: "rotate(46 455 295)" }, g);
+      txt("Okigwe – Okwele Rd", { x: 805, y: 520, "font-size": 11.5, "font-weight": 700, transform: "rotate(-6 805 520)" }, g);
+
+      drawLandmark(g, 188, 72, 138, 32, 0, "#86efac", "#14532d", ["St. Michael's", "Catholic Church"]);
+      drawLandmark(g, 488, 232, 128, 34, 0, "#dbeafe", "#1e3a8a", ["Deeper Life", "Bible Church"], "#1e3a8a");
+      drawLandmark(g, 558, 276, 122, 30, 0, "#f3e8ff", "#6b21a8", ["Umuaguwa, Okohia"], "#581c87");
+      drawLandmark(g, 608, 412, 102, 32, 0, "#fbbf24", "#92400e", ["Afor Umuna", "Market"]);
+      drawLandmark(g, 678, 536, 134, 34, 0, "#fde68a", "#92400e", ["Umuna Primary", "School"]);
+
+      drawBuildings(g, [
+        [528,318,26,15,42],[556,348,26,15,42],[585,378,24,15,42],[445,355,26,15,42],[478,390,26,15,42],
+        [512,425,26,15,42],[545,458,28,15,42],[492,482,26,15,-40],[462,512,26,15,-40],[732,452,26,15,4],
+        [778,455,26,15,4],[825,456,28,15,4],[742,528,26,15,4],[848,532,26,15,12]
+      ]);
+      drawGrass(g, [[95,235],[165,255],[235,235],[305,265],[115,325],[195,355],[275,335],[345,365],[125,425],[215,455],[305,435],[375,475],[645,115],[725,135],[805,115],[885,145],[955,125],[715,215],[795,235],[875,215],[955,245],[755,325],[845,345],[935,325]]);
+      drawTrees(g, [[155,295],[275,295],[355,395],[685,175],[835,185],[925,295],[815,385]]);
+
+      drawFiber(g, "M42,145 C145,105 245,102 345,155 C418,195 462,262 522,328 C578,390 622,438 672,482 L855,495 C935,488 1005,432 1068,375");
+      drawThrust(g, 672, 482, 542, 486, "Thrustboring, 12m", "Ø110mm PVC 14m");
+
+      drawHH(g, { id:"HH36", x:446, y:248, bx:322, by:295, span:"950m", cum:"25,472m", lat:"5.791850°N", lon:"7.246410°E", jo:"JO9", jx:252, jy:265 });
+      drawHH(g, { id:"HH37", x:672, y:482, bx:788, by:355, span:"950m", cum:"26,422m", lat:"5.786420°N", lon:"7.251240°E" });
+
+      drawMatchLine(g, 74, 140, -18, "I", "From Page 14");
+      drawMatchLine(g, 1032, 408, -38, "J", "To Page 16");
+      addStripDecor(svg, 15, true);
+    }
+
+    // --- PAGE 16 (Sheet 11: HH38, HH39[JO10], IMO RIVER BRIDGE, HH40 | Ozubulu-Okigwi Rd) ---
+    {
+      const svg = createSheet(16), g = el("g", {}, svg);
+      // IMO RIVER running NW -> SE right between HH39 and HH40!
+      el("path", { d: "M420,42 C432,125 468,185 525,255 C585,328 655,395 755,485 C815,535 845,580 875,625", fill: "none", stroke: "#7dd3fc", "stroke-width": 28, opacity: 0.75 }, g);
+      el("path", { d: "M420,42 C432,125 468,185 525,255 C585,328 655,395 755,485 C815,535 845,580 875,625", fill: "none", stroke: "#0284c7", "stroke-width": 1.6, "stroke-dasharray": "12,6" }, g);
+      txt("Imo River", { x: 432, y: 120, "font-size": 11.5, "font-style": "italic", "font-weight": 800, fill: "#0369a1", transform: "rotate(68 432 120)" }, g);
+      txt("Imo River", { x: 705, y: 455, "font-size": 11.5, "font-style": "italic", "font-weight": 800, fill: "#0369a1", transform: "rotate(42 705 455)" }, g);
+
+      // Imo River Lake East of River
+      el("ellipse", { cx: 745, cy: 360, rx: 46, ry: 22, fill: "url(#waterLines)", stroke: "#0284c7", "stroke-width": 1.3 }, g);
+      txt("Imo River Lake", { x: 745, y: 364, "text-anchor": "middle", "font-size": 9.5, "font-weight": 700, fill: "#0369a1" }, g);
+
+      // Main Road: Ozubulu-Okigwi Rd / Okwele-Okigwi Rd
+      drawRoad(g, "M76,558 L268,455 L465,305 C535,252 605,245 715,235 C815,225 895,195 965,120 L1055,68", 30);
+      drawRoad(g, "M568,248 L545,45", 14, false); // North road to Ndianiche Aro-Ofe Health Centre
+      drawRoad(g, "M255,462 L385,545", 13, false); // Road into Iyeochara
+
+      // Bridge abutments across Imo River!
+      const br = el("g", { transform: "translate(520, 268) rotate(-32)" }, g);
+      el("path", { d: "M-32,-20 L-22,-15 L22,-15 L32,-20 M-32,20 L-22,15 L22,15 L32,20", fill: "none", stroke: "#111", "stroke-width": 2.2 }, br);
+      txt("Imo River Bridge", { x: 0, y: 34, "text-anchor": "middle", "font-size": 9.5, "font-weight": 800, fill: "#1e3a8a" }, br);
+
+      txt("Ozubulu – Okigwi Rd", { x: 268, y: 465, "font-size": 11.5, "font-weight": 700, transform: "rotate(-35 268 465)" }, g);
+      txt("Okwele – Okigwi Rd", { x: 805, y: 222, "font-size": 11.5, "font-weight": 700, transform: "rotate(-16 805 222)" }, g);
+
+      drawLandmark(g, 248, 326, 98, 44, -36, "#e0e7ff", "#3730a3", ["Ikwe", "Compound"], "#312e81");
+      drawLandmark(g, 375, 505, 96, 30, 0, "#fef08a", "#854d0e", ["Iyeochara"]);
+      drawLandmark(g, 435, 342, 98, 28, 0, "#dbeafe", "#1e3a8a", ["Police Station"], "#1e3a8a");
+      drawLandmark(g, 520, 178, 114, 28, 0, "#bae6fd", "#0369a1", ["Imo River Basin"], "#0c4a6e");
+      drawLandmark(g, 536, 48, 162, 32, 0, "#fee2e2", "#991b1b", ["Ndianiche Aro-Ofe", "Health Centre"], "#991b1b");
+
+      drawBuildings(g, [[345,462,24,14,20],[385,478,24,14,10],[435,492,24,14,0],[905,275,26,15,15],[935,315,24,15,15],[955,355,24,15,15]]);
+      drawGrass(g, [[95,120],[165,145],[235,125],[305,155],[105,225],[185,245],[265,225],[125,335],[185,365],[665,120],[745,145],[825,125],[655,285],[845,285],[925,245],[995,215],[525,465],[595,485],[665,525],[865,455],[945,475],[985,395]]);
+      drawTrees(g, [[145,185],[255,185],[355,225],[715,175],[815,175],[565,415],[885,395],[965,315]]);
+
+      drawFiber(g, "M70,548 L262,446 L458,296 C528,244 600,236 712,226 C810,216 888,186 958,112 L1050,60");
+      drawThrust(g, 522, 260, 566, 294, "Bridge Attachment", "Ø110mm GI Pipe 40m");
+
+      drawHH(g, { id:"HH38", x:225, y:466, bx:145, by:302, span:"950m", cum:"27,372m", lat:"5.788910°N", lon:"7.253120°E" });
+      drawHH(g, { id:"HH39", x:465, y:292, bx:332, by:132, span:"950m", cum:"28,322m", lat:"5.793940°N", lon:"7.257070°E", jo:"JO10", jx:402, jy:104 });
+      drawHH(g, { id:"HH40", x:812, y:214, bx:818, by:92,  span:"950m", cum:"29,272m", lat:"5.798210°N", lon:"7.265410°E" });
+
+      drawMatchLine(g, 98, 536, -28, "J", "From Page 15");
+      drawMatchLine(g, 1022, 82, -32, "K", "To Page 17");
+      addStripDecor(svg, 16, true);
+    }
+
+    // --- PAGE 17 (Sheet 12: HH41, HH42[JO11], HH43, HH44 | Okwele-Okigwi Rd -> Owerri Rd, Okon St, Holy Trinity) ---
+    {
+      const svg = createSheet(17), g = el("g", {}, svg);
+      // Merged cleanly from Screenshots #19 & #20 at HH43 with ZERO duplication!
+      drawRoad(g, "M42,505 C145,455 245,442 355,402 C445,368 515,362 595,355 C675,345 735,315 765,248 C795,185 835,148 935,142 L1068,122", 28);
+      drawRoad(g, "M385,392 L355,155", 13, false); // North street from Immanuel Methodist
+      drawRoad(g, "M385,392 L465,555", 13, false); // Okon Street heading SE
+      drawRoad(g, "M935,142 L918,45", 13, false); // Crossroad at HH44
+      drawRoad(g, "M935,142 L955,345", 13, false);
+
+      txt("Okwele – Okigwi Rd", { x: 185, y: 468, "font-size": 11.5, "font-weight": 700, transform: "rotate(-16 185 468)" }, g);
+      txt("Owerri Road", { x: 752, y: 245, "font-size": 11.5, "font-weight": 700, transform: "rotate(-56 752 245)" }, g);
+      txt("Okon Street", { x: 425, y: 495, "font-size": 10.5, "font-weight": 700, transform: "rotate(62 425 495)" }, g);
+
+      drawLandmark(g, 398, 405, 138, 32, 0, "#86efac", "#14532d", ["Immanuel Methodist", "Church"]);
+      drawLandmark(g, 622, 232, 98, 28, 0, "#fee2e2", "#991b1b", ["Health Centre"], "#991b1b");
+      drawLandmark(g, 718, 345, 134, 34, 0, "#fce7f3", "#9d174d", ["Pego International", "Hotels"], "#831843");
+      drawLandmark(g, 812, 224, 118, 30, 0, "#dbeafe", "#1e3a8a", ["Holy Trinity Church"], "#1e3a8a");
+      drawLandmark(g, 842, 286, 112, 28, 0, "#e0e7ff", "#3730a3", ["Tenny Lee's Empire"], "#312e81");
+      drawLandmark(g, 945, 78, 86, 26, 0, "#f3e8ff", "#6b21a8", ["Imoloaded"], "#581c87");
+
+      drawBuildings(g, [[285,432,26,15,-12],[325,418,24,15,-12],[575,388,26,15,-6],[625,382,26,15,-8],[685,385,26,15,-18],[855,182,24,15,0],[965,175,24,15,0],[975,212,24,15,0]]);
+      drawGrass(g, [[85,155],[155,175],[225,155],[295,185],[105,255],[185,275],[265,255],[125,355],[205,375],[455,125],[535,145],[615,125],[465,225],[545,245],[535,475],[615,495],[695,485],[785,475],[865,455],[945,445],[985,375],[855,545],[955,545]]);
+      drawTrees(g, [[155,220],[255,310],[505,185],[675,165],[585,455],[755,435],[915,395],[985,315]]);
+
+      drawFiber(g, "M42,494 C145,444 245,432 355,392 C445,358 515,352 595,345 C675,335 728,306 756,242 C786,178 830,138 935,132 L1068,112");
+      drawThrust(g, 385, 382, 412, 326);
+      drawThrust(g, 935, 132, 958, 178);
+
+      drawHH(g, { id:"HH41", x:212, y:438, bx:176, by:255, span:"950m", cum:"30,222m", lat:"5.802140°N", lon:"7.274120°E" });
+      drawHH(g, { id:"HH42", x:562, y:348, bx:482, by:136, span:"950m", cum:"31,172m", lat:"5.805410°N", lon:"7.283850°E", jo:"JO11", jx:556, jy:108 });
+      drawHH(g, { id:"HH43", x:772, y:214, bx:702, by:104, span:"950m", cum:"32,122m", lat:"5.809120°N", lon:"7.292140°E" });
+      drawHH(g, { id:"HH44", x:935, y:132, bx:865, by:485, span:"950m", cum:"33,072m", lat:"5.812480°N", lon:"7.300410°E" });
+
+      drawMatchLine(g, 74, 488, -24, "K", "From Page 16");
+      drawMatchLine(g, 1036, 120, -8, "L", "To Page 18");
+      addStripDecor(svg, 17, true);
+    }
+
+    // --- PAGE 18 (Sheet 13: HH45[JO12], HH46, HH47 | Owerri Rd -> Zubic Suites -> General Hospital Okigwe) ---
+    {
+      const svg = createSheet(18), g = el("g", {}, svg);
+      drawRoad(g, "M42,525 L235,438 C365,382 475,355 568,305 C648,262 715,175 812,115 L1068,52", 30);
+      drawRoad(g, "M568,305 L335,195 L265,65", 14, false); // NW branch past Zubic Suites
+      drawRoad(g, "M568,305 L735,475", 14, false); // SE estate street
+      drawRoad(g, "M412,368 L485,515", 13, false);
+      drawRoad(g, "M812,115 L725,45", 13, false); // Road into General Hospital Okigwe
+
+      txt("Ozubulu – Okigwi Rd", { x: 118, y: 505, "font-size": 11.5, "font-weight": 700, transform: "rotate(-24 118 505)" }, g);
+      txt("Owerri Road", { x: 405, y: 382, "font-size": 11.5, "font-weight": 700, transform: "rotate(-20 405 382)" }, g);
+      txt("Okwele – Okigwi Rd", { x: 658, y: 245, "font-size": 11.5, "font-weight": 700, transform: "rotate(-38 658 245)" }, g);
+
+      drawLandmark(g, 212, 466, 152, 32, -16, "#dbeafe", "#1e3a8a", ["Professional Locksmith", "of Nigeria"], "#1e3a8a");
+      drawLandmark(g, 382, 232, 146, 32, 0, "#fce7f3", "#9d174d", ["Zubic Suites Hotel,", "Okigwe Imo"], "#831843");
+      drawLandmark(g, 608, 66, 148, 34, 0, "#fee2e2", "#991b1b", ["General Hospital", "Okigwe"], "#991b1b");
+      drawLandmark(g, 892, 114, 158, 32, 0, "#e0e7ff", "#3730a3", ["Importer Electrical &", "Solar Accessories"], "#312e81");
+
+      drawBuildings(g, [
+        [325,332,38,16,-24],[348,352,32,15,62],[575,355,26,15,28],[618,382,26,15,28],[658,415,26,15,28],
+        [725,355,26,15,-12],[768,342,26,15,-12],[815,328,28,15,-12],[495,435,26,15,18],[538,465,26,15,18],
+        [835,165,26,15,-22],[875,152,26,15,-22]
+      ]);
+      drawGrass(g, [[85,125],[155,145],[225,125],[105,225],[185,255],[265,235],[125,335],[205,355],[455,115],[535,135],[795,245],[875,265],[955,245],[845,385],[925,405],[985,375],[785,485],[875,505],[955,485],[625,535],[715,555]]);
+      drawTrees(g, [[155,190],[235,285],[485,165],[865,215],[945,325],[825,445],[935,455]]);
+
+      drawFiber(g, "M42,515 L228,428 C358,372 468,345 562,295 C642,252 708,165 805,105 L1068,42");
+      drawThrust(g, 562, 295, 596, 336);
+      drawThrust(g, 805, 105, 838, 152);
+
+      drawHH(g, { id:"HH45", x:196, y:442, bx:172, by:262, span:"950m", cum:"34,022m", lat:"5.814820°N", lon:"7.309140°E", jo:"JO12", jx:246, jy:232 });
+      drawHH(g, { id:"HH46", x:562, y:295, bx:385, by:125, span:"950m", cum:"34,972m", lat:"5.817940°N", lon:"7.316820°E" });
+      drawHH(g, { id:"HH47", x:805, y:105, bx:765, by:258, span:"950m", cum:"35,922m", lat:"5.819920°N", lon:"7.322940°E" });
+
+      drawMatchLine(g, 74, 508, -24, "L", "From Page 17");
+      drawMatchLine(g, 1032, 58, -14, "M", "To Page 19");
+      addStripDecor(svg, 18, true);
+    }
+
+    // --- PAGE 19 (Sheet 14: OKIGWE TOWN END SITE T4582 | HH48[JO13], HH49, HH50, HH51, HH52 -> T4582) ---
+    // NOTE: Duplicate Screenshot #23 was intentionally skipped! Merged Screenshots #22 & #24 cleanly.
+    {
+      const svg = createSheet(19), g = el("g", {}, svg);
+      // Okigwe-Okwele / Owerri Road coming from SW -> widening to dual carriageway past Abakpa Main Market & Union Bank -> Ozubulu-Okigwi Rd
+      drawRoad(g, "M42,505 L285,432 L495,388", 30);
+      drawDualRoad(g, "M495,388 L765,388 L1068,408", 40);
+      // Side street turning NORTH from HH50 -> HH51 -> East -> North to HH52 / T4582!
+      drawRoad(g, "M765,388 L735,235 L865,212 L845,142", 18, false);
+      drawRoad(g, "M735,235 L545,255", 13, false); // Road toward Microbilo Manor
+      drawRoad(g, "M865,212 L945,148", 13, false); // Road past Eke Okigwe Market
+      drawRoad(g, "M185,462 L135,295", 13, false);
+      drawRoad(g, "M495,388 L555,292", 13, false);
+      el("circle", { cx: 765, cy: 388, r: 16, fill: "#fff" }, g);
+
+      txt("Okwele – Okigwi Rd", { x: 245, y: 462, "font-size": 11, "font-weight": 700, transform: "rotate(-16 245 462)" }, g);
+      txt("Owerri Rd / Ozubulu–Okigwi Rd", { x: 545, y: 404, "font-size": 11, "font-weight": 700 }, g);
+      txt("Ozubulu – Okigwi Rd", { x: 875, y: 412, "font-size": 11, "font-weight": 700, transform: "rotate(4 875 412)" }, g);
+
+      // Okigwe Town Key Landmarks (from Screenshots #22 & #24)
+      drawLandmark(g, 246, 466, 118, 30, -12, "#dbeafe", "#1e3a8a", ["First Bank –", "Okigwe Branch"], "#1e3a8a");
+      drawLandmark(g, 272, 342, 126, 32, -8, "#dbeafe", "#1e3a8a", ["Fidelity Bank Plc", "Okigwe Branch"], "#1e3a8a");
+      drawLandmark(g, 362, 294, 134, 30, 0, "#fde68a", "#92400e", ["Abo Umulolo", "Primary School"]);
+      drawLandmark(g, 488, 422, 118, 34, 0, "#fbbf24", "#92400e", ["Abakpa Main", "Market"]);
+      drawLandmark(g, 616, 422, 108, 30, 0, "#dbeafe", "#1e3a8a", ["Union Bank", "OKIGWE"], "#1e3a8a");
+      drawLandmark(g, 878, 444, 112, 30, 0, "#fed7aa", "#9a3412", ["Maddox Cafeteria"], "#7c2d12");
+      drawLandmark(g, 535, 192, 136, 32, 0, "#e9d5ff", "#581c87", ["Microbilo Manor &", "Microbilo Global"], "#3b0764");
+      drawLandmark(g, 896, 198, 116, 32, 0, "#f59e0b", "#78350f", ["Eke Okigwe", "Market"]);
+
+      drawBuildings(g, [
+        [105,405,26,15,-14],[145,395,26,15,-14],[205,375,26,15,-14],[395,432,26,15,-10],[435,425,26,15,-8],
+        [635,332,26,15,0],[675,332,26,15,0],[685,295,26,15,0],[775,285,28,16,0],[818,285,26,16,0],
+        [865,285,26,16,0],[785,168,26,15,0],[895,258,28,15,12],[935,285,28,15,12],[965,335,28,15,6],
+        [785,438,28,16,4],[828,442,28,16,4],[445,478,28,15,0],[505,482,28,15,0],[565,482,28,15,0]
+      ]);
+      drawGrass(g, [[85,135],[155,155],[225,135],[105,235],[185,255],[265,235],[435,125],[515,145],[465,205],[955,125],[995,185],[965,515],[895,535],[695,535],[775,545]]);
+      drawTrees(g, [[145,195],[245,195],[485,165],[985,245],[735,515]]);
+
+      // End Site Compound T4582 (Top-Right of spur!)
+      drawSiteCompound(g, 838, 86, "T4582", "5.823520°N", "7.331980°E", "right");
+
+      // Red Fiber: SW -> HH48 -> HH49 -> HH50 -> North to HH51 -> East -> North to HH52 -> T4582 ODF!
+      drawFiber(g, "M42,494 L282,422 L495,374 L758,374 L728,228 L858,205 L836,138 L830,104");
+      drawThrust(g, 758, 374, 795, 344, "Thrustboring, 12m", "Ø110mm PVC 14m");
+
+      drawHH(g, { id:"HH48", x:176, y:454, bx:145, by:305, span:"500m", cum:"36,422m", lat:"5.820410°N", lon:"7.326420°E", jo:"JO13", jx:214, jy:278 });
+      drawHH(g, { id:"HH49", x:524, y:374, bx:362, by:178, span:"450m", cum:"36,872m", lat:"5.821120°N", lon:"7.328910°E" });
+      drawHH(g, { id:"HH50", x:758, y:374, bx:648, by:558, span:"200m", cum:"37,072m", lat:"5.821350°N", lon:"7.331230°E" });
+      drawHH(g, { id:"HH51", x:728, y:228, bx:615, by:104, span:"120m", cum:"37,192m", lat:"5.822680°N", lon:"7.331050°E" });
+      drawHH(g, { id:"HH52", x:836, y:138, bx:978, by:312, span:"77m",  cum:"37,269m", lat:"5.823340°N", lon:"7.331890°E" });
+
+      drawMatchLine(g, 74, 488, -16, "M", "From Page 18");
+      addStripDecor(svg, 19, true);
+    }
+  }
+
+  // ==================== PAGE 20: SCHEMATIC SUMMARY (52-MH SERPENTINE SLD) ====================
+  function buildPage20() {
+    const svg = createSheet(20);
+    const g = el("g", {}, svg);
+    txt("SCHEMATIC SUMMARY — MANHOLE / HANDHOLE CONNECTIVITY DIAGRAM", { x: 561, y: 54, "text-anchor": "middle", "font-size": 19, "font-weight": 900 }, g);
+    txt(`T4374 (Owerre Nkworji) → ${MID_SITE} (Okwelle) → T4582 (Okigwe)  |  52 MHs  |  13 Joint Boxes (JO1–JO13)  |  15 Drums (3km/Drum)`, { x: 561, y: 74, "text-anchor": "middle", "font-size": 11.5, "font-weight": 700, fill: "#444" }, g);
+
+    const joints = { 6:"JO1", 9:"JO2", 12:"JO3", 15:"JO4", 18:"JO5", 21:"JO6", 30:"JO7", 33:"JO8", 36:"JO9", 39:"JO10", 42:"JO11", 45:"JO12", 48:"JO13" };
+    const nodes = [], colStart = 188, stepX = 92;
+    for (let i = 1; i <= 10; i++) nodes.push({ id: i, x: colStart + (i-1)*stepX, y: 138 });
+    for (let i = 11; i <= 20; i++) nodes.push({ id: i, x: colStart + (20-i)*stepX, y: 232 });
+    for (let i = 21; i <= 24; i++) nodes.push({ id: i, x: 188 + (i-21)*84, y: 326 });
+    const midSiteX = 532, midSiteY = 326;
+    for (let i = 25; i <= 30; i++) nodes.push({ id: i, x: 616 + (i-25)*80, y: 326 });
+    for (let i = 31; i <= 40; i++) nodes.push({ id: i, x: colStart + (40-i)*stepX, y: 420 });
+    for (let i = 41; i <= 50; i++) nodes.push({ id: i, x: colStart + (i-41)*stepX, y: 514 });
+// Row 6: MH51 -> MH52 -> End Site T4582 (fits cleanly above the bottom-right Title Block)
+    nodes.push({ id: 51, x: 1016, y: 598 });
+    nodes.push({ id: 52, x: 924,  y: 598 });
+
+    // Connecting Backbone Polyline
+    const pathPts = [
+      "96,138",
+      ...nodes.slice(0, 24).map(n => `${n.x},${n.y}`),
+      `${midSiteX},${midSiteY}`,
+      ...nodes.slice(24).map(n => `${n.x},${n.y}`),
+      "818,598"
+    ].join(" ");
+    el("polyline", { points: pathPts, fill: "none", stroke: "#111", "stroke-width": 2.0, "stroke-linejoin": "round" }, g);
+
+    // Start Site Tower: T4374
+    el("use", { href: "#blackTower", transform: "translate(96, 134) scale(1.05)" }, g);
+    txt("T4374", { x: 96, y: 165, "text-anchor": "middle", "font-size": 12.5, "font-weight": 900, fill: "#b91c1c" }, g);
+    txt("(Owerre Nkworji)", { x: 96, y: 178, "text-anchor": "middle", "font-size": 9, "font-weight": 700, fill: "#444" }, g);
+
+    // Intermediate Site Tower: IM0403 / IM0436
+    el("rect", { x: midSiteX - 24, y: midSiteY - 34, width: 48, height: 64, fill: "#fff" }, g);
+    el("use", { href: "#blackTower", transform: `translate(${midSiteX}, ${midSiteY - 2}) scale(0.95)` }, g);
+    txt(MID_SITE, { x: midSiteX, y: midSiteY + 26, "text-anchor": "middle", "font-size": 11.5, "font-weight": 900, fill: "#b91c1c" }, g);
+    txt("(17,516m)", { x: midSiteX, y: midSiteY + 38, "text-anchor": "middle", "font-size": 8.5, "font-weight": 700, fill: "#444" }, g);
+
+    // End Site Tower: T4582
+    el("use", { href: "#blackTower", transform: "translate(818, 594) scale(1.05)" }, g);
+    txt("T4582", { x: 818, y: 625, "text-anchor": "middle", "font-size": 12.5, "font-weight": 900, fill: "#b91c1c" }, g);
+    txt("(Okigwe • 37,269m)", { x: 818, y: 638, "text-anchor": "middle", "font-size": 9, "font-weight": 700, fill: "#444" }, g);
+
+    // Draw all 52 Solid Black Square MH Nodes + Joint Box Badges
+    nodes.forEach(n => {
+      const jo = joints[n.id];
+      const lbl = "MH " + String(n.id).padStart(2, "0");
+      if (jo) {
+        el("rect", { x: n.x - 13, y: n.y - 13, width: 26, height: 26, fill: "#fff7ed", stroke: "#ea580c", "stroke-width": 2 }, g);
+        el("rect", { x: n.x - 8,  y: n.y - 8,  width: 16, height: 16, fill: "#111" }, g);
+        el("rect", { x: n.x - 16, y: n.y - 30, width: 32, height: 14, rx: 7, fill: "#ea580c" }, g);
+        txt(jo, { x: n.x, y: n.y - 20, "text-anchor": "middle", "font-size": 8.5, "font-weight": 800, fill: "#fff" }, g);
+      } else {
+        el("rect", { x: n.x - 10, y: n.y - 10, width: 20, height: 20, fill: "#111", stroke: "#111", "stroke-width": 1.2 }, g);
+      }
+      txt(lbl, { x: n.x, y: n.y + 27, "text-anchor": "middle", "font-size": 10.5, "font-weight": 700, fill: "#111" }, g);
+    });
+
+    // Engineering Summary & Legend Box (Bottom-Left)
+    const sum = el("g", { transform: "translate(46, 594)" }, g);
+    el("rect", { x: 0, y: 0, width: 458, height: 158, fill: "#f8fafc", stroke: "#111", "stroke-width": 1.2 }, sum);
+    txt("ROUTE & CABLE ENGINEERING SUMMARY", { x: 14, y: 22, "font-size": 12, "font-weight": 800, fill: "#111" }, sum);
+    el("line", { x1: 12, y1: 30, x2: 446, y2: 30, stroke: "#cbd5e1", "stroke-width": 1 }, sum);
+
+    el("rect", { x: 16, y: 42, width: 14, height: 14, fill: "#111" }, sum);
+    txt("Standard Manhole / Handhole (15m slack ea.)", { x: 38, y: 53, "font-size": 10.5, "font-weight": 600 }, sum);
+
+    el("rect", { x: 268, y: 40, width: 18, height: 18, fill: "#fff7ed", stroke: "#ea580c", "stroke-width": 1.8 }, sum);
+    el("rect", { x: 272, y: 44, width: 10, height: 10, fill: "#111" }, sum);
+    txt("Joint Box MH (JO1–JO13)", { x: 294, y: 53, "font-size": 10.5, "font-weight": 700, fill: "#c2410c" }, sum);
+
+    const lines = [
+      "• Cable Specification: Single-Mode GYFTY 96-Core G.652D (3,000m / Drum)",
+      "• Standard MH Span: 950m  |  Slack per MH/HH: 15m  |  Max 3 Spans / Drum",
+      `• Leg 1 (T4374 → ${MID_SITE}): 17,516m Route | 17,876m Cable | 24 MHs | 6 JOs | 7 Drums`,
+      `• Leg 2 (${MID_SITE} → T4582): 19,753m Route | 20,173m Cable | 28 MHs | 7 JOs | 8 Drums`,
+      "• TOTAL: 37,269m Route  |  38,049m Cable Pulled  |  52 MHs  |  13 JOs  |  15 Drums"
+    ];
+    lines.forEach((l, i) => {
+      txt(l, { x: 16, y: 78 + i * 16.5, "font-size": 10, "font-weight": i === 4 ? 800 : 600, fill: i === 4 ? "#b91c1c" : "#1e293b" }, sum);
+    });
+
+    addFrameAndTitleBlock(svg, 20);
+  }
+
+  // ==================== BUILD ALL 20 PAGES IN ORDER ====================
+  buildPage1();
+  buildPage2();
+  buildPage3();
+  buildPage4();
+  buildPage5();
+  buildStripMaps();
+  buildPage20();
+
+  // ==================== WIRE UP PAGE 3 KMZ IMAGE LOADER ====================
+  document.getElementById("kmzFileInput").addEventListener("change", function(e) {
+    const file = e.target.files && e.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = function(evt) {
+      const imgEl = document.getElementById("kmzImgEl");
+      imgEl.setAttribute("href", evt.target.result);
+      imgEl.setAttributeNS("http://www.w3.org/1999/xlink", "href", evt.target.result);
+      const ph = document.getElementById("kmzPlaceholder");
+      if (ph) ph.style.display = "none";
+    };
+    reader.readAsDataURL(file);
+  });
+})();
+</script>
+</body>
+</html>

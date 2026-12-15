@@ -1197,40 +1197,41 @@ export function buildBaselineFromKmz(
 
 /** Computes the dynamic ordered sheet index for any EngineeringPackage (1..N). */
 export function buildSheetIndex(pkg: EngineeringPackage): SheetDescriptor[] {
+  const excluded = new Set(pkg.excludedSheetKeys ?? []);
   const stripGroups = Array.from(new Set(pkg.nodes.map((n) => n.sheetGroup))).sort(
     (a, b) => a - b
   );
-  const totalSheets = 4 + stripGroups.length + 1;
-  const descriptors: SheetDescriptor[] = [
+  const rawDescriptors: Array<Omit<SheetDescriptor, 'sheetNumber' | 'totalSheets'>> = [
     {
-      sheetNumber: 1,
-      totalSheets,
       kind: 'cover',
       title: 'Cover Sheet & Route Summary',
       subtitle: `${pkg.meta.fibreCode} · ${pkg.routes.length} Route Leg${pkg.routes.length === 1 ? '' : 's'}`,
     },
-    {
-      sheetNumber: 2,
-      totalSheets,
+  ];
+
+  if (!excluded.has('legend')) {
+    rawDescriptors.push({
       kind: 'legend',
       title: 'OSP Engineering Legend',
       subtitle: '64 Standard Fiber & Civil Symbols',
-    },
-    {
-      sheetNumber: 3,
-      totalSheets,
+    });
+  }
+
+  if (!excluded.has('hld-map')) {
+    rawDescriptors.push({
       kind: 'hld-map',
       title: 'HLD Route Overview Map',
       subtitle: `${pkg.meta.region} Satellite Corridor`,
-    },
-    {
-      sheetNumber: 4,
-      totalSheets,
+    });
+  }
+
+  if (!excluded.has('distribution')) {
+    rawDescriptors.push({
       kind: 'distribution',
       title: 'Cable Distribution Schematic',
       subtitle: `${pkg.meta.cableSpec} · ${pkg.sites.length} Sites`,
-    },
-  ];
+    });
+  }
 
   stripGroups.forEach((group, idx) => {
     const groupNodes = pkg.nodes.filter((n) => n.sheetGroup === group);
@@ -1252,9 +1253,7 @@ export function buildSheetIndex(pkg: EngineeringPackage): SheetDescriptor[] {
         groupNodes[0]?.routeGeometryId === nextGroupNodes[0]?.routeGeometryId);
     const matchIn = sameRouteAsPrev ? String.fromCharCode(65 + idx - 1) : undefined;
     const matchOut = sameRouteAsNext ? String.fromCharCode(65 + idx) : undefined;
-    descriptors.push({
-      sheetNumber: 5 + idx,
-      totalSheets,
+    rawDescriptors.push({
       kind: 'strip-map',
       title: `Strip Map ${idx + 1}`,
       subtitle: `${first}–${last} · ${groupNodes[0]?.roadName || 'Corridor'}`,
@@ -1264,15 +1263,20 @@ export function buildSheetIndex(pkg: EngineeringPackage): SheetDescriptor[] {
     });
   });
 
-  descriptors.push({
-    sheetNumber: totalSheets,
-    totalSheets,
-    kind: 'sld',
-    title: 'Straight-Line Diagram (SLD)',
-    subtitle: `${pkg.sites.length} Sites · ${pkg.nodes.length} Manholes`,
-  });
+  if (!excluded.has('sld')) {
+    rawDescriptors.push({
+      kind: 'sld',
+      title: 'Straight-Line Diagram (SLD)',
+      subtitle: `${pkg.sites.length} Sites · ${pkg.nodes.length} Manholes`,
+    });
+  }
 
-  return descriptors;
+  const totalSheets = rawDescriptors.length;
+  return rawDescriptors.map((item, index) => ({
+    ...item,
+    sheetNumber: index + 1,
+    totalSheets,
+  }));
 }
 
 /** Generates a standards-compliant Google Earth .kml export following the 6-folder KMZ schema. */

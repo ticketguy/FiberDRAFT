@@ -53,11 +53,11 @@
 }
 
 .dark .drafting-canvas {
-  background-color: #080d17;
+  background-color: #040404;
   background-image:
-    radial-gradient(ellipse at 50% 0%, rgba(41, 59, 88, 0.22), transparent 62%),
-    linear-gradient(to right, rgba(177, 195, 222, 0.055) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(177, 195, 222, 0.055) 1px, transparent 1px);
+    radial-gradient(ellipse at 50% 0%, rgba(255, 255, 255, 0.045), transparent 60%),
+    linear-gradient(to right, rgba(255, 255, 255, 0.045) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.045) 1px, transparent 1px);
   background-size: auto, 24px 24px, 24px 24px;
 }
 

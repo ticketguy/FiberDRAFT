@@ -346,22 +346,35 @@ export const EngineeringSuitePanel: React.FC<EngineeringSuitePanelProps> = ({
 
   if (!drumPlan || !topology || !boq) {
     return (
-      <section className="h-full overflow-y-auto space-y-4 rounded-xl border border-amber-300/70 bg-amber-50/50 p-4">
-        <div>
-          <h2 className="text-sm font-bold text-slate-900">Engineering calculations are blocked</h2>
-          <p className="mt-1 text-xs leading-relaxed text-slate-700">{calculation.error || "A valid project engineering rule profile and reviewed route assets are required before calculation or drawing application."}</p>
+      <div className="w-full h-full overflow-y-auto bg-neutral-50 dark:bg-black text-neutral-900 dark:text-neutral-100 p-4 sm:p-6">
+        <div className="max-w-5xl mx-auto space-y-5">
+          <div className="rounded-2xl border border-amber-300/70 dark:border-amber-900/70 bg-amber-50/60 dark:bg-[#0a0a0a] p-4 sm:p-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-sm sm:text-base font-bold text-neutral-950 dark:text-white">
+                BoQ &amp; Engineering Calculations Require Project Rule Profile
+              </h2>
+              <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-mono font-bold uppercase tracking-wider bg-amber-100 dark:bg-amber-950/60 text-amber-900 dark:text-amber-300 border border-amber-300/70 dark:border-amber-800/70">
+                Pending Approval
+              </span>
+            </div>
+            <p className="mt-1.5 text-xs leading-relaxed text-neutral-700 dark:text-neutral-300">
+              {calculation.error || "A valid project engineering rule profile and reviewed route assets are required before calculation or drawing application."}
+            </p>
+            <p className="mt-2 text-[11px] text-neutral-600 dark:text-neutral-400">
+              No cable, optical, or BoQ output is generated from unverified guesses. Complete and approve the project rule profile and evidence below to unlock full BoQ, Drum Plan, and Optical Loss calculations.
+            </p>
+          </div>
+          <EngineeringRuleProfileEditor pkg={pkg} onUpdatePackage={onUpdatePackage} />
+          <OspDesignEvidenceEditor pkg={pkg} onUpdatePackage={onUpdatePackage} />
         </div>
-        <EngineeringRuleProfileEditor pkg={pkg} onUpdatePackage={onUpdatePackage} />
-        <OspDesignEvidenceEditor pkg={pkg} onUpdatePackage={onUpdatePackage} />
-        <p className="text-[10px] text-slate-600">No cable, optical or BoQ output has been generated from fallback constants. Complete the required rule profile, explicit fibre/splice plan and surface-section evidence to unlock the corresponding calculations.</p>
-      </section>
+      </div>
     );
   }
 
   return (
-    <div className="w-full h-full flex flex-col bg-slate-50 dark:bg-[#070b14] overflow-hidden">
+    <div className="w-full h-full flex flex-col bg-neutral-50 dark:bg-black text-neutral-900 dark:text-neutral-100 overflow-hidden">
       {/* Header & Sub-Navigation */}
-      <div className="bg-white dark:bg-[#0b1120] border-b border-slate-200 dark:border-slate-800/90 px-4 sm:px-6 py-3.5 flex flex-wrap items-center justify-between gap-4 shrink-0">
+      <div className="bg-white dark:bg-[#080808] border-b border-neutral-200 dark:border-neutral-800/90 px-4 sm:px-6 py-3.5 flex flex-wrap items-center justify-between gap-4 shrink-0">
         <div className="min-w-0">
           <h2 className="text-base font-bold text-slate-900 dark:text-white">
             OSP Engineering Calculator, BoQ &amp; Field Verification
@@ -445,7 +458,7 @@ export const EngineeringSuitePanel: React.FC<EngineeringSuitePanelProps> = ({
       {/* Main Scrollable Content */}
       <div className="flex-1 overflow-y-auto p-4 sm:p-6">
         <div className="max-w-6xl mx-auto space-y-5">
-          <details className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0d1322] p-4">
+          <details className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0a0a0a] p-4">
             <summary className="cursor-pointer text-xs font-bold text-slate-900 dark:text-white">
               Project Engineering Rule Profile · Revision {pkg.engineeringRuleProfile?.version ?? "not created"}
             </summary>
@@ -453,7 +466,7 @@ export const EngineeringSuitePanel: React.FC<EngineeringSuitePanelProps> = ({
               <EngineeringRuleProfileEditor pkg={pkg} onUpdatePackage={onUpdatePackage} />
             </div>
           </details>
-          <details className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0d1322] p-4">
+          <details className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0a0a0a] p-4">
             <summary className="cursor-pointer text-xs font-bold text-slate-900 dark:text-white">
               Explicit Fibre Allocation, Splice Schedule and Road-Surface Evidence
             </summary>
@@ -462,7 +475,7 @@ export const EngineeringSuitePanel: React.FC<EngineeringSuitePanelProps> = ({
             </div>
           </details>
           {showKnowledgeBase && (
-            <div className="bg-white dark:bg-[#0d1322] border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-3">
+            <div className="bg-white dark:bg-[#0a0a0a] border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <div>
                   <h3 className="text-sm font-bold text-slate-900 dark:text-white">
@@ -514,7 +527,7 @@ export const EngineeringSuitePanel: React.FC<EngineeringSuitePanelProps> = ({
              ================================================================= */}
           {subTab === 'cable' && (
             <div className="space-y-5">
-              <div className="bg-white dark:bg-[#0d1322] border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-4">
+              <div className="bg-white dark:bg-[#0a0a0a] border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
                     <h3 className="text-sm font-bold text-slate-900 dark:text-white">
@@ -605,7 +618,7 @@ export const EngineeringSuitePanel: React.FC<EngineeringSuitePanelProps> = ({
               </div>
 
               {/* Drum Cut & Joint Schedule */}
-              <div className="bg-white dark:bg-[#0d1322] border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+              <div className="bg-white dark:bg-[#0a0a0a] border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
                 <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/60 flex items-center justify-between gap-2">
                   <span className="text-xs font-bold text-slate-800 dark:text-slate-200">
                     Drum Allocation &amp; Joint Box Schedule
@@ -677,7 +690,7 @@ export const EngineeringSuitePanel: React.FC<EngineeringSuitePanelProps> = ({
               </div>
 
               {/* Interactive Chamber-by-Chamber Cable, Custom Slack & Joint Pinning Table */}
-              <div className="bg-white dark:bg-[#0d1322] border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+              <div className="bg-white dark:bg-[#0a0a0a] border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
                 <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/60 flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <span className="text-xs font-bold text-slate-800 dark:text-slate-200">
@@ -777,7 +790,7 @@ export const EngineeringSuitePanel: React.FC<EngineeringSuitePanelProps> = ({
           {subTab === 'boq' && (
             <div className="space-y-4">
               {/* Top BoQ Studio Header & KPI Summary */}
-              <div className="bg-white dark:bg-[#0d1322] border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-4">
+              <div className="bg-white dark:bg-[#0a0a0a] border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-4">
                 <div className="flex flex-wrap items-start justify-between gap-4">
                   <div>
                     <h3 className="text-sm font-bold text-slate-900 dark:text-white">
@@ -1022,7 +1035,7 @@ export const EngineeringSuitePanel: React.FC<EngineeringSuitePanelProps> = ({
 
               {/* Grouped Interactive BoQ Sections */}
               {groupedBoqSections.length === 0 ? (
-                <div className="bg-white dark:bg-[#0d1322] border border-slate-200 dark:border-slate-800 rounded-xl p-8 text-center text-xs text-slate-500 dark:text-slate-400">
+                <div className="bg-white dark:bg-[#0a0a0a] border border-slate-200 dark:border-slate-800 rounded-xl p-8 text-center text-xs text-slate-500 dark:text-slate-400">
                   No BoQ line items match your search filter.
                 </div>
               ) : (
@@ -1030,7 +1043,7 @@ export const EngineeringSuitePanel: React.FC<EngineeringSuitePanelProps> = ({
                   {groupedBoqSections.map((section) => (
                     <div
                       key={section.category}
-                      className="bg-white dark:bg-[#0d1322] border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden"
+                      className="bg-white dark:bg-[#0a0a0a] border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden"
                     >
                       <div className="px-4 py-2.5 border-b border-slate-200 dark:border-slate-800 bg-slate-50/90 dark:bg-slate-900/70 flex items-center justify-between gap-2">
                         <div className="flex items-center gap-2">
@@ -1184,7 +1197,7 @@ export const EngineeringSuitePanel: React.FC<EngineeringSuitePanelProps> = ({
              ================================================================= */}
           {subTab === 'topology' && (
             <div className="space-y-5">
-              <div className="bg-white dark:bg-[#0d1322] border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+              <div className="bg-white dark:bg-[#0a0a0a] border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
                 <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/60 flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
                     <Activity className="w-4 h-4 text-blue-700 dark:text-sky-400" />
@@ -1256,7 +1269,7 @@ export const EngineeringSuitePanel: React.FC<EngineeringSuitePanelProps> = ({
               </div>
 
               {topology.junctions.length > 0 && (
-                <div className="bg-white dark:bg-[#0d1322] border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+                <div className="bg-white dark:bg-[#0a0a0a] border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
                   <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/60">
                     <span className="text-xs font-bold text-slate-800 dark:text-slate-200">
                       Detected Route Junctions &amp; Disconnected Leg Boundaries
@@ -1302,7 +1315,7 @@ export const EngineeringSuitePanel: React.FC<EngineeringSuitePanelProps> = ({
                 </div>
               )}
 
-              <div className="bg-white dark:bg-[#0d1322] border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+              <div className="bg-white dark:bg-[#0a0a0a] border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
                 <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/60 flex items-center justify-between gap-2">
                   <span className="text-xs font-bold text-slate-800 dark:text-slate-200">
                     TIA-598 Fiber Core Allocation &amp; Splice Schedule
@@ -1368,7 +1381,7 @@ export const EngineeringSuitePanel: React.FC<EngineeringSuitePanelProps> = ({
              ================================================================= */}
           {subTab === 'survey' && (
             <div className="space-y-5">
-              <div className="bg-white dark:bg-[#0d1322] border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-4">
+              <div className="bg-white dark:bg-[#0a0a0a] border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
                     <h3 className="text-sm font-bold text-slate-900 dark:text-white">
@@ -1494,7 +1507,7 @@ export const EngineeringSuitePanel: React.FC<EngineeringSuitePanelProps> = ({
                 )}
               </div>
 
-              <div className="bg-white dark:bg-[#0d1322] border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+              <div className="bg-white dark:bg-[#0a0a0a] border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
                 <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/60 flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <span className="text-xs font-bold text-slate-900 dark:text-white">

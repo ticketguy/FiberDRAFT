@@ -1,652 +1,1237 @@
-import React, { useEffect, useMemo, useState } from "react";
-import type {
-  DrawingLayer,
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import {
+  Check,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  Crosshair,
+  Download,
+  Film,
+  Layers,
+  MapPin,
+  MousePointer2,
+  PanelRightClose,
+  PanelRightOpen,
+  Pause,
+  PenTool,
+  Play,
+  Plus,
+  RotateCcw,
+  Shapes,
+  SkipBack,
+  SkipForward,
+  Sparkles,
+  Trash2,
+  Undo2,
+  Video,
+  X,
+  ZoomIn,
+  ZoomOut,
+} from "lucide-react";
+import {
+  AssetSymbolKind,
   DrawingOperation,
   DrawingProcessTrace,
   EngineeringPackage,
+  SceneObject,
+  SheetDescriptor,
 } from "../types/engineering";
 import { buildDrawingProcessTrace } from "../lib/drawingProcessEngine";
+import { Pt2D } from "../lib/utmGeometry";
+import { SheetRenderer } from "./sheets/SheetRenderer";
+import { CadToolMode, StripCanvasEditCallbacks } from "./sheets/StripMapSheetSvg";
 
-interface Props {
-  pkg: EngineeringPackage;
-  sheetGroup: number;
-  sheetNumber?: number;
-  onSaveTrace: (trace: DrawingProcessTrace) => void;
-}
-
-const speedOptions = [
-  { value: 0.5, label: "0.5×" },
-  { value: 1, label: "1×" },
-  { value: 2, label: "2×" },
-  { value: 4, label: "4×" },
+const ASSET_SYMBOLS: Array<{ kind: AssetSymbolKind; label: string; badge: string }> = [
+  { kind: "handhole", label: "Handhole", badge: "HH" },
+  { kind: "joint-box", label: "Joint Box", badge: "JB" },
+  { kind: "tower", label: "Tower / ODF", badge: "BTS" },
+  { kind: "market", label: "Market", badge: "MKT" },
+  { kind: "church", label: "Church", badge: "CH" },
+  { kind: "station", label: "Filling Stn", badge: "OIL" },
+  { kind: "school", label: "School", badge: "SCH" },
+  { kind: "culvert", label: "Culvert", badge: "CLV" },
+  { kind: "thrustbore", label: "Thrust-Bore", badge: "TB" },
 ];
 
-function pointsToString(points?: Array<{ x: number; y: number }>): string {
-  return (points ?? []).map((point) => point.x + "," + point.y).join(" ");
+export interface DrawingProcessStudioProps {
+  pkg: EngineeringPackage;
+  sheetGroup: number;
+  sheetNumber: number;
+  onSaveTrace?: (trace: DrawingProcessTrace) => void;
+  // Live Drawing Board integration props (optional for standalone timelapse usage)
+  sheets?: SheetDescriptor[];
+  activeSheet?: SheetDescriptor;
+  onChangeSheetNumber?: (sheetNo: number) => void;
+  activeTool?: CadToolMode;
+  activeSymbolKind?: AssetSymbolKind;
+  selectedObject?: SceneObject | null;
+  draftRoadPoints?: Pt2D[];
+  onChangeTool?: (tool: CadToolMode) => void;
+  onChangeSymbolKind?: (kind: AssetSymbolKind) => void;
+  onSelectObject?: (obj: SceneObject | null) => void;
+  onMoveObject?: (stripGroup: number, objId: string, x: number, y: number) => void;
+  onCanvasPlaceObject?: (
+    stripGroup: number,
+    x: number,
+    y: number,
+    tool: "add-landmark" | "place-symbol",
+    symbolKind: AssetSymbolKind
+  ) => void;
+  onAddDraftRoadPoint?: (pt: Pt2D) => void;
+  onUpdateSelectedLabel?: (stripGroup: number, objId: string, label: string) => void;
+  onDeleteSelectedObject?: (stripGroup: number, objId: string) => void;
+  onFinishDraftRoad?: (stripGroup: number, roadName: string) => void;
+  onCancelDraftRoad?: () => void;
+  onResetSheetEdits?: (stripGroup: number) => void;
+  onRequestCorrection?: (stripGroup: number, object: SceneObject, instruction: string) => void;
+  onRequestSheetChange?: (sheet: SheetDescriptor, instruction: string) => Promise<void> | void;
+  isAiBusy?: boolean;
+  onUndo?: () => void;
+  canUndo?: boolean;
 }
 
-function OperationGraphic({ operation }: { operation: DrawingOperation }) {
-  const text = operation.text ?? "";
-  const common = {
-    stroke: operation.stroke ?? "none",
-    strokeWidth: operation.strokeWidth ?? 1,
-    fill: operation.fill ?? "none",
-    strokeLinejoin: "round" as const,
-    strokeLinecap: "round" as const,
-  };
-
-  if (operation.kind === "draw-sheet-frame") {
+function renderOperationSvg(op: DrawingOperation, isActive: boolean): React.ReactNode {
+  const activeStyle = isActive ? { filter: "drop-shadow(0 0 6px rgba(37,99,235,0.65))" } : undefined;
+  if (op.kind === "draw-sheet-frame") {
     return (
       <rect
-        x={operation.x ?? 0}
-        y={operation.y ?? 0}
-        width={operation.width ?? 0}
-        height={operation.height ?? 0}
-        {...common}
+        key={op.id}
+        x={op.x ?? 18}
+        y={op.y ?? 18}
+        width={op.width ?? 1564}
+        height={op.height ?? 1095}
+        fill={op.fill ?? "#ffffff"}
+        stroke={op.stroke ?? "#0f172a"}
+        strokeWidth={op.strokeWidth ?? 2}
+        style={activeStyle}
       />
     );
   }
-  if (operation.kind === "draw-road" || operation.kind === "draw-route" || operation.kind === "draw-leader") {
+  if ((op.kind === "draw-road" || op.kind === "draw-route" || op.kind === "draw-leader") && op.points?.length) {
+    const pts = op.points.map((point) => `${point.x.toFixed(1)},${point.y.toFixed(1)}`).join(" ");
     return (
       <polyline
-        points={pointsToString(operation.points)}
+        key={op.id}
+        points={pts}
         fill="none"
-        stroke={operation.stroke ?? "#64748b"}
-        strokeWidth={operation.strokeWidth ?? 2}
+        stroke={op.stroke ?? "#2563eb"}
+        strokeWidth={op.strokeWidth ?? 3}
         strokeLinecap="round"
         strokeLinejoin="round"
+        strokeDasharray={op.kind === "draw-leader" ? "6,4" : undefined}
+        style={activeStyle}
       />
     );
   }
-  if (operation.kind === "draw-symbol") {
-    const x = operation.x ?? 0;
-    const y = operation.y ?? 0;
-    const radius = operation.radius ?? 7;
-    if (operation.targetObjectType === "handhole") {
-      return <rect x={x - radius} y={y - radius} width={radius * 2} height={radius * 2} rx={2} {...common} />;
-    }
-    if (operation.targetObjectType === "joint-box") {
-      return <circle cx={x} cy={y} r={radius + 1} {...common} />;
-    }
-    if (operation.targetObjectType === "crossing") {
-      return <path d={`M ${x} ${y - radius - 2} L ${x + radius + 2} ${y} L ${x} ${y + radius + 2} L ${x - radius - 2} ${y} Z`} {...common} />;
-    }
-    if (operation.targetObjectType === "site") {
-      return <rect x={x - radius} y={y - radius} width={radius * 2} height={radius * 2} rx={3} {...common} />;
-    }
-    return <circle cx={x} cy={y} r={radius} {...common} />;
+  if (op.kind === "draw-symbol") {
+    const x = op.x ?? 0;
+    const y = op.y ?? 0;
+    const r = op.radius ?? 9;
+    return (
+      <g key={op.id} style={activeStyle}>
+        <circle
+          cx={x}
+          cy={y}
+          r={r}
+          fill={op.fill ?? "#1d4ed8"}
+          stroke={op.stroke ?? "#ffffff"}
+          strokeWidth={op.strokeWidth ?? 2}
+        />
+        {op.symbolKind === "joint-box" && (
+          <rect x={x - r * 0.55} y={y - r * 0.55} width={r * 1.1} height={r * 1.1} fill="none" stroke="#ffffff" strokeWidth={1.6} />
+        )}
+      </g>
+    );
   }
-  if (operation.kind === "draw-label" || operation.kind === "draw-annotation") {
-    const x = operation.x ?? 0;
-    const y = operation.y ?? 0;
-    const angle = operation.rotation ?? 0;
+  if (op.kind === "draw-label" || op.kind === "draw-annotation") {
     return (
       <text
-        x={x}
-        y={y}
-        fill={operation.fill ?? "#0f172a"}
-        fontSize={operation.fontSize ?? 11}
-        fontWeight={operation.kind === "draw-annotation" ? 600 : 500}
-        fontFamily="Arial, sans-serif"
-        transform={angle ? `rotate(${angle} ${x} ${y})` : undefined}
+        key={op.id}
+        x={op.x ?? 0}
+        y={op.y ?? 0}
+        fill={op.fill ?? "#0f172a"}
+        fontSize={op.fontSize ?? 12}
+        fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace"
+        fontWeight={op.kind === "draw-label" ? 700 : 500}
+        style={activeStyle}
       >
-        {text}
+        {op.text || ""}
       </text>
     );
   }
   return null;
 }
 
-function LayerPreview({
-  trace,
-  layerId,
-  compact = false,
-}: {
-  trace: DrawingProcessTrace;
-  layerId?: string;
-  compact?: boolean;
-}) {
-  const layerIds = layerId ? new Set([layerId]) : new Set(trace.layers.map((layer) => layer.id));
-  const operations = trace.operations.filter((operation) => layerIds.has(operation.layerId));
-  return (
-    <svg viewBox={`0 0 ${trace.viewBox.width} ${trace.viewBox.height}`} className="w-full h-full bg-white" xmlns="http://www.w3.org/2000/svg">
-      {operations.map((operation) => (
-        <g key={operation.id}>
-          <OperationGraphic operation={operation} />
-        </g>
-      ))}
-      {compact && <rect x="22" y="22" width="1356" height="946" fill="none" stroke="#0f172a" strokeWidth="2" />}
-    </svg>
+export const DrawingProcessStudio: React.FC<DrawingProcessStudioProps> = ({
+  pkg,
+  sheetGroup,
+  sheetNumber,
+  onSaveTrace,
+  sheets,
+  activeSheet,
+  onChangeSheetNumber,
+  activeTool = "select",
+  activeSymbolKind = "handhole",
+  selectedObject = null,
+  draftRoadPoints = [],
+  onChangeTool,
+  onChangeSymbolKind,
+  onSelectObject,
+  onMoveObject,
+  onCanvasPlaceObject,
+  onAddDraftRoadPoint,
+  onUpdateSelectedLabel,
+  onDeleteSelectedObject,
+  onFinishDraftRoad,
+  onCancelDraftRoad,
+  onResetSheetEdits,
+  onRequestCorrection,
+  onRequestSheetChange,
+  isAiBusy = false,
+  onUndo,
+  canUndo = false,
+}) => {
+  const supportsLiveBoard = Boolean(activeSheet && sheets && onChangeSheetNumber);
+  const [studioMode, setStudioMode] = useState<"live-board" | "timelapse">(
+    supportsLiveBoard ? "live-board" : "timelapse"
   );
-}
 
-function paintCanvasOperation(ctx: CanvasRenderingContext2D, operation: DrawingOperation): void {
-  ctx.save();
-  ctx.lineCap = "round";
-  ctx.lineJoin = "round";
-  ctx.strokeStyle = operation.stroke ?? "#475569";
-  if (operation.fill && operation.fill !== "none") ctx.fillStyle = operation.fill;
-  ctx.lineWidth = operation.strokeWidth ?? 1;
+  // Live board UI state
+  const [boardZoom, setBoardZoom] = useState(0.92);
+  const [showSymbolMenu, setShowSymbolMenu] = useState(false);
+  const [showInspector, setShowInspector] = useState(true);
+  const [roadNameInput, setRoadNameInput] = useState("");
+  const [labelDraft, setLabelDraft] = useState("");
+  const [correctionInput, setCorrectionInput] = useState("");
+  const [showSheetChangeBox, setShowSheetChangeBox] = useState(false);
+  const [sheetChangeInput, setSheetChangeInput] = useState("");
 
-  if (operation.kind === "draw-sheet-frame") {
-    ctx.fillStyle = operation.fill ?? "transparent";
-    ctx.strokeStyle = operation.stroke ?? "#0f172a";
-    ctx.lineWidth = operation.strokeWidth ?? 1;
-    ctx.fillRect(operation.x ?? 0, operation.y ?? 0, operation.width ?? 0, operation.height ?? 0);
-    ctx.strokeRect(operation.x ?? 0, operation.y ?? 0, operation.width ?? 0, operation.height ?? 0);
-  } else if (operation.kind === "draw-road" || operation.kind === "draw-route" || operation.kind === "draw-leader") {
-    const points = operation.points ?? [];
-    if (points.length > 1) {
-      ctx.beginPath();
-      ctx.moveTo(points[0].x, points[0].y);
-      for (const point of points.slice(1)) ctx.lineTo(point.x, point.y);
-      ctx.stroke();
-    }
-  } else if (operation.kind === "draw-symbol") {
-    const x = operation.x ?? 0;
-    const y = operation.y ?? 0;
-    const radius = operation.radius ?? 7;
-    ctx.beginPath();
-    if (operation.targetObjectType === "handhole" || operation.targetObjectType === "site") {
-      ctx.rect(x - radius, y - radius, radius * 2, radius * 2);
-    } else if (operation.targetObjectType === "crossing") {
-      ctx.moveTo(x, y - radius - 2);
-      ctx.lineTo(x + radius + 2, y);
-      ctx.lineTo(x, y + radius + 2);
-      ctx.lineTo(x - radius - 2, y);
-      ctx.closePath();
-    } else {
-      ctx.arc(x, y, radius, 0, Math.PI * 2);
-    }
-    if (operation.fill && operation.fill !== "none") ctx.fill();
-    ctx.stroke();
-  } else if (operation.kind === "draw-label" || operation.kind === "draw-annotation") {
-    ctx.translate(operation.x ?? 0, operation.y ?? 0);
-    if (operation.rotation) ctx.rotate((operation.rotation * Math.PI) / 180);
-    ctx.fillStyle = operation.fill ?? "#0f172a";
-    ctx.font = `${operation.fontSize ?? 11}px Arial, sans-serif`;
-    ctx.fillText(operation.text ?? "", 0, 0);
-  }
-  ctx.restore();
-}
-
-function drawVideoLayerPanel(
-  ctx: CanvasRenderingContext2D,
-  layers: DrawingLayer[],
-  activeLayerId: string | undefined,
-  progress: number,
-  total: number,
-  finalFrame = false,
-): void {
-  ctx.fillStyle = "#0f172a";
-  ctx.fillRect(1350, 0, 570, 1080);
-  ctx.fillStyle = "#e2e8f0";
-  ctx.font = "bold 30px Arial, sans-serif";
-  ctx.fillText(finalFrame ? "FINAL LAYER STACK" : "DRAWING LAYERS", 1390, 82);
-  ctx.fillStyle = "#94a3b8";
-  ctx.font = "18px Arial, sans-serif";
-  ctx.fillText(finalFrame ? "Separated in 3D space" : "Layer order · English labels", 1390, 118);
-  layers.forEach((layer, index) => {
-    const y = 190 + index * 105;
-    const active = !finalFrame && layer.id === activeLayerId;
-    ctx.fillStyle = active ? "#1d4ed8" : "#1e293b";
-    ctx.fillRect(1380, y - 34, 500, 78);
-    ctx.fillStyle = layer.color;
-    ctx.fillRect(1400, y - 10, 22, 22);
-    ctx.fillStyle = "#f8fafc";
-    ctx.font = "bold 18px Arial, sans-serif";
-    ctx.fillText(layer.name, 1440, y);
-    ctx.fillStyle = "#cbd5e1";
-    ctx.font = "14px Arial, sans-serif";
-    ctx.fillText(layer.description.slice(0, 52), 1440, y + 24);
-  });
-  if (!finalFrame) {
-    ctx.fillStyle = "#f8fafc";
-    ctx.font = "bold 19px Arial, sans-serif";
-    ctx.fillText("TIMELAPSE", 1390, 1000);
-    ctx.font = "18px Arial, sans-serif";
-    ctx.fillStyle = "#cbd5e1";
-    ctx.fillText(`Operation ${progress} / ${total}`, 1390, 1035);
-  }
-}
-
-function drawVideoFrame(
-  canvas: HTMLCanvasElement,
-  trace: DrawingProcessTrace,
-  operationCount: number,
-): void {
-  const ctx = canvas.getContext("2d");
-  if (!ctx) throw new Error("Canvas 2D is unavailable for video export.");
-  ctx.fillStyle = "#f1f5f9";
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
-  ctx.save();
-  ctx.setTransform(0.92, 0, 0, 0.92, 16, 58);
-  ctx.fillStyle = "#ffffff";
-  ctx.fillRect(0, 0, trace.viewBox.width, trace.viewBox.height);
-  trace.operations.slice(0, operationCount).forEach((operation) => paintCanvasOperation(ctx, operation));
-  ctx.restore();
-  const active = trace.operations[Math.min(operationCount, Math.max(0, trace.operations.length - 1))];
-  drawVideoLayerPanel(
-    ctx,
-    trace.layers,
-    active?.layerId,
-    operationCount,
-    trace.operations.length,
-  );
-}
-
-function drawExplodedVideoFrame(canvas: HTMLCanvasElement, trace: DrawingProcessTrace): void {
-  const ctx = canvas.getContext("2d");
-  if (!ctx) throw new Error("Canvas 2D is unavailable for video export.");
-  ctx.fillStyle = "#e2e8f0";
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
-  ctx.fillStyle = "#0f172a";
-  ctx.font = "bold 38px Arial, sans-serif";
-  ctx.fillText("How the drawing layers combine", 64, 70);
-
-  trace.layers.forEach((layer, index) => {
-    const layerCanvas = document.createElement("canvas");
-    layerCanvas.width = 720;
-    layerCanvas.height = 510;
-    const layerCtx = layerCanvas.getContext("2d");
-    if (!layerCtx) return;
-    layerCtx.fillStyle = "#ffffff";
-    layerCtx.fillRect(0, 0, layerCanvas.width, layerCanvas.height);
-    layerCtx.save();
-    layerCtx.scale(0.5, 0.5);
-    trace.operations.filter((operation) => operation.layerId === layer.id)
-      .forEach((operation) => paintCanvasOperation(layerCtx, operation));
-    layerCtx.restore();
-
-    const x = 110 + index * 42;
-    const y = 135 + index * 55;
-    ctx.save();
-    ctx.shadowColor = "rgba(15, 23, 42, 0.28)";
-    ctx.shadowBlur = 20;
-    ctx.shadowOffsetX = 8;
-    ctx.shadowOffsetY = 12;
-    ctx.transform(1, 0.08, -0.18, 0.82, x, y);
-    ctx.drawImage(layerCanvas, 0, 0, 650, 460);
-    ctx.restore();
-    ctx.fillStyle = "#0f172a";
-    ctx.font = "bold 17px Arial, sans-serif";
-    ctx.fillText(layer.name, 1040, 185 + index * 100);
-  });
-
-  drawVideoLayerPanel(ctx, trace.layers, undefined, trace.operations.length, trace.operations.length, true);
-}
-
-export const DrawingProcessStudio: React.FC<Props> = ({ pkg, sheetGroup, sheetNumber, onSaveTrace }) => {
-  const availableSheetGroups = useMemo(
-    () => [...new Set(pkg.nodes.map((node) => node.sheetGroup))].sort((left, right) => left - right),
-    [pkg.nodes],
-  );
-  const [selectedSheetGroup, setSelectedSheetGroup] = useState(sheetGroup);
   useEffect(() => {
-    if (!availableSheetGroups.includes(selectedSheetGroup)) setSelectedSheetGroup(sheetGroup);
-  }, [sheetGroup, availableSheetGroups, selectedSheetGroup]);
-  const activeSheetGroup = availableSheetGroups.includes(selectedSheetGroup) ? selectedSheetGroup : sheetGroup;
-  const processSheetNumber = 4 + activeSheetGroup;
-  const generatedTrace = useMemo(
-    () => buildDrawingProcessTrace(pkg, activeSheetGroup, { sheetNumber: processSheetNumber }),
-    [pkg, activeSheetGroup, processSheetNumber],
+    setLabelDraft(selectedObject?.label ?? "");
+    setCorrectionInput("");
+  }, [selectedObject?.id, selectedObject?.label]);
+
+  // Timelapse & 3D Layer Stack state
+  const trace = useMemo(
+    () => buildDrawingProcessTrace(pkg, sheetGroup, { sheetNumber }),
+    [pkg, sheetGroup, sheetNumber]
   );
-  const savedTrace = pkg.drawingProcessTraces?.find((item) =>
-    item.sheetGroup === activeSheetGroup && item.sourcePackageUpdatedAt === pkg.updatedAt
-  );
-  const trace = savedTrace ?? generatedTrace;
-  const [progress, setProgress] = useState(0);
+  const [currentStep, setCurrentStep] = useState<number>(trace.operations.length);
   const [playing, setPlaying] = useState(false);
-  const [speed, setSpeed] = useState(1);
-  const [visibleLayerIds, setVisibleLayerIds] = useState<string[]>(trace.layers.map((layer) => layer.id));
-  const [showExploded, setShowExploded] = useState(false);
-  const [reviewer, setReviewer] = useState("");
+  const [speed, setSpeed] = useState<number>(1);
+  const [viewMode, setViewMode] = useState<"2d" | "3d">("2d");
+  const [visibleLayerIds, setVisibleLayerIds] = useState<Record<string, boolean>>({});
+  const [reviewer, setReviewer] = useState(pkg.meta.drawnBy || "Engineer");
   const [approvalNote, setApprovalNote] = useState("");
   const [exportingVideo, setExportingVideo] = useState(false);
-  const [exportNotice, setExportNotice] = useState<string | null>(null);
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const svgRef = useRef<SVGSVGElement | null>(null);
 
   useEffect(() => {
-    setProgress(0);
+    setCurrentStep(trace.operations.length);
     setPlaying(false);
-    setVisibleLayerIds(trace.layers.map((layer) => layer.id));
-  }, [trace.id]);
+    setVisibleLayerIds(Object.fromEntries(trace.layers.map((layer) => [layer.id, true])));
+  }, [trace]);
 
   useEffect(() => {
     if (!playing) return;
-    if (progress >= trace.operations.length) {
+    if (currentStep >= trace.operations.length) {
       setPlaying(false);
       return;
     }
-    const operation = trace.operations[progress];
-    const timeout = window.setTimeout(() => {
-      setProgress((current) => Math.min(trace.operations.length, current + 1));
-    }, Math.max(60, (operation?.durationMs ?? 220) / speed));
-    return () => window.clearTimeout(timeout);
-  }, [playing, progress, speed, trace]);
+    const nextOp = trace.operations[currentStep];
+    const delay = Math.max(40, Math.round((nextOp?.durationMs ?? 120) / speed));
+    const timer = window.setTimeout(() => {
+      setCurrentStep((previous) => Math.min(trace.operations.length, previous + 1));
+    }, delay);
+    return () => window.clearTimeout(timer);
+  }, [playing, currentStep, speed, trace]);
 
-  const engineerGestureEvents = useMemo(
-    () => (pkg.drawingGestureEvents ?? [])
-      .filter((event) => event.sheetGroup === activeSheetGroup)
-      .slice()
-      .sort((left, right) => left.sequence - right.sequence),
-    [pkg.drawingGestureEvents, activeSheetGroup],
+  const visibleOperations = useMemo(() => {
+    return trace.operations
+      .slice(0, currentStep)
+      .filter((op) => visibleLayerIds[op.layerId] !== false);
+  }, [trace, currentStep, visibleLayerIds]);
+
+  const activeOperation = currentStep > 0 ? trace.operations[currentStep - 1] : null;
+
+  const isStripSheet = activeSheet?.kind === "strip-map";
+  const activeStripGroup = isStripSheet ? activeSheet?.stripGroupIndex ?? sheetGroup : null;
+  const firstStripSheet = sheets?.find((s) => s.kind === "strip-map");
+  const gestureEvents = pkg.drawingGestureEvents ?? [];
+  const activeSheetGestures = useMemo(
+    () =>
+      activeStripGroup !== null
+        ? gestureEvents.filter((g) => g.sheetGroup === activeStripGroup).slice(-14).reverse()
+        : gestureEvents.slice(-14).reverse(),
+    [gestureEvents, activeStripGroup]
   );
-  const completedOperations = trace.operations.slice(0, progress);
-  const currentOperation = trace.operations[Math.min(progress, Math.max(0, trace.operations.length - 1))];
-  const visibleOperations = completedOperations.filter((operation) => visibleLayerIds.includes(operation.layerId));
-  const percent = trace.operations.length ? Math.round((progress / trace.operations.length) * 100) : 0;
-  const saved = Boolean(savedTrace);
-  const approved = trace.approvalStatus === "engineer_approved";
+
+  // Live editCallbacks wired directly into SheetRenderer (always live editMode = true on Drawing Board!)
+  const liveEditCallbacks = useMemo<StripCanvasEditCallbacks | undefined>(() => {
+    if (
+      !isStripSheet ||
+      activeStripGroup === null ||
+      !onSelectObject ||
+      !onMoveObject ||
+      !onCanvasPlaceObject ||
+      !onAddDraftRoadPoint
+    ) {
+      return undefined;
+    }
+    return {
+      editMode: true,
+      activeTool,
+      activeSymbolKind,
+      selectedObjectId: selectedObject?.id ?? null,
+      draftRoadPoints,
+      onSelectObject,
+      onMoveObject,
+      onCanvasPlaceObject,
+      onAddDraftRoadPoint,
+    };
+  }, [
+    isStripSheet,
+    activeStripGroup,
+    activeTool,
+    activeSymbolKind,
+    selectedObject?.id,
+    draftRoadPoints,
+    onSelectObject,
+    onMoveObject,
+    onCanvasPlaceObject,
+    onAddDraftRoadPoint,
+  ]);
 
   const toggleLayer = (layerId: string) => {
-    setVisibleLayerIds((current) => current.includes(layerId)
-      ? current.filter((id) => id !== layerId)
-      : [...current, layerId]);
+    setVisibleLayerIds((previous) => ({ ...previous, [layerId]: previous[layerId] === false }));
   };
 
-  const saveCandidate = () => {
-    onSaveTrace({
-      ...trace,
-      sourcePackageUpdatedAt: pkg.updatedAt,
-      origin: "compiler_reconstruction",
-      approvalStatus: "candidate",
-      approvedBy: undefined,
-      approvedAt: undefined,
-      approvalNote: undefined,
+  const downloadTraceJson = () => {
+    const blob = new Blob([JSON.stringify(trace, null, 2)], {
+      type: "application/json;charset=utf-8",
     });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${trace.id}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    setStatusMessage("Exported DrawingProcessTrace JSON.");
   };
 
-  const approveTrace = () => {
-    if (!reviewer.trim() || !approvalNote.trim()) return;
+  const approveAndSaveTrace = () => {
+    if (!onSaveTrace) return;
+    if (!reviewer.trim() || !approvalNote.trim()) {
+      setStatusMessage("Enter reviewer identity and approval note to save an approved trace.");
+      return;
+    }
     onSaveTrace({
       ...trace,
-      sourcePackageUpdatedAt: pkg.updatedAt,
-      origin: "compiler_reconstruction",
       approvalStatus: "engineer_approved",
       approvedBy: reviewer.trim(),
       approvedAt: new Date().toISOString(),
       approvalNote: approvalNote.trim(),
     });
+    setStatusMessage("Saved engineer-approved drawing process trace to the active package.");
   };
 
-  const exportTimelapseVideo = async () => {
-    if (typeof MediaRecorder === "undefined" || !HTMLCanvasElement.prototype.captureStream) {
-      setExportNotice("This browser does not support WebM recording. Use the in-app replay or export the operation JSON.");
+  const exportTimelapseWebm = async () => {
+    if (typeof MediaRecorder === "undefined") {
+      setStatusMessage("MediaRecorder WebM export is not supported in this browser.");
       return;
     }
     setExportingVideo(true);
-    setExportNotice(null);
-    const canvas = document.createElement("canvas");
-    canvas.width = 1920;
-    canvas.height = 1080;
-    const stream = canvas.captureStream(12);
-    const mimeType = [
-      "video/webm;codecs=vp9",
-      "video/webm;codecs=vp8",
-      "video/webm",
-    ].find((candidate) => MediaRecorder.isTypeSupported(candidate));
-    const recorder = mimeType
-      ? new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 3_000_000 })
-      : new MediaRecorder(stream);
-    const chunks: BlobPart[] = [];
-    const recording = new Promise<Blob>((resolve, reject) => {
-      recorder.ondataavailable = (event) => { if (event.data.size > 0) chunks.push(event.data); };
-      recorder.onerror = () => reject(new Error("Browser video recording failed."));
-      recorder.onstop = () => resolve(new Blob(chunks, { type: recorder.mimeType || "video/webm" }));
-    });
+    setStatusMessage("Recording deterministic drawing timelapse to WebM…");
     try {
+      const canvas = document.createElement("canvas");
+      canvas.width = 1280;
+      canvas.height = 904;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) throw new Error("Canvas 2D context unavailable.");
+      const stream = canvas.captureStream(24);
+      const recorder = new MediaRecorder(stream, { mimeType: "video/webm" });
+      const chunks: BlobPart[] = [];
+      recorder.ondataavailable = (event) => {
+        if (event.data.size > 0) chunks.push(event.data);
+      };
+      const done = new Promise<Blob>((resolve) => {
+        recorder.onstop = () => resolve(new Blob(chunks, { type: "video/webm" }));
+      });
       recorder.start();
-      for (let index = 0; index <= trace.operations.length; index++) {
-        drawVideoFrame(canvas, trace, index);
-        await new Promise((resolve) => window.setTimeout(resolve, 95));
+
+      const frameCount = Math.min(trace.operations.length, 90);
+      const stepStride = Math.max(1, Math.ceil(trace.operations.length / Math.max(1, frameCount)));
+      for (let step = 1; step <= trace.operations.length; step += stepStride) {
+        const ops = trace.operations.slice(0, step);
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        const sx = canvas.width / trace.viewBox.width;
+        const sy = canvas.height / trace.viewBox.height;
+        for (const op of ops) {
+          if (op.kind === "draw-sheet-frame") {
+            ctx.strokeStyle = op.stroke ?? "#0f172a";
+            ctx.lineWidth = (op.strokeWidth ?? 2) * sx;
+            ctx.strokeRect((op.x ?? 18) * sx, (op.y ?? 18) * sy, (op.width ?? 1564) * sx, (op.height ?? 1095) * sy);
+          } else if (op.points?.length) {
+            ctx.strokeStyle = op.stroke ?? "#2563eb";
+            ctx.lineWidth = Math.max(1, (op.strokeWidth ?? 3) * sx);
+            ctx.beginPath();
+            op.points.forEach((pt, idx) => {
+              if (idx === 0) ctx.moveTo(pt.x * sx, pt.y * sy);
+              else ctx.lineTo(pt.x * sx, pt.y * sy);
+            });
+            ctx.stroke();
+          } else if (op.kind === "draw-symbol") {
+            ctx.fillStyle = op.fill ?? "#1d4ed8";
+            ctx.beginPath();
+            ctx.arc((op.x ?? 0) * sx, (op.y ?? 0) * sy, Math.max(3, (op.radius ?? 9) * sx), 0, Math.PI * 2);
+            ctx.fill();
+          } else if (op.text) {
+            ctx.fillStyle = op.fill ?? "#0f172a";
+            ctx.font = `bold ${Math.max(10, Math.round((op.fontSize ?? 12) * sx))}px monospace`;
+            ctx.fillText(op.text, (op.x ?? 0) * sx, (op.y ?? 0) * sy);
+          }
+        }
+        await new Promise((resolve) => window.setTimeout(resolve, 45));
       }
-      drawExplodedVideoFrame(canvas, trace);
-      await new Promise((resolve) => window.setTimeout(resolve, 1800));
+
       recorder.stop();
-      const video = await recording;
-      const url = URL.createObjectURL(video);
-      const anchor = document.createElement("a");
-      anchor.href = url;
-      anchor.download = `fibredraft-sheet-${trace.sheetNumber}-drawing-timelapse.webm`;
-      anchor.click();
-      window.setTimeout(() => URL.revokeObjectURL(url), 2000);
-      setExportNotice("Timelapse video exported with the layer list and final exploded stack.");
+      const webm = await done;
+      const url = URL.createObjectURL(webm);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `${trace.id}.webm`;
+      a.click();
+      URL.revokeObjectURL(url);
+      setStatusMessage("Exported deterministic drawing timelapse (.webm).");
     } catch (error) {
-      if (recorder.state !== "inactive") recorder.stop();
-      setExportNotice(error instanceof Error ? error.message : String(error));
+      setStatusMessage(error instanceof Error ? error.message : "Unable to export WebM timelapse.");
     } finally {
-      stream.getTracks().forEach((track) => track.stop());
       setExportingVideo(false);
     }
   };
 
-  const downloadTrace = () => {
-    const blob = new Blob([JSON.stringify({
-      trace,
-      engineerRecordedActions: engineerGestureEvents,
-      note: "The trace is a compiler reconstruction. The engineerRecordedActions array contains actual CAD edits captured by FiberDraft.",
-    }, null, 2)], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement("a");
-    anchor.href = url;
-    anchor.download = `fibredraft-drawing-process-sheet-${trace.sheetNumber}.json`;
-    anchor.click();
-    URL.revokeObjectURL(url);
+  const handleSubmitSheetChange = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeSheet || !sheetChangeInput.trim() || !onRequestSheetChange || isAiBusy) return;
+    const text = sheetChangeInput.trim();
+    setSheetChangeInput("");
+    setShowSheetChangeBox(false);
+    await onRequestSheetChange(activeSheet, text);
   };
 
-  const reset = () => {
-    setProgress(0);
-    setPlaying(false);
-  };
-
-  const groupSelect = (
-    <select
-      aria-label="Strip map group"
-      value={activeSheetGroup}
-      onChange={(event) => {
-        setPlaying(false);
-        setProgress(0);
-        setSelectedSheetGroup(Number(event.target.value));
-      }}
-      className="rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-2 text-[11px] font-semibold"
-    >
-      {availableSheetGroups.map((group) => (
-        <option key={group} value={group}>Strip {group}</option>
-      ))}
-    </select>
-  );
+  const toolBtnCls = (active: boolean) =>
+    `w-10 h-10 rounded-xl flex items-center justify-center transition-colors relative ${
+      active
+        ? "bg-blue-600 text-white shadow-sm shadow-blue-600/30"
+        : "text-neutral-600 dark:text-neutral-400 hover:bg-neutral-100 dark:hover:bg-neutral-900 hover:text-neutral-950 dark:hover:text-white"
+    }`;
 
   return (
-    <div className="h-full min-h-0 flex flex-col bg-slate-50 dark:bg-[#070b14] text-slate-900 dark:text-slate-100">
-      <div className="shrink-0 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0d1322] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <div className="text-sm font-bold">Drawing Process Studio</div>
-          <div className="text-[11px] text-slate-500">{trace.sheetTitle} · {trace.operations.length} replayable operations · {engineerGestureEvents.length} recorded engineer actions</div>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {availableSheetGroups.length > 1 && groupSelect}
-          <span className={`rounded-full px-2 py-1 text-[10px] font-semibold ${approved ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-900"}`}>
-            {approved ? "Engineer approved" : "Candidate trace"}
-          </span>
-          <button type="button" onClick={downloadTrace} className="rounded-md border border-slate-300 dark:border-slate-700 px-3 py-2 text-[11px] font-semibold">Export operation JSON</button>
-          <button type="button" disabled={exportingVideo} onClick={() => void exportTimelapseVideo()} className="rounded-md bg-violet-700 px-3 py-2 text-[11px] font-semibold text-white disabled:opacity-50">
-            {exportingVideo ? "Rendering video…" : "Export timelapse video"}
-          </button>
-          <button type="button" onClick={() => setShowExploded((value) => !value)} className="rounded-md bg-slate-900 dark:bg-blue-600 px-3 py-2 text-[11px] font-semibold text-white">
-            {showExploded ? "Hide 3D layer stack" : "Explode layers in 3D"}
-          </button>
-        </div>
-      </div>
-
-      <div className="flex-1 min-h-0 grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_310px]">
-        <div className="min-h-0 overflow-auto p-3 sm:p-5 space-y-3">
-          <div className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white shadow-xl overflow-hidden">
-            <div className="aspect-[1400/990]">
-              <svg viewBox={`0 0 ${trace.viewBox.width} ${trace.viewBox.height}`} className="w-full h-full bg-white" xmlns="http://www.w3.org/2000/svg">
-                {trace.layers.map((layer) => visibleLayerIds.includes(layer.id) && (
-                  <g key={layer.id}>
-                    {visibleOperations.filter((operation) => operation.layerId === layer.id).map((operation) => (
-                      <g key={operation.id}>
-                        <OperationGraphic operation={operation} />
-                      </g>
-                    ))}
-                  </g>
-                ))}
-              </svg>
-            </div>
+    <div className="flex h-full min-h-0 flex-col bg-neutral-100 dark:bg-black text-neutral-900 dark:text-neutral-100 overflow-hidden">
+      {/* Top Studio Header Bar */}
+      <header className="shrink-0 h-12 px-3 sm:px-4 border-b border-neutral-200 dark:border-neutral-800/90 bg-white dark:bg-[#080808] flex items-center justify-between gap-2 overflow-x-auto">
+        <div className="flex items-center gap-2.5 shrink-0">
+          <div className="flex items-center gap-1.5">
+            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+            <h2 className="text-xs sm:text-sm font-bold tracking-tight text-neutral-950 dark:text-white whitespace-nowrap">
+              Drawing Board
+            </h2>
           </div>
 
-          <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0d1322] p-3 space-y-2">
-            <div className="flex items-center justify-between gap-2">
-              <div className="text-xs font-bold">Recorded engineer drawing actions</div>
-              <span className="text-[10px] text-slate-500">{engineerGestureEvents.length} events</span>
+          {supportsLiveBoard && (
+            <div className="inline-flex p-0.5 rounded-lg bg-neutral-100 dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800">
+              <button
+                type="button"
+                onClick={() => setStudioMode("live-board")}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors whitespace-nowrap ${
+                  studioMode === "live-board"
+                    ? "bg-white dark:bg-neutral-800 text-neutral-950 dark:text-white shadow-xs"
+                    : "text-neutral-600 dark:text-neutral-400 hover:text-neutral-950 dark:hover:text-white"
+                }`}
+              >
+                <PenTool className="w-3 h-3" />
+                Live CAD Board
+              </button>
+              <button
+                type="button"
+                onClick={() => setStudioMode("timelapse")}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors whitespace-nowrap ${
+                  studioMode === "timelapse"
+                    ? "bg-white dark:bg-neutral-800 text-neutral-950 dark:text-white shadow-xs"
+                    : "text-neutral-600 dark:text-neutral-400 hover:text-neutral-950 dark:hover:text-white"
+                }`}
+              >
+                <Film className="w-3 h-3" />
+                Timelapse &amp; 3D Layers
+              </button>
             </div>
-            <p className="text-[10px] text-slate-500">These events are captured from actual CAD edits in this project. They are separate from the compiler-reconstructed animation above.</p>
-            {engineerGestureEvents.length === 0 ? (
-              <div className="rounded border border-dashed border-slate-300 dark:border-slate-700 px-3 py-4 text-center text-[10px] text-slate-500">
-                No engineer edits have been recorded on this strip yet. Move/place a symbol, edit a label or trace a road in Drawing Sheets to build a real action history.
+          )}
+        </div>
+
+        {/* Center Sheet Selector when in Live Board */}
+        {supportsLiveBoard && sheets && activeSheet && onChangeSheetNumber && (
+          <div className="flex items-center gap-1 shrink-0">
+            <button
+              type="button"
+              disabled={activeSheet.sheetNumber <= 1}
+              onClick={() => onChangeSheetNumber(activeSheet.sheetNumber - 1)}
+              className="p-1.5 rounded-lg text-neutral-600 dark:text-neutral-400 hover:bg-neutral-100 dark:hover:bg-neutral-900 disabled:opacity-30"
+              aria-label="Previous sheet"
+            >
+              <ChevronLeft className="w-3.5 h-3.5" />
+            </button>
+            <select
+              value={activeSheet.sheetNumber}
+              onChange={(e) => onChangeSheetNumber(Number(e.target.value))}
+              aria-label="Select active sheet on drawing board"
+              className="h-7 max-w-[220px] px-2 rounded-lg text-[11px] font-semibold bg-neutral-100 dark:bg-[#111111] border border-neutral-200 dark:border-neutral-800 text-neutral-900 dark:text-white"
+            >
+              {sheets.map((s) => (
+                <option key={`${s.kind}-${s.sheetNumber}`} value={s.sheetNumber}>
+                  S{s.sheetNumber}: {s.title}
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              disabled={activeSheet.sheetNumber >= sheets.length}
+              onClick={() => onChangeSheetNumber(activeSheet.sheetNumber + 1)}
+              className="p-1.5 rounded-lg text-neutral-600 dark:text-neutral-400 hover:bg-neutral-100 dark:hover:bg-neutral-900 disabled:opacity-30"
+              aria-label="Next sheet"
+            >
+              <ChevronRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
+        {/* Right Controls */}
+        <div className="flex items-center gap-1.5 shrink-0">
+          {studioMode === "live-board" && (
+            <>
+              {onRequestSheetChange && activeSheet && (
+                <button
+                  type="button"
+                  onClick={() => setShowSheetChangeBox((v) => !v)}
+                  className={`inline-flex items-center gap-1.5 h-7 px-2.5 rounded-lg text-[11px] font-semibold border transition-colors whitespace-nowrap ${
+                    showSheetChangeBox
+                      ? "bg-blue-600 text-white border-blue-600"
+                      : "bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-sky-400 border-blue-200 dark:border-blue-900 hover:bg-blue-100 dark:hover:bg-blue-950/70"
+                  }`}
+                >
+                  <Sparkles className="w-3 h-3" />
+                  Request Sheet Change
+                </button>
+              )}
+
+              {onUndo && (
+                <button
+                  type="button"
+                  onClick={onUndo}
+                  disabled={!canUndo}
+                  title="Undo last CAD edit"
+                  className="inline-flex items-center gap-1 h-7 px-2 rounded-lg text-[11px] font-semibold border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#111111] text-neutral-700 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-900 disabled:opacity-35"
+                >
+                  <Undo2 className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">Undo</span>
+                </button>
+              )}
+
+              <div className="hidden md:flex items-center gap-0.5 rounded-lg border border-neutral-200 dark:border-neutral-800 bg-neutral-50 dark:bg-[#111111] px-1 py-0.5">
+                <button
+                  type="button"
+                  onClick={() => setBoardZoom((z) => Math.max(0.5, Number((z - 0.1).toFixed(2))))}
+                  className="p-1 text-neutral-600 dark:text-neutral-400 hover:text-neutral-950 dark:hover:text-white"
+                  aria-label="Zoom out"
+                >
+                  <ZoomOut className="w-3.5 h-3.5" />
+                </button>
+                <span className="text-[10.5px] font-mono w-9 text-center text-neutral-700 dark:text-neutral-300">
+                  {Math.round(boardZoom * 100)}%
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setBoardZoom((z) => Math.min(1.6, Number((z + 0.1).toFixed(2))))}
+                  className="p-1 text-neutral-600 dark:text-neutral-400 hover:text-neutral-950 dark:hover:text-white"
+                  aria-label="Zoom in"
+                >
+                  <ZoomIn className="w-3.5 h-3.5" />
+                </button>
               </div>
-            ) : (
-              <div className="max-h-48 overflow-auto space-y-1">
-                {engineerGestureEvents.map((event) => (
-                  <div key={event.id} className="flex items-start gap-2 rounded bg-slate-50 dark:bg-slate-900 px-2 py-1.5">
-                    <span className="font-mono text-[9px] text-slate-400">{String(event.sequence + 1).padStart(3, "0")}</span>
-                    <span className="min-w-0 flex-1 text-[10px] text-slate-700 dark:text-slate-300">
-                      <strong>{event.kind.replaceAll("-", " ")}</strong>
-                      {event.objectType ? " · " + event.objectType : ""}
-                      {event.symbolKind ? " · " + event.symbolKind : ""}
-                      {event.label ? " · " + event.label : ""}
-                    </span>
-                    <span className="text-[9px] text-slate-400 shrink-0">{new Date(event.createdAt).toLocaleTimeString()}</span>
+
+              <button
+                type="button"
+                onClick={() => setShowInspector((v) => !v)}
+                title={showInspector ? "Hide live layer & gesture panel" : "Show live layer & gesture panel"}
+                className="p-1.5 rounded-lg border border-neutral-200 dark:border-neutral-800 text-neutral-600 dark:text-neutral-400 hover:bg-neutral-100 dark:hover:bg-neutral-900"
+              >
+                {showInspector ? (
+                  <PanelRightClose className="w-3.5 h-3.5" />
+                ) : (
+                  <PanelRightOpen className="w-3.5 h-3.5" />
+                )}
+              </button>
+            </>
+          )}
+
+          {studioMode === "timelapse" && (
+            <>
+              <button
+                type="button"
+                onClick={downloadTraceJson}
+                className="inline-flex items-center gap-1 h-7 px-2.5 rounded-lg text-[11px] font-semibold border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#111111] text-neutral-700 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-900"
+              >
+                <Download className="w-3.5 h-3.5" />
+                JSON
+              </button>
+              <button
+                type="button"
+                disabled={exportingVideo}
+                onClick={() => void exportTimelapseWebm()}
+                className="inline-flex items-center gap-1 h-7 px-2.5 rounded-lg text-[11px] font-semibold bg-blue-600 hover:bg-blue-500 text-white disabled:opacity-40"
+              >
+                <Video className="w-3.5 h-3.5" />
+                {exportingVideo ? "Recording…" : "Export WebM"}
+              </button>
+            </>
+          )}
+        </div>
+      </header>
+
+      {/* ====================================================================
+          MODE 1: LIVE INTERACTIVE CAD DRAWING BOARD
+         ==================================================================== */}
+      {studioMode === "live-board" && activeSheet ? (
+        <div className="flex-1 min-h-0 flex flex-col md:flex-row relative overflow-hidden">
+          {/* Left Floating CAD Tool Rail */}
+          <aside className="shrink-0 md:w-14 border-b md:border-b-0 md:border-r border-neutral-200 dark:border-neutral-800/90 bg-white dark:bg-[#080808] px-2 py-2 flex md:flex-col items-center justify-between md:justify-start gap-1.5 z-20 overflow-x-auto md:overflow-visible">
+            <div className="flex md:flex-col items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  onChangeTool?.("select");
+                  setShowSymbolMenu(false);
+                }}
+                className={toolBtnCls(activeTool === "select")}
+                title="Select & Move Objects (Drag any node, label, or landmark)"
+              >
+                <MousePointer2 className="w-4 h-4" />
+              </button>
+
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => {
+                    onChangeTool?.("place-symbol");
+                    setShowSymbolMenu((v) => !v);
+                  }}
+                  className={toolBtnCls(activeTool === "place-symbol")}
+                  title={`Place OSP Symbol (${activeSymbolKind})`}
+                >
+                  <Shapes className="w-4 h-4" />
+                </button>
+                {showSymbolMenu && (
+                  <div className="absolute left-0 top-12 md:left-12 md:top-0 z-40 w-48 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#0d0d0d] shadow-2xl p-2 grid grid-cols-1 gap-1">
+                    <div className="px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-neutral-400">
+                      OSP Symbol Palette
+                    </div>
+                    {ASSET_SYMBOLS.map((sym) => (
+                      <button
+                        key={sym.kind}
+                        type="button"
+                        onClick={() => {
+                          onChangeSymbolKind?.(sym.kind);
+                          onChangeTool?.("place-symbol");
+                          setShowSymbolMenu(false);
+                        }}
+                        className={`flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors ${
+                          activeSymbolKind === sym.kind
+                            ? "bg-blue-600 text-white"
+                            : "text-neutral-700 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-900"
+                        }`}
+                      >
+                        <span>{sym.label}</span>
+                        <span className="font-mono text-[10px] opacity-80">{sym.badge}</span>
+                      </button>
+                    ))}
                   </div>
-                ))}
+                )}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  onChangeTool?.("add-landmark");
+                  setShowSymbolMenu(false);
+                }}
+                className={toolBtnCls(activeTool === "add-landmark")}
+                title="Pin Field Landmark onto Strip Map"
+              >
+                <MapPin className="w-4 h-4" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  onChangeTool?.("draw-road");
+                  setShowSymbolMenu(false);
+                }}
+                className={toolBtnCls(activeTool === "draw-road")}
+                title="Trace Road / Junction Centerline"
+              >
+                <PenTool className="w-4 h-4" />
+              </button>
+
+              {isStripSheet && activeStripGroup !== null && onResetSheetEdits && (
+                <button
+                  type="button"
+                  onClick={() => onResetSheetEdits(activeStripGroup)}
+                  className="w-10 h-10 rounded-xl flex items-center justify-center text-neutral-500 hover:text-amber-600 hover:bg-amber-50 dark:hover:bg-amber-950/40 transition-colors"
+                  title="Reset manual edits on this strip sheet"
+                >
+                  <RotateCcw className="w-4 h-4" />
+                </button>
+              )}
+            </div>
+
+            <div className="hidden md:flex flex-col items-center gap-1 mt-auto pt-3 border-t border-neutral-200 dark:border-neutral-800">
+              <span
+                className="text-[9px] font-mono uppercase tracking-wider text-emerald-600 dark:text-emerald-400 font-bold"
+                title="All edits on the board are live and auto-recorded"
+              >
+                LIVE
+              </span>
+            </div>
+          </aside>
+
+          {/* Center Interactive CAD Drawing Surface */}
+          <div className="flex-1 min-w-0 min-h-0 flex flex-col relative bg-neutral-200/70 dark:bg-[#050505]">
+            {/* Inline AI Sheet Change Request Bar */}
+            {showSheetChangeBox && onRequestSheetChange && (
+              <form
+                onSubmit={(e) => void handleSubmitSheetChange(e)}
+                className="shrink-0 px-4 py-2.5 bg-blue-50/95 dark:bg-[#0c1220] border-b border-blue-200 dark:border-blue-900/70 flex flex-wrap sm:flex-nowrap items-center gap-2 z-20"
+              >
+                <Sparkles className="w-4 h-4 text-blue-600 dark:text-sky-400 shrink-0" />
+                <span className="text-[11px] font-mono font-bold text-blue-800 dark:text-sky-300 shrink-0">
+                  Sheet {activeSheet.sheetNumber}:
+                </span>
+                <input
+                  type="text"
+                  value={sheetChangeInput}
+                  onChange={(e) => setSheetChangeInput(e.target.value)}
+                  placeholder={`Request a change on ${activeSheet.title} (e.g. "Add 12m thrust-bore after HH02", "Update road name to Airport Rd")`}
+                  className="flex-1 min-w-[200px] h-8 px-3 rounded-lg text-xs bg-white dark:bg-black border border-blue-300 dark:border-blue-800 text-neutral-900 dark:text-white placeholder:text-neutral-500"
+                  autoFocus
+                />
+                <button
+                  type="submit"
+                  disabled={!sheetChangeInput.trim() || isAiBusy}
+                  className="h-8 px-3 rounded-lg text-xs font-semibold bg-blue-600 hover:bg-blue-500 text-white disabled:opacity-40 whitespace-nowrap"
+                >
+                  {isAiBusy ? "Applying…" : "Apply Change"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowSheetChangeBox(false)}
+                  className="p-1.5 rounded-lg text-neutral-500 hover:bg-white/60 dark:hover:bg-neutral-900"
+                  aria-label="Close change bar"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </form>
+            )}
+
+            {/* Helper Banner when viewing a non-strip sheet or active tool instructions */}
+            {!isStripSheet ? (
+              <div className="shrink-0 px-4 py-2 bg-amber-50/90 dark:bg-[#0d0d0d] border-b border-amber-200 dark:border-neutral-800 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="text-neutral-700 dark:text-neutral-300">
+                  Viewing <strong>Sheet {activeSheet.sheetNumber} ({activeSheet.title})</strong>. Vector placement &amp; drag editing happen on <strong>Strip Map sheets</strong> — or use <em>Request Sheet Change</em> above to edit this sheet via AI.
+                </span>
+                {firstStripSheet && onChangeSheetNumber && (
+                  <button
+                    type="button"
+                    onClick={() => onChangeSheetNumber(firstStripSheet.sheetNumber)}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-blue-600 text-white hover:bg-blue-500 shrink-0"
+                  >
+                    <Crosshair className="w-3 h-3" />
+                    Jump to {firstStripSheet.title} (S{firstStripSheet.sheetNumber})
+                  </button>
+                )}
+              </div>
+            ) : activeTool === "draw-road" ? (
+              <div className="shrink-0 px-4 py-2 bg-blue-50/90 dark:bg-[#0c1220] border-b border-blue-200 dark:border-blue-900/70 flex flex-wrap items-center gap-2 text-xs">
+                <span className="font-semibold text-blue-800 dark:text-sky-300">
+                  Trace Road Mode ({draftRoadPoints.length} vertices) — click directly on the canvas to plot road vertices.
+                </span>
+                <input
+                  type="text"
+                  value={roadNameInput}
+                  onChange={(e) => setRoadNameInput(e.target.value)}
+                  placeholder="Road / street name"
+                  className="h-7 px-2.5 rounded-lg text-xs bg-white dark:bg-black border border-blue-300 dark:border-blue-800 text-neutral-900 dark:text-white"
+                />
+                <button
+                  type="button"
+                  disabled={draftRoadPoints.length < 2 || activeStripGroup === null}
+                  onClick={() => {
+                    if (activeStripGroup === null) return;
+                    onFinishDraftRoad?.(activeStripGroup, roadNameInput.trim() || "Traced Road");
+                    setRoadNameInput("");
+                  }}
+                  className="inline-flex items-center gap-1 h-7 px-2.5 rounded-lg text-[11px] font-semibold bg-emerald-600 hover:bg-emerald-500 text-white disabled:opacity-40"
+                >
+                  <Check className="w-3 h-3" />
+                  Finish Road
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onCancelDraftRoad?.();
+                    setRoadNameInput("");
+                  }}
+                  className="h-7 px-2 rounded-lg text-[11px] font-semibold text-neutral-600 dark:text-neutral-300 hover:bg-neutral-200 dark:hover:bg-neutral-800"
+                >
+                  Cancel
+                </button>
+              </div>
+            ) : activeTool === "place-symbol" || activeTool === "add-landmark" ? (
+              <div className="shrink-0 px-4 py-1.5 bg-neutral-100 dark:bg-[#0c0c0c] border-b border-neutral-200 dark:border-neutral-800 flex items-center justify-between gap-2 text-[11px] text-neutral-600 dark:text-neutral-300">
+                <span>
+                  {activeTool === "place-symbol"
+                    ? `Click anywhere on Strip Map ${activeStripGroup} to place a ${activeSymbolKind.toUpperCase()} symbol.`
+                    : `Click anywhere on Strip Map ${activeStripGroup} to pin a new field landmark.`}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => onChangeTool?.("select")}
+                  className="text-blue-600 dark:text-sky-400 font-semibold hover:underline"
+                >
+                  Done (Esc)
+                </button>
+              </div>
+            ) : null}
+
+            {/* Scrollable Architectural Canvas Viewport */}
+            <div className="flex-1 min-h-0 overflow-auto p-3 sm:p-6 flex items-start justify-center">
+              <div
+                className="bg-white rounded-lg shadow-2xl border border-neutral-300 dark:border-neutral-800 transition-transform origin-top"
+                style={{
+                  width: `${Math.round(1120 * boardZoom)}px`,
+                  minWidth: `${Math.round(680 * boardZoom)}px`,
+                }}
+              >
+                <SheetRenderer
+                  pkg={pkg}
+                  sheet={activeSheet}
+                  editCallbacks={liveEditCallbacks}
+                />
+              </div>
+            </div>
+
+            {/* Bottom Floating Selected-Object Quick Edit Bar */}
+            {selectedObject && isStripSheet && activeStripGroup !== null && (
+              <div className="shrink-0 px-4 py-2.5 border-t border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#0a0a0a] flex flex-wrap items-center justify-between gap-2.5 z-20">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="px-2 py-0.5 rounded-md bg-blue-100 dark:bg-blue-950/60 text-blue-800 dark:text-sky-300 text-[10px] font-mono font-bold uppercase">
+                    {selectedObject.type}
+                  </span>
+                  <input
+                    type="text"
+                    value={labelDraft}
+                    onChange={(e) => setLabelDraft(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" && labelDraft.trim()) {
+                        onUpdateSelectedLabel?.(activeStripGroup, selectedObject.id, labelDraft.trim());
+                      }
+                    }}
+                    className="h-7 w-40 sm:w-52 px-2 rounded-lg text-xs bg-neutral-50 dark:bg-black border border-neutral-300 dark:border-neutral-800 text-neutral-900 dark:text-white"
+                    aria-label="Edit selected object label"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (labelDraft.trim()) {
+                        onUpdateSelectedLabel?.(activeStripGroup, selectedObject.id, labelDraft.trim());
+                      }
+                    }}
+                    className="h-7 px-2.5 rounded-lg text-[11px] font-semibold bg-neutral-900 dark:bg-white text-white dark:text-black hover:opacity-90"
+                  >
+                    Save Label
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-2 flex-1 sm:flex-initial justify-end">
+                  {onRequestCorrection && (
+                    <div className="flex items-center gap-1">
+                      <input
+                        type="text"
+                        value={correctionInput}
+                        onChange={(e) => setCorrectionInput(e.target.value)}
+                        placeholder="AI edit this element…"
+                        className="h-7 w-36 sm:w-44 px-2 rounded-lg text-xs bg-neutral-50 dark:bg-black border border-neutral-300 dark:border-neutral-800 text-neutral-900 dark:text-white"
+                      />
+                      <button
+                        type="button"
+                        disabled={!correctionInput.trim()}
+                        onClick={() => {
+                          if (!correctionInput.trim()) return;
+                          onRequestCorrection(activeStripGroup, selectedObject, correctionInput.trim());
+                          setCorrectionInput("");
+                        }}
+                        className="h-7 px-2.5 rounded-lg text-[11px] font-semibold bg-blue-600 text-white hover:bg-blue-500 disabled:opacity-40"
+                      >
+                        Fix
+                      </button>
+                    </div>
+                  )}
+
+                  {onDeleteSelectedObject && (
+                    <button
+                      type="button"
+                      onClick={() => onDeleteSelectedObject(activeStripGroup, selectedObject.id)}
+                      className="inline-flex items-center gap-1 h-7 px-2.5 rounded-lg text-[11px] font-semibold border border-rose-300 dark:border-rose-900 bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-400 hover:bg-rose-100 dark:hover:bg-rose-950/70"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                      Delete
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => onSelectObject?.(null)}
+                    className="p-1 text-neutral-400 hover:text-neutral-900 dark:hover:text-white"
+                    aria-label="Deselect object"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
               </div>
             )}
           </div>
 
-          <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0d1322] p-3 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="text-xs font-semibold">Drawing timelapse</div>
-              <div className="flex items-center gap-1.5">
-                <button type="button" onClick={reset} className="rounded border border-slate-300 dark:border-slate-700 px-2.5 py-1.5 text-[10px]">Reset</button>
-                <button type="button" disabled={progress === trace.operations.length && !playing} onClick={() => {
-                  if (progress >= trace.operations.length) setProgress(0);
-                  setPlaying((value) => !value);
-                }} className="rounded bg-blue-600 px-3 py-1.5 text-[10px] font-semibold text-white disabled:opacity-40">
-                  {playing ? "Pause" : progress >= trace.operations.length ? "Replay" : "Play"}
-                </button>
-                <button type="button" onClick={() => { setPlaying(false); setProgress((value) => Math.min(trace.operations.length, value + 1)); }} disabled={progress >= trace.operations.length} className="rounded border border-slate-300 dark:border-slate-700 px-2.5 py-1.5 text-[10px] disabled:opacity-40">Step</button>
-              </div>
-            </div>
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="text-[10px] text-slate-500 tabular-nums">Operation {progress} / {trace.operations.length} · {percent}%</div>
-              <label className="flex items-center gap-2 text-[10px] text-slate-500">Playback speed
-                <select value={speed} onChange={(event) => setSpeed(Number(event.target.value))} className="rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-[10px]">
-                  {speedOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
-                </select>
-              </label>
-            </div>
-            <input aria-label="Drawing replay progress" type="range" min={0} max={trace.operations.length} value={progress} onChange={(event) => { setPlaying(false); setProgress(Number(event.target.value)); }} className="w-full accent-blue-600" />
-            <div className="text-[11px] text-slate-700 dark:text-slate-300 min-h-4">
-              {progress >= trace.operations.length
-                ? "Drawing sequence complete."
-                : currentOperation
-                  ? `Next: ${currentOperation.kind.replaceAll("-", " ")} · ${currentOperation.text || currentOperation.targetObjectId || currentOperation.layerId}`
-                  : "Ready to start."}
-            </div>
-          </div>
-
-          {showExploded && (
-            <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0d1322] p-4 space-y-3">
+          {/* Right Collapsible Live Activity & Layer Inspector */}
+          {showInspector && (
+            <aside className="hidden lg:flex w-72 shrink-0 flex-col border-l border-neutral-200 dark:border-neutral-800/90 bg-white dark:bg-[#080808] overflow-y-auto p-3.5 space-y-4">
               <div>
-                <div className="text-xs font-bold">Exploded 3D layer stack</div>
-                <p className="text-[10px] text-slate-500">Each plane is an editable vector layer. Separation visualises the actual stacking order; it is not a flattened image or a decorative simulation.</p>
+                <div className="flex items-center justify-between">
+                  <h3 className="text-[11px] font-bold uppercase tracking-wider text-neutral-500 dark:text-neutral-400 flex items-center gap-1.5">
+                    <Layers className="w-3.5 h-3.5" />
+                    Live CAD Layers
+                  </h3>
+                  <span className="text-[10px] font-mono text-neutral-500">
+                    {trace.operations.length} ops
+                  </span>
+                </div>
+                <div className="mt-2 space-y-1.5">
+                  {trace.layers.map((layer) => (
+                    <div
+                      key={layer.id}
+                      className="flex items-center justify-between rounded-lg border border-neutral-200 dark:border-neutral-800 bg-neutral-50 dark:bg-[#0e0e0e] px-2.5 py-1.5 text-[11px]"
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span
+                          className="h-2.5 w-2.5 rounded-full shrink-0"
+                          style={{ backgroundColor: layer.color }}
+                        />
+                        <span className="font-medium text-neutral-800 dark:text-neutral-200 truncate">
+                          {layer.name}
+                        </span>
+                      </div>
+                      <span className="text-[10px] font-mono text-neutral-500 shrink-0">
+                        {layer.operationIds.length}
+                      </span>
+                    </div>
+                  ))}
+                </div>
               </div>
-              <div className="overflow-hidden rounded-lg bg-slate-100 dark:bg-slate-950 p-5">
-                <div className="mx-auto relative h-[420px] max-w-[700px]" style={{ perspective: "1100px" }}>
-                  <div className="absolute inset-0" style={{ transformStyle: "preserve-3d", transform: "rotateX(52deg) rotateZ(-8deg) scale(.78)" }}>
-                    {trace.layers.map((layer) => (
-                      <div key={layer.id} className="absolute inset-0 rounded border border-slate-400 bg-white shadow-xl overflow-hidden"
-                        style={{
-                          transform: `translateZ(${(layer.order - 1) * 34}px) translateY(${(layer.order - 1) * -9}px)`,
-                          opacity: visibleLayerIds.includes(layer.id) ? 0.94 : 0.14,
-                        }}>
-                        <LayerPreview trace={trace} layerId={layer.id} />
-                        <div className="absolute left-2 top-2 rounded bg-slate-900/85 px-2 py-1 text-[10px] font-semibold text-white">{layer.name}</div>
+
+              <div className="pt-3 border-t border-neutral-200 dark:border-neutral-800">
+                <div className="flex items-center justify-between mb-2">
+                  <h3 className="text-[11px] font-bold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
+                    Recorded Live Gestures
+                  </h3>
+                  <span className="text-[10px] font-mono text-emerald-600 dark:text-emerald-400">
+                    {gestureEvents.length} total
+                  </span>
+                </div>
+                {activeSheetGestures.length === 0 ? (
+                  <p className="text-[11px] leading-relaxed text-neutral-500 dark:text-neutral-400 rounded-lg border border-dashed border-neutral-200 dark:border-neutral-800 p-2.5">
+                    Drag a node, place a symbol, pin a landmark, or trace a road on the board — every live action is recorded here automatically.
+                  </p>
+                ) : (
+                  <div className="space-y-1.5">
+                    {activeSheetGestures.map((ev) => (
+                      <div
+                        key={ev.id}
+                        className="rounded-lg border border-neutral-200 dark:border-neutral-800 bg-neutral-50 dark:bg-[#0e0e0e] px-2.5 py-1.5 text-[10.5px]"
+                      >
+                        <div className="flex items-center justify-between gap-1 font-mono text-neutral-800 dark:text-neutral-200">
+                          <span className="font-bold">#{ev.sequence} {ev.kind}</span>
+                          <span className="text-neutral-500">S{ev.sheetGroup}</span>
+                        </div>
+                        {(ev.label || ev.symbolKind || ev.objectId) && (
+                          <div className="text-[10px] text-neutral-500 dark:text-neutral-400 truncate mt-0.5">
+                            {ev.label || ev.symbolKind || ev.objectId}
+                          </div>
+                        )}
                       </div>
                     ))}
                   </div>
-                </div>
+                )}
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                {trace.layers.map((layer) => (
-                  <div key={layer.id} className="flex items-start gap-2 rounded border border-slate-200 dark:border-slate-800 p-2">
-                    <span className="mt-1 h-2.5 w-2.5 rounded-sm shrink-0" style={{ background: layer.color }} />
-                    <div><div className="text-[10px] font-semibold">{layer.name}</div><div className="text-[9px] text-slate-500">{layer.description}</div></div>
+
+              <div className="pt-3 border-t border-neutral-200 dark:border-neutral-800">
+                <button
+                  type="button"
+                  onClick={() => setStudioMode("timelapse")}
+                  className="w-full inline-flex items-center justify-center gap-1.5 h-8 rounded-lg text-xs font-semibold border border-neutral-200 dark:border-neutral-800 bg-neutral-50 dark:bg-[#111111] text-neutral-800 dark:text-neutral-200 hover:bg-neutral-100 dark:hover:bg-neutral-900 transition-colors"
+                >
+                  <Film className="w-3.5 h-3.5" />
+                  Replay Drawing Timelapse →
+                </button>
+              </div>
+            </aside>
+          )}
+        </div>
+      ) : (
+        /* ====================================================================
+           MODE 2: DETERMINISTIC TIMELAPSE & 3D EXPLODED LAYER STACK
+           ==================================================================== */
+        <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+          {/* Playback Bar */}
+          <div className="shrink-0 flex flex-wrap items-center gap-2 border-b border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#0a0a0a] px-4 py-2.5 text-xs">
+            <button
+              type="button"
+              onClick={() => {
+                if (currentStep >= trace.operations.length) setCurrentStep(0);
+                setPlaying((previous) => !previous);
+              }}
+              className="inline-flex items-center gap-1 rounded-lg bg-blue-600 hover:bg-blue-500 px-3 py-1.5 font-semibold text-white"
+            >
+              {playing ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+              {playing ? "Pause" : "Play"}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setPlaying(false);
+                setCurrentStep((previous) => Math.max(0, previous - 1));
+              }}
+              className="rounded-lg border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#111111] p-1.5 text-neutral-700 dark:text-neutral-300"
+              aria-label="Step back"
+            >
+              <SkipBack className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setPlaying(false);
+                setCurrentStep((previous) => Math.min(trace.operations.length, previous + 1));
+              }}
+              className="rounded-lg border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#111111] p-1.5 text-neutral-700 dark:text-neutral-300"
+              aria-label="Step forward"
+            >
+              <SkipForward className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setPlaying(false);
+                setCurrentStep(0);
+              }}
+              className="rounded-lg border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#111111] p-1.5 text-neutral-700 dark:text-neutral-300"
+              aria-label="Restart timelapse"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+            </button>
+            <input
+              type="range"
+              min={0}
+              max={trace.operations.length}
+              value={currentStep}
+              onChange={(event) => {
+                setPlaying(false);
+                setCurrentStep(Number(event.target.value));
+              }}
+              className="min-w-[140px] flex-1 accent-blue-600"
+            />
+            <span className="font-mono text-[11px] tabular-nums text-neutral-600 dark:text-neutral-400">
+              {currentStep}/{trace.operations.length}
+            </span>
+            <select
+              value={speed}
+              onChange={(event) => setSpeed(Number(event.target.value))}
+              className="rounded-lg border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-black text-neutral-900 dark:text-white px-2 py-1 text-[11px]"
+            >
+              <option value={0.5}>0.5x</option>
+              <option value={1}>1x</option>
+              <option value={2}>2x</option>
+              <option value={4}>4x</option>
+            </select>
+            <div className="inline-flex rounded-lg border border-neutral-200 dark:border-neutral-800 bg-neutral-100 dark:bg-neutral-900 p-0.5">
+              <button
+                type="button"
+                onClick={() => setViewMode("2d")}
+                className={`rounded-md px-2.5 py-1 text-[11px] font-semibold ${
+                  viewMode === "2d"
+                    ? "bg-white dark:bg-neutral-800 text-neutral-950 dark:text-white"
+                    : "text-neutral-600 dark:text-neutral-400"
+                }`}
+              >
+                2D Timelapse
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode("3d")}
+                className={`rounded-md px-2.5 py-1 text-[11px] font-semibold ${
+                  viewMode === "3d"
+                    ? "bg-white dark:bg-neutral-800 text-neutral-950 dark:text-white"
+                    : "text-neutral-600 dark:text-neutral-400"
+                }`}
+              >
+                3D Layer Stack
+              </button>
+            </div>
+          </div>
+
+          <div className="grid flex-1 min-h-0 grid-cols-1 gap-4 overflow-auto p-4 lg:grid-cols-[minmax(0,1fr)_320px]">
+            {/* Replay Viewport */}
+            <div className="flex flex-col rounded-2xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#0a0a0a] p-4">
+              {viewMode === "2d" ? (
+                <svg
+                  ref={svgRef}
+                  viewBox={`0 0 ${trace.viewBox.width} ${trace.viewBox.height}`}
+                  className="h-auto w-full rounded-lg border border-neutral-200 dark:border-neutral-800 bg-white"
+                >
+                  {visibleOperations.map((op) => renderOperationSvg(op, op.id === activeOperation?.id))}
+                </svg>
+              ) : (
+                <div className="relative min-h-[460px] overflow-hidden rounded-xl border border-neutral-200 dark:border-neutral-800 bg-neutral-950 p-6">
+                  <div className="mb-3 text-[11px] text-neutral-300">
+                    Exploded 3D layer view — every CAD layer separated vertically to inspect drawing order.
                   </div>
+                  <div className="relative mx-auto h-[420px] max-w-3xl" style={{ perspective: "1200px" }}>
+                    {trace.layers
+                      .filter((layer) => visibleLayerIds[layer.id] !== false)
+                      .map((layer, idx) => {
+                        const layerOps = visibleOperations.filter((op) => op.layerId === layer.id);
+                        return (
+                          <div
+                            key={layer.id}
+                            className="absolute inset-x-4 top-20 rounded-xl border bg-white/95 shadow-lg transition-transform"
+                            style={{
+                              borderColor: layer.color,
+                              transform: `rotateX(56deg) rotateZ(-14deg) translateZ(${idx * 26}px) translateY(${-idx * 24}px)`,
+                              opacity: layerOps.length ? 0.96 : 0.28,
+                            }}
+                          >
+                            <div
+                              className="flex items-center justify-between px-2 py-1 text-[10px] font-bold text-white"
+                              style={{ backgroundColor: layer.color }}
+                            >
+                              <span>
+                                {layer.order}. {layer.name}
+                              </span>
+                              <span>{layerOps.length} ops</span>
+                            </div>
+                            <svg
+                              viewBox={`0 0 ${trace.viewBox.width} ${trace.viewBox.height}`}
+                              className="h-36 w-full"
+                            >
+                              {layerOps.map((op) => renderOperationSvg(op, op.id === activeOperation?.id))}
+                            </svg>
+                          </div>
+                        );
+                      })}
+                  </div>
+                </div>
+              )}
+
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-[11px] text-neutral-500 dark:text-neutral-400">
+                <span>
+                  {activeOperation
+                    ? `Active op #${activeOperation.index + 1}: ${activeOperation.kind} (${activeOperation.layerId})`
+                    : "At step 0 — press Play to animate drawing construction."}
+                </span>
+                <span className="font-mono">
+                  {trace.sheetTitle} · {trace.origin} · {trace.approvalStatus}
+                </span>
+              </div>
+            </div>
+
+            {/* Right Controls */}
+            <aside className="space-y-4">
+              <div className="rounded-2xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#0a0a0a] p-3.5 space-y-2">
+                <div className="flex items-center gap-1.5 text-xs font-bold text-neutral-950 dark:text-white">
+                  <Layers className="h-3.5 w-3.5" /> Drawing Layers
+                </div>
+                {trace.layers.map((layer) => (
+                  <label
+                    key={layer.id}
+                    className="flex items-start gap-2 rounded-lg border border-neutral-200 dark:border-neutral-800 bg-neutral-50 dark:bg-[#050505] p-2 text-[11px] cursor-pointer"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={visibleLayerIds[layer.id] !== false}
+                      onChange={() => toggleLayer(layer.id)}
+                      className="mt-0.5"
+                    />
+                    <span
+                      className="mt-1 h-2.5 w-2.5 shrink-0 rounded-full"
+                      style={{ backgroundColor: layer.color }}
+                    />
+                    <span className="min-w-0 flex-1">
+                      <span className="block font-semibold text-neutral-900 dark:text-white">
+                        {layer.name}
+                      </span>
+                      <span className="block text-[10px] text-neutral-500 dark:text-neutral-400">
+                        {layer.operationIds.length} ops · {layer.description}
+                      </span>
+                    </span>
+                  </label>
                 ))}
               </div>
-            </div>
-          )}
 
-          {exportNotice && (
-            <div className="rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-[10px] text-slate-700 dark:text-slate-300">
-              {exportNotice}
-            </div>
-          )}
-
-          <div className="rounded-lg border border-amber-300/70 bg-amber-50/70 p-3 text-[10px] leading-relaxed text-amber-950">
-            This trace is reconstructed from FiberDraft's current vector scene graph. It demonstrates the deterministic layer/operation order, but it is not a recording of a human engineer's original mouse strokes. Engineer-recorded gesture traces will be a separate training signal.
-          </div>
-
-          <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0d1322] p-3 space-y-3">
-            <div className="text-xs font-bold">Approve this drawing-process example for training</div>
-            <p className="text-[10px] text-slate-500">Review the sequence and layer names. Approval confirms that this reconstructed operation plan is an acceptable example; it does not claim the operations were manually recorded.</p>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-              <input value={reviewer} onChange={(event) => setReviewer(event.target.value)} placeholder="Reviewing engineer" className="rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-2 text-xs" />
-              <input value={approvalNote} onChange={(event) => setApprovalNote(event.target.value)} placeholder="Approval note / drawing convention checked" className="rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-2 text-xs" />
-            </div>
-            <div className="flex flex-wrap gap-2">
-              <button type="button" onClick={saveCandidate} className="rounded-md border border-slate-300 dark:border-slate-700 px-3 py-2 text-[11px] font-semibold">{saved ? "Refresh candidate trace" : "Save candidate trace"}</button>
-              <button type="button" disabled={!saved || !reviewer.trim() || !approvalNote.trim()} onClick={approveTrace} className="rounded-md bg-emerald-700 px-3 py-2 text-[11px] font-semibold text-white disabled:opacity-40">Approve for drawing-process training</button>
-            </div>
-            {approved && <p className="text-[10px] text-emerald-700">Approved by {trace.approvedBy} on {trace.approvedAt ? new Date(trace.approvedAt).toLocaleString() : "unknown date"}.</p>}
+              <div className="rounded-2xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#0a0a0a] p-3.5 space-y-2.5 text-xs">
+                <div className="flex items-center gap-1.5 font-bold text-neutral-950 dark:text-white">
+                  <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500" /> Training Trace Approval
+                </div>
+                <p className="text-[10.5px] leading-relaxed text-neutral-500 dark:text-neutral-400">
+                  Approve this drawing sequence so the v2 training pipeline can learn real drawing order.
+                </p>
+                <input
+                  value={reviewer}
+                  onChange={(event) => setReviewer(event.target.value)}
+                  placeholder="Engineer / reviewer"
+                  className="w-full rounded-lg border border-neutral-300 dark:border-neutral-800 bg-white dark:bg-black text-neutral-900 dark:text-white px-2.5 py-1.5 text-xs"
+                />
+                <textarea
+                  rows={2}
+                  value={approvalNote}
+                  onChange={(event) => setApprovalNote(event.target.value)}
+                  placeholder="Approval note for this drawing sequence"
+                  className="w-full rounded-lg border border-neutral-300 dark:border-neutral-800 bg-white dark:bg-black text-neutral-900 dark:text-white px-2.5 py-1.5 text-xs"
+                />
+                <button
+                  type="button"
+                  disabled={!onSaveTrace}
+                  onClick={approveAndSaveTrace}
+                  className="w-full rounded-lg bg-blue-600 hover:bg-blue-500 px-3 py-2 text-xs font-semibold text-white disabled:opacity-40"
+                >
+                  Approve &amp; Save Drawing Trace
+                </button>
+                {statusMessage && (
+                  <p className="text-[10.5px] text-emerald-600 dark:text-emerald-400">
+                    {statusMessage}
+                  </p>
+                )}
+              </div>
+            </aside>
           </div>
         </div>
-
-        <aside className="min-h-0 overflow-auto border-l border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0d1322] p-3">
-          <div className="text-xs font-bold mb-2">Layer stack</div>
-          <p className="text-[10px] text-slate-500 mb-3">Toggle layers to inspect how each part contributes to the final sheet.</p>
-          <div className="space-y-2">
-            {trace.layers.map((layer) => {
-              const active = visibleLayerIds.includes(layer.id);
-              const count = layer.operationIds.length;
-              const done = trace.operations.filter((operation) => operation.layerId === layer.id && operation.index < progress).length;
-              return (
-                <label key={layer.id} className="flex items-start gap-2 rounded-md border border-slate-200 dark:border-slate-800 p-2.5 cursor-pointer">
-                  <input type="checkbox" checked={active} onChange={() => toggleLayer(layer.id)} className="mt-0.5 accent-blue-600" />
-                  <span className="mt-1 h-2.5 w-2.5 rounded-sm shrink-0" style={{ background: layer.color }} />
-                  <span className="min-w-0 flex-1">
-                    <span className="block text-[10px] font-semibold">{layer.name}</span>
-                    <span className="block text-[9px] text-slate-500 mt-0.5">{layer.description}</span>
-                    <span className="block text-[9px] text-slate-500 mt-1 tabular-nums">{done}/{count} operations drawn</span>
-                  </span>
-                </label>
-              );
-            })}
-          </div>
-          <div className="mt-4 border-t border-slate-200 dark:border-slate-800 pt-3 space-y-2">
-            <div className="text-[10px] font-semibold">Operation sequence</div>
-            {trace.operations.map((operation) => (
-              <div key={operation.id} className={`rounded px-2 py-1.5 text-[9px] ${operation.index < progress ? "bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200" : "text-slate-400"}`}>
-                <span className="font-mono tabular-nums mr-1">{String(operation.index + 1).padStart(3, "0")}</span>
-                {operation.kind.replaceAll("-", " ")}
-                {operation.text ? <span className="block truncate pl-7 text-slate-500">{operation.text}</span> : null}
-              </div>
-            ))}
-          </div>
-        </aside>
-      </div>
+      )}
     </div>
   );
 };

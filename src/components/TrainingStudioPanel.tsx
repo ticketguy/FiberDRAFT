@@ -24,7 +24,6 @@ import {
   Upload,
 } from 'lucide-react';
 import type { EngineeringPackage, SavedProjectRecord } from '../types/engineering';
-import { REFERENCE_BLUEPRINTS } from '../data/referenceCorpus';
 import {
   buildDirectTrainingDataset,
   diffEngineeringPackages,
@@ -50,14 +49,10 @@ import {
   buildModelWorkZipBlob,
   buildOriginalGoldDataset,
   buildOriginalGoldZipBlob,
-  summarizeExtractedReferencePdf,
   summarizeSourceProject,
   type ExtractedReferencePdfRecord,
 } from '../lib/sourceDatasetExtractor';
 import { SourceBackedDataPipelinePanel } from './SourceBackedDataPipelinePanel';
-
-// Module-level cache so the 9 built-in reference PDFs are auto-extracted once per session
-let cachedBuiltinReferenceDocs: Map<string, ExtractedSourceDocument> | null = null;
 
 interface TrainingStudioPanelProps {
   activePackage: EngineeringPackage;
@@ -135,25 +130,15 @@ export const TrainingStudioPanel: React.FC<TrainingStudioPanelProps> = ({
   const [addFilesTargetId, setAddFilesTargetId] = useState<string | null>(null);
   const [showStrictAuditor, setShowStrictAuditor] = useState(false);
 
-  const [refSelectionOverrides, setRefSelectionOverrides] = useState<Record<string, boolean>>({});
-  const [refSplitOverrides, setRefSplitOverrides] = useState<Record<string, DatasetSplit>>({});
   const [refAttachedFiles, setRefAttachedFiles] = useState<Record<string, File[]>>({});
 
-  // Auto-extracted real PDF documents from the 9 built-in uploaded reference drawings (/assets/aistudio/*.pdf)
-  const [builtinRefDocs, setBuiltinRefDocs] = useState<Record<string, ExtractedSourceDocument>>(
-    () => (cachedBuiltinReferenceDocs ? Object.fromEntries(cachedBuiltinReferenceDocs.entries()) : {})
-  );
-  const [extractingBuiltinPdfs, setExtractingBuiltinPdfs] = useState(false);
-  const [builtinExtractProgress, setBuiltinExtractProgress] = useState<{ done: number; total: number }>({
-    done: cachedBuiltinReferenceDocs ? cachedBuiltinReferenceDocs.size : 0,
-    total: REFERENCE_BLUEPRINTS.filter((bp) => Boolean(bp.pdfAssetUrl)).length,
-  });
-
-  // Task toggles for built-in reference drawings & model work
+  // Task toggles for built-in reference drawings & model work.
+  // CAD diagrams and engineering calculation rows require an approved Engineering Rule Profile,
+  // so default them off until the engineer explicitly opts in after approving rules.
   const [taskSelection, setTaskSelection] = useState<TrainingTaskSelection>({
     includeDesignAndAssets: true,
-    includeCadDiagrams: true,
-    includeEngineeringCalculations: true,
+    includeCadDiagrams: false,
+    includeEngineeringCalculations: false,
     includeDomainKnowledge: true,
   });
 
@@ -187,100 +172,49 @@ export const TrainingStudioPanel: React.FC<TrainingStudioPanelProps> = ({
     }
   }, []);
 
-  const extractAllBuiltinReferencePdfs = useCallback(async (forceRefresh = false) => {
-    const blueprintsWithPdf = REFERENCE_BLUEPRINTS.filter((bp) => Boolean(bp.pdfAssetUrl));
-    if (
-      !forceRefresh &&
-      cachedBuiltinReferenceDocs &&
-      cachedBuiltinReferenceDocs.size >= blueprintsWithPdf.length
-    ) {
-      setBuiltinRefDocs(Object.fromEntries(cachedBuiltinReferenceDocs.entries()));
-      setBuiltinExtractProgress({
-        done: cachedBuiltinReferenceDocs.size,
-        total: blueprintsWithPdf.length,
-      });
-      return;
-    }
-
-    setExtractingBuiltinPdfs(true);
-    setBuiltinExtractProgress({ done: 0, total: blueprintsWithPdf.length });
-    const extractedMap = new Map<string, ExtractedSourceDocument>();
-
-    let completed = 0;
-    for (const bp of blueprintsWithPdf) {
-      try {
-        const res = await fetch(bp.pdfAssetUrl!);
-        if (res.ok) {
-          const blob = await res.blob();
-          const filename = bp.pdfAssetUrl!.split('/').pop() || `${bp.id}.pdf`;
-          const file = new File([blob], filename, { type: 'application/pdf' });
-          const doc = await extractSourceDocument(file);
-          extractedMap.set(bp.id, doc);
-          setBuiltinRefDocs((prev) => ({ ...prev, [bp.id]: doc }));
-        }
-      } catch {
-        // Keep moving if any single PDF fails to fetch in an offline/test environment
-      } finally {
-        completed += 1;
-        setBuiltinExtractProgress({ done: completed, total: blueprintsWithPdf.length });
-      }
-    }
-
-    cachedBuiltinReferenceDocs = extractedMap;
-    setExtractingBuiltinPdfs(false);
-  }, []);
-
   useEffect(() => {
     void refreshUploadedProjects();
   }, [refreshUploadedProjects]);
-
-  // Automatically extract all 9 built-in uploaded reference PDFs for training
-  useEffect(() => {
-    void extractAllBuiltinReferencePdfs(false);
-  }, [extractAllBuiltinReferencePdfs]);
 
   useEffect(() => {
     setModelDraftInput(customModelId);
   }, [customModelId]);
 
-  // --- Built-in Hand-Made Original Reference Entries (Structured CAD packages for 5/9 + auto-extracted PDFs for all 9/9) ---
-  const referenceOriginalEntries = useMemo<TrainingProjectEntry[]>(() => {
-    return REFERENCE_BLUEPRINTS.filter((bp) => Boolean(bp.loadablePackage)).map((bp, idx, arr) => {
-      const pkg = bp.loadablePackage!;
-      const defaultSplit: DatasetSplit =
-        arr.length >= 4 && idx === arr.length - 1 ? 'validation' : 'train';
+  // All built-in legacy reference drawings have been deleted; use user-uploaded clean originals only.
+  const referenceOriginalEntries = useMemo<TrainingProjectEntry[]>(() => [], []);
+  const extractedBuiltinPdfRecords = useMemo<ExtractedReferencePdfRecord[]>(() => [], []);
+
+  const { referenceOnlyDataset, referenceDatasetWarning } = useMemo(() => {
+    try {
       return {
-        id: bp.id,
-        source: 'reference',
-        originKind: 'hand_original',
-        pkg,
-        selected: refSelectionOverrides[bp.id] ?? true,
-        split: refSplitOverrides[bp.id] ?? defaultSplit,
-        attachedFiles: refAttachedFiles[bp.id] ?? [],
+        referenceOnlyDataset: buildDirectTrainingDataset(
+          referenceOriginalEntries,
+          taskSelection,
+          exportFormat,
+          []
+        ),
+        referenceDatasetWarning: null as string | null,
       };
-    });
-  }, [refSelectionOverrides, refSplitOverrides, refAttachedFiles]);
-
-  const extractedBuiltinPdfRecords = useMemo<ExtractedReferencePdfRecord[]>(() => {
-    return REFERENCE_BLUEPRINTS.flatMap((bp, idx) => {
-      const doc = builtinRefDocs[bp.id];
-      if (!doc) return [];
-      const defaultSplit: DatasetSplit =
-        idx === REFERENCE_BLUEPRINTS.length - 1
-          ? 'test'
-          : idx === REFERENCE_BLUEPRINTS.length - 2
-            ? 'validation'
-            : 'train';
-      const selected = refSelectionOverrides[bp.id] ?? true;
-      const split = refSplitOverrides[bp.id] ?? defaultSplit;
-      return [summarizeExtractedReferencePdf(bp, doc, split, selected)];
-    });
-  }, [builtinRefDocs, refSelectionOverrides, refSplitOverrides]);
-
-  const referenceOnlyDataset = useMemo(
-    () => buildDirectTrainingDataset(referenceOriginalEntries, taskSelection, exportFormat, []),
-    [referenceOriginalEntries, taskSelection, exportFormat]
-  );
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unable to build reference training dataset.';
+      // Fall back to safe non-blocked task categories so Training Studio never crashes
+      const fallback = buildDirectTrainingDataset(
+        referenceOriginalEntries,
+        {
+          includeDesignAndAssets: taskSelection.includeDesignAndAssets,
+          includeCadDiagrams: false,
+          includeEngineeringCalculations: false,
+          includeDomainKnowledge: taskSelection.includeDomainKnowledge,
+        },
+        exportFormat,
+        []
+      );
+      return {
+        referenceOnlyDataset: fallback,
+        referenceDatasetWarning: msg,
+      };
+    }
+  }, [referenceOriginalEntries, taskSelection, exportFormat]);
 
   const selectedUploadedIds = useMemo(() => {
     const ids = new Set<string>();
@@ -479,21 +413,43 @@ export const TrainingStudioPanel: React.FC<TrainingStudioPanelProps> = ({
     dismissedAutoPairs,
   ]);
 
-  const modelWorkDataset = useMemo(
-    () =>
-      buildDirectTrainingDataset(
+  const { modelWorkDataset, modelDatasetWarning } = useMemo(() => {
+    try {
+      return {
+        modelWorkDataset: buildDirectTrainingDataset(
+          modelWorkEntries,
+          {
+            includeDesignAndAssets: taskSelection.includeDesignAndAssets,
+            includeCadDiagrams: taskSelection.includeCadDiagrams,
+            includeEngineeringCalculations: taskSelection.includeEngineeringCalculations,
+            includeDomainKnowledge: false, // Domain knowledge belongs ONLY to Original Gold track
+          },
+          exportFormat,
+          activeComparisonPairs
+        ),
+        modelDatasetWarning: null as string | null,
+      };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unable to build model-work training dataset.';
+      const fallback = buildDirectTrainingDataset(
         modelWorkEntries,
         {
           includeDesignAndAssets: taskSelection.includeDesignAndAssets,
-          includeCadDiagrams: taskSelection.includeCadDiagrams,
-          includeEngineeringCalculations: taskSelection.includeEngineeringCalculations,
-          includeDomainKnowledge: false, // Domain knowledge belongs ONLY to Original Gold track
+          includeCadDiagrams: false,
+          includeEngineeringCalculations: false,
+          includeDomainKnowledge: false,
         },
         exportFormat,
         activeComparisonPairs
-      ),
-    [modelWorkEntries, taskSelection, exportFormat, activeComparisonPairs]
-  );
+      );
+      return {
+        modelWorkDataset: fallback,
+        modelDatasetWarning: msg,
+      };
+    }
+  }, [modelWorkEntries, taskSelection, exportFormat, activeComparisonPairs]);
+
+  const datasetBlockWarning = referenceDatasetWarning || modelDatasetWarning;
 
   // --- File Extraction & IndexedDB Persistence Handlers for Original Hand-Made Files ---
   const handleExtractOriginalFiles = async (files: File[], existingProject?: StoredSourceProject) => {
@@ -786,7 +742,7 @@ export const TrainingStudioPanel: React.FC<TrainingStudioPanelProps> = ({
   const activeIsSaved = savedProjects.some((s) => s.id === activePackage.id);
 
   return (
-    <div className="flex-1 min-h-0 overflow-y-auto bg-slate-50 dark:bg-[#070b14] text-slate-900 dark:text-slate-100">
+    <div className="flex-1 min-h-0 overflow-y-auto bg-slate-50 dark:bg-black text-slate-900 dark:text-neutral-100">
       {/* Hidden file inputs */}
       <input
         ref={newProjectFileInputRef}
@@ -892,6 +848,32 @@ export const TrainingStudioPanel: React.FC<TrainingStudioPanelProps> = ({
           <strong>Legacy archive tracks below.</strong> Original Gold and Model Work remain available for historical extraction and model-vs-original comparisons. Their old JSONL/ZIP exports are not FiberDraft v2 training data and must not be passed to the v2 trainer.
         </div>
 
+        {datasetBlockWarning && (
+          <div className="rounded-xl border border-amber-300 dark:border-amber-900/80 bg-amber-50/80 dark:bg-amber-950/30 px-4 py-3 text-xs text-amber-950 dark:text-amber-200 flex items-start justify-between gap-3">
+            <div className="space-y-1">
+              <div className="font-bold">
+                CAD Diagram &amp; Engineering Calculation rows skipped (rule profile not yet approved)
+              </div>
+              <p className="text-[11px] leading-relaxed text-amber-900/90 dark:text-amber-300/90">
+                {datasetBlockWarning} Design, Asset, and Domain Knowledge training rows remain available. Approve a Project Engineering Rule Profile in the BoQ / Engineering tab before enabling calculation rows.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() =>
+                setTaskSelection((prev) => ({
+                  ...prev,
+                  includeCadDiagrams: false,
+                  includeEngineeringCalculations: false,
+                }))
+              }
+              className="shrink-0 rounded-lg border border-amber-400 dark:border-amber-800 bg-white/80 dark:bg-black px-2.5 py-1 text-[11px] font-semibold text-amber-900 dark:text-amber-200 hover:bg-amber-100 dark:hover:bg-amber-950/60"
+            >
+              Turn Off Blocked Tasks
+            </button>
+          </div>
+        )}
+
         {/* Legacy exploratory archives — not eligible for v2 SFT */}
         <div
           role="tablist"
@@ -909,7 +891,7 @@ export const TrainingStudioPanel: React.FC<TrainingStudioPanelProps> = ({
             className={`text-left rounded-xl border p-4 transition-all ${
               activeTrack === 'original_gold'
                 ? 'border-emerald-500/70 bg-emerald-50/70 dark:bg-emerald-950/25 ring-1 ring-emerald-500/30'
-                : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0d1322] hover:border-slate-300 dark:hover:border-slate-700'
+                : 'border-slate-200 dark:border-neutral-800 bg-white dark:bg-[#0a0a0a] hover:border-slate-300 dark:hover:border-neutral-700'
             }`}
           >
             <div className="flex items-center justify-between gap-2">
@@ -1291,224 +1273,16 @@ export const TrainingStudioPanel: React.FC<TrainingStudioPanelProps> = ({
               </div>
             </section>
 
-            {/* Section 1B: All 9 Previously Uploaded Reference PDFs (Auto-Extracted for Training!) */}
-            <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0d1322] overflow-hidden">
-              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 dark:border-slate-800 px-5 py-4">
+            {/* Section 1B: Built-In Reference Archive (Cleared) */}
+            <section className="rounded-xl border border-slate-200 dark:border-neutral-800 bg-white dark:bg-[#080808] overflow-hidden">
+              <div className="px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
                   <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
-                    B. Your 9 Built-In Uploaded Reference Drawings (Auto-Extracted for Training)
+                    B. Legacy Built-In Reference Drawings (Cleared)
                   </h3>
-                  <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                    All 9 of your previously uploaded original PDF drawings are stored on the site and automatically parsed into structured route, chamber, crossing, BoQ, and drafting examples. No AI drafts appear here.
+                  <p className="mt-0.5 text-xs text-slate-500 dark:text-neutral-400">
+                    All previously preloaded built-in reference PDFs have been deleted. Upload your clean, uncorrupted reference files in Section A above so training runs strictly on verified originals.
                   </p>
-                </div>
-                <div className="flex items-center gap-2 shrink-0">
-                  {extractingBuiltinPdfs ? (
-                    <span className="inline-flex items-center gap-1.5 text-xs font-mono text-emerald-700 dark:text-emerald-400">
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      Extracting PDFs ({builtinExtractProgress.done}/{builtinExtractProgress.total})…
-                    </span>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => void extractAllBuiltinReferencePdfs(true)}
-                      className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 dark:border-slate-700 px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap"
-                    >
-                      <RefreshCw className="h-3 w-3" />
-                      Re-extract 9 PDFs
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              <div className="overflow-x-auto">
-                <table className="w-full min-w-[700px] text-left border-collapse">
-                  <thead>
-                    <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/60 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-                      <th className="w-12 px-5 py-2.5">Use</th>
-                      <th className="px-3 py-2.5">Uploaded Original Drawing (PDF)</th>
-                      <th className="px-3 py-2.5">Extracted Signals</th>
-                      <th className="px-3 py-2.5 text-right">Length</th>
-                      <th className="px-3 py-2.5 text-right">Chambers</th>
-                      <th className="px-3 py-2.5">Group</th>
-                      <th className="px-5 py-2.5 text-right">Original File</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80 text-xs">
-                    {REFERENCE_BLUEPRINTS.map((bp, idx) => {
-                      const isSelected = refSelectionOverrides[bp.id] ?? true;
-                      const defaultSplit: DatasetSplit =
-                        idx === REFERENCE_BLUEPRINTS.length - 1
-                          ? 'test'
-                          : idx === REFERENCE_BLUEPRINTS.length - 2
-                            ? 'validation'
-                            : 'train';
-                      const split = refSplitOverrides[bp.id] ?? defaultSplit;
-                      const extractedRecord = extractedBuiltinPdfRecords.find(
-                        (r) => r.blueprint.id === bp.id
-                      );
-                      const attachedCount = refAttachedFiles[bp.id]?.length ?? 0;
-                      return (
-                        <tr
-                          key={bp.id}
-                          className={`transition-colors hover:bg-slate-50/80 dark:hover:bg-slate-800/40 ${
-                            isSelected ? '' : 'opacity-50'
-                          }`}
-                        >
-                          <td className="px-5 py-3">
-                            <input
-                              type="checkbox"
-                              checked={isSelected}
-                              onChange={() =>
-                                setRefSelectionOverrides((prev) => ({
-                                  ...prev,
-                                  [bp.id]: !isSelected,
-                                }))
-                              }
-                              aria-label={`Include reference drawing ${bp.name}`}
-                              className="h-4 w-4 rounded border-slate-300 dark:border-slate-600 text-emerald-600 focus:ring-emerald-500"
-                            />
-                          </td>
-                          <td className="px-3 py-3">
-                            <div className="font-semibold text-slate-900 dark:text-slate-100">
-                              {bp.name}
-                            </div>
-                            <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
-                              {bp.fibreCode} · {bp.stage} · {bp.sheetCount} sheets
-                            </div>
-                          </td>
-                          <td className="px-3 py-3 font-mono text-[11px] text-slate-600 dark:text-slate-400">
-                            {extractedRecord ? (
-                              <div className="space-y-0.5">
-                                <div className="text-emerald-700 dark:text-emerald-400 font-semibold">
-                                  PDF Parsed · {extractedRecord.fragmentCount} text fragments
-                                </div>
-                                <div>
-                                  {extractedRecord.siteIds.length} sites ·{' '}
-                                  {extractedRecord.detectedChambers.length} HH/MH ·{' '}
-                                  {bp.loadablePackage ? 'Full CAD + BoQ' : 'PDF Schedules'}
-                                </div>
-                              </div>
-                            ) : (
-                              <span>
-                                {extractingBuiltinPdfs ? 'Parsing PDF…' : 'Metadata ready'}
-                              </span>
-                            )}
-                          </td>
-                          <td className="px-3 py-3 text-right font-mono tabular-nums text-slate-700 dark:text-slate-300">
-                            {(bp.totalRouteMeters / 1000).toFixed(2)} km
-                          </td>
-                          <td className="px-3 py-3 text-right font-mono tabular-nums text-slate-700 dark:text-slate-300">
-                            {bp.nodeCount}
-                          </td>
-                          <td className="px-3 py-3">
-                            <select
-                              value={split}
-                              disabled={!isSelected}
-                              onChange={(e) =>
-                                setRefSplitOverrides((prev) => ({
-                                  ...prev,
-                                  [bp.id]: e.target.value as DatasetSplit,
-                                }))
-                              }
-                              className="rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1 text-xs font-medium text-slate-800 dark:text-slate-200 disabled:opacity-50"
-                            >
-                              <option value="train">Train</option>
-                              <option value="validation">Validation</option>
-                              <option value="test">Test</option>
-                            </select>
-                          </td>
-                          <td className="px-5 py-3 text-right whitespace-nowrap">
-                            <div className="inline-flex items-center gap-2.5">
-                              {bp.pdfAssetUrl && (
-                                <a
-                                  href={bp.pdfAssetUrl}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 hover:underline"
-                                  title="Open original reference PDF"
-                                >
-                                  PDF
-                                  <ExternalLink className="h-3 w-3" />
-                                </a>
-                              )}
-                              {bp.loadablePackage && (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    refAttachTargetIdRef.current = bp.id;
-                                    refAttachInputRef.current?.click();
-                                  }}
-                                  className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
-                                  title="Attach matching .kmz or .vsdx file"
-                                >
-                                  <Paperclip className="h-3 w-3" />
-                                  {attachedCount > 0 ? `+${attachedCount}` : 'KMZ'}
-                                </button>
-                              )}
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-
-              {/* Compact What-to-Extract Checkboxes */}
-              <div className="border-t border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/40 px-5 py-3.5">
-                <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs">
-                  <span className="inline-flex items-center gap-1.5 font-semibold text-slate-700 dark:text-slate-300">
-                    <Layers className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
-                    Extract into model data:
-                  </span>
-                  <label className="inline-flex items-center gap-1.5 cursor-pointer text-slate-700 dark:text-slate-300">
-                    <input
-                      type="checkbox"
-                      checked={taskSelection.includeDesignAndAssets}
-                      onChange={(e) =>
-                        setTaskSelection((p) => ({ ...p, includeDesignAndAssets: e.target.checked }))
-                      }
-                      className="h-3.5 w-3.5 rounded text-emerald-600"
-                    />
-                    Routes, Assets &amp; Globe Notes
-                  </label>
-                  <label className="inline-flex items-center gap-1.5 cursor-pointer text-slate-700 dark:text-slate-300">
-                    <input
-                      type="checkbox"
-                      checked={taskSelection.includeCadDiagrams}
-                      onChange={(e) =>
-                        setTaskSelection((p) => ({ ...p, includeCadDiagrams: e.target.checked }))
-                      }
-                      className="h-3.5 w-3.5 rounded text-emerald-600"
-                    />
-                    CAD Diagrams &amp; Sheets
-                  </label>
-                  <label className="inline-flex items-center gap-1.5 cursor-pointer text-slate-700 dark:text-slate-300">
-                    <input
-                      type="checkbox"
-                      checked={taskSelection.includeEngineeringCalculations}
-                      onChange={(e) =>
-                        setTaskSelection((p) => ({
-                          ...p,
-                          includeEngineeringCalculations: e.target.checked,
-                        }))
-                      }
-                      className="h-3.5 w-3.5 rounded text-emerald-600"
-                    />
-                    Flexible Drums, Splicing &amp; Rich BoQ
-                  </label>
-                  <label className="inline-flex items-center gap-1.5 cursor-pointer text-slate-700 dark:text-slate-300">
-                    <input
-                      type="checkbox"
-                      checked={taskSelection.includeDomainKnowledge}
-                      onChange={(e) =>
-                        setTaskSelection((p) => ({ ...p, includeDomainKnowledge: e.target.checked }))
-                      }
-                      className="h-3.5 w-3.5 rounded text-emerald-600"
-                    />
-                    OSP Rules &amp; All 9 PDF Patterns
-                  </label>
                 </div>
               </div>
             </section>

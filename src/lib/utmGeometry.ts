@@ -532,13 +532,13 @@ function getNormalAt(pts: Pt2D[], idx: number): Pt2D {
   return { x: -dy / len, y: dx / len };
 }
 
-/** Iterative collision-avoidance placement for circular HH/MH callout bubbles (r = 62) */
+/** Iterative collision-avoidance placement for circular HH/MH callout bubbles (r = 60) */
 function placeBubblesWithoutOverlap(
   nodePositions: Pt2D[],
   corridorPoints: Pt2D[]
 ): Array<{ bx: number; by: number }> {
-  const bubbleR = 62;
-  const minDist = bubbleR * 2 + 16;
+  const bubbleR = 60;
+  const minDist = bubbleR * 2 + 20;
 
   const bubbles = nodePositions.map((pt, idx) => {
     const prev = nodePositions[Math.max(0, idx - 1)];
@@ -552,22 +552,30 @@ function placeBubblesWithoutOverlap(
     const len = Math.hypot(dx, dy) || 1;
     const nx = -dy / len;
     const ny = dx / len;
-    // Alternate above (-1) and below (+1) the left-to-right route
+    // Alternate above (-1) and below (+1) the left-to-right route, pushing farther when below so road deck stays crisp
     const side = idx % 2 === 0 ? -1 : 1;
+    const dist = side > 0 ? 148 : 126;
     return {
-      bx: pt.x + nx * side * 124,
-      by: pt.y + ny * side * 124,
+      bx: pt.x + nx * side * dist,
+      by: pt.y + ny * side * dist,
     };
   });
 
-  for (let iter = 0; iter < 24; iter++) {
+  // Sample road centerline points (offset +30px below fiber corridor) so bubbles stay off the asphalt deck
+  const roadSamples: Pt2D[] = corridorPoints.map((p, i) => {
+    const n = getNormalAt(corridorPoints, i);
+    return { x: p.x + n.x * 30, y: p.y + n.y * 30 };
+  });
+
+  for (let iter = 0; iter < 30; iter++) {
     for (let i = 0; i < bubbles.length; i++) {
+      // Bubble-to-bubble repulsion
       for (let j = i + 1; j < bubbles.length; j++) {
         const dx = bubbles[j].bx - bubbles[i].bx;
         const dy = bubbles[j].by - bubbles[i].by;
         const dist = Math.hypot(dx, dy) || 0.01;
         if (dist < minDist) {
-          const push = (minDist - dist) * 0.52;
+          const push = (minDist - dist) * 0.54;
           const ux = dx / dist;
           const uy = dy / dist;
           bubbles[i].bx -= ux * push;
@@ -577,22 +585,41 @@ function placeBubblesWithoutOverlap(
         }
       }
 
+      // Repel from manhole anchors on the fiber line
       for (const nPt of nodePositions) {
         const dx = bubbles[i].bx - nPt.x;
         const dy = bubbles[i].by - nPt.y;
         const dist = Math.hypot(dx, dy) || 0.01;
-        if (dist < 100) {
-          const push = (100 - dist) * 0.6;
+        if (dist < 104) {
+          const push = (104 - dist) * 0.62;
           bubbles[i].bx += (dx / dist) * push;
           bubbles[i].by += (dy / dist) * push;
         }
       }
 
-      bubbles[i].bx = Math.max(115, Math.min(1265, bubbles[i].bx));
-      bubbles[i].by = Math.max(122, Math.min(646, bubbles[i].by));
+      // Repel from road deck samples so street labels remain legible
+      for (const rPt of roadSamples) {
+        const dx = bubbles[i].bx - rPt.x;
+        const dy = bubbles[i].by - rPt.y;
+        const dist = Math.hypot(dx, dy) || 0.01;
+        if (dist < 88) {
+          const push = (88 - dist) * 0.5;
+          bubbles[i].bx += (dx / dist) * push;
+          bubbles[i].by += (dy / dist) * push;
+        }
+      }
 
-      if (bubbles[i].bx > 1135 && bubbles[i].by < 220) {
-        bubbles[i].by = 232;
+      // Clamp to safe drawing viewport above bottom insets & title block
+      bubbles[i].bx = Math.max(115, Math.min(1265, bubbles[i].bx));
+      bubbles[i].by = Math.max(120, Math.min(648, bubbles[i].by));
+
+      // Keep top-right North Compass & Pipe Occupation Inset clear
+      if (bubbles[i].bx > 1130 && bubbles[i].by < 225) {
+        bubbles[i].by = 235;
+      }
+      // Keep top-left metadata & gap-flag header clear
+      if (bubbles[i].bx < 520 && bubbles[i].by < 142) {
+        bubbles[i].by = 148;
       }
     }
   }

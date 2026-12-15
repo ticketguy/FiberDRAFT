@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useId, useMemo, useRef, useState } from 'react';
 import {
   AssetSymbolKind,
   EngineeringPackage,
@@ -6,6 +6,18 @@ import {
   SceneObject,
 } from '../../types/engineering';
 import { buildSheetSceneGraph, Pt2D } from '../../lib/utmGeometry';
+import {
+  CadDraftingDefs,
+  CalloutBubbleSvg,
+  DoubleLinedRoadSvg,
+  getCadPatternIds,
+  GrassTuftGlyph,
+  GreenTreeGlyph,
+  HatchedBuildingGlyph,
+  JointBoxBadgeSvg,
+  RedTowerGlyph,
+  SiteCompoundSvg,
+} from './CadSvgPrimitives';
 import {
   CulvertCrossingInset,
   DrainageCrossingInset,
@@ -47,19 +59,19 @@ interface StripMapSheetProps {
   editCallbacks?: StripCanvasEditCallbacks;
 }
 
-const LANDMARK_FILLS: Record<LandmarkCategory, { fill: string; text: string }> = {
-  junction: { fill: '#1d4ed8', text: '#ffffff' },
-  market: { fill: '#15803d', text: '#ffffff' },
-  school: { fill: '#f59e0b', text: '#0f172a' },
-  church: { fill: '#0284c7', text: '#ffffff' },
-  station: { fill: '#facc15', text: '#0f172a' },
-  government: { fill: '#7c3aed', text: '#ffffff' },
-  hotel: { fill: '#0d9488', text: '#ffffff' },
-  bank: { fill: '#0f766e', text: '#ffffff' },
-  bus_stop: { fill: '#ea580c', text: '#ffffff' },
-  farm: { fill: '#16a34a', text: '#ffffff' },
-  commercial: { fill: '#f97316', text: '#0f172a' },
-  building: { fill: '#e2e8f0', text: '#0f172a' },
+const LANDMARK_FILLS: Record<LandmarkCategory, { fill: string; text: string; border: string }> = {
+  junction: { fill: '#1d4ed8', text: '#ffffff', border: '#1e3a8a' },
+  market: { fill: '#15803d', text: '#ffffff', border: '#14532d' },
+  school: { fill: '#fef3c7', text: '#78350f', border: '#d97706' },
+  church: { fill: '#e0f2fe', text: '#0c4a6e', border: '#0284c7' },
+  station: { fill: '#fef08a', text: '#422006', border: '#ca8a04' },
+  government: { fill: '#ede9fe', text: '#4c1d95', border: '#7c3aed' },
+  hotel: { fill: '#ccfbf1', text: '#115e59', border: '#0d9488' },
+  bank: { fill: '#d1fae5', text: '#064e3b', border: '#059669' },
+  bus_stop: { fill: '#ffedd5', text: '#7c2d12', border: '#ea580c' },
+  farm: { fill: '#dcfce7', text: '#14532d', border: '#16a34a' },
+  commercial: { fill: '#fff7ed', text: '#7c2d12', border: '#ea580c' },
+  building: { fill: '#f1f5f9', text: '#0f172a', border: '#475569' },
 };
 
 function getNormalAt(pts: Pt2D[], idx: number): Pt2D {
@@ -81,6 +93,15 @@ function offsetPolyline(pts: Pt2D[], dist: number): Pt2D[] {
   });
 }
 
+function pointToSegmentDist(p: Pt2D, a: Pt2D, b: Pt2D): number {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const lsq = dx * dx + dy * dy;
+  if (lsq === 0) return Math.hypot(p.x - a.x, p.y - a.y);
+  const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / lsq));
+  return Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy));
+}
+
 function renderCustomSymbolGlyph(kind: AssetSymbolKind) {
   switch (kind) {
     case 'handhole':
@@ -95,20 +116,14 @@ function renderCustomSymbolGlyph(kind: AssetSymbolKind) {
     case 'joint-box':
       return (
         <g>
-          <rect x={-12} y={-12} width={24} height={24} fill="#fef3c7" stroke="#d97706" strokeWidth={2} />
-          <text x={0} y={4} textAnchor="middle" fontSize={9} fontWeight={800} fill="#92400e" fontFamily="JetBrains Mono, monospace">
+          <rect x={-12} y={-12} width={24} height={24} fill="#fff7ed" stroke="#ea580c" strokeWidth={2} />
+          <text x={0} y={4} textAnchor="middle" fontSize={9} fontWeight={800} fill="#c2410c" fontFamily="JetBrains Mono, monospace">
             JB
           </text>
         </g>
       );
     case 'tower':
-      return (
-        <g stroke="#dc2626" strokeWidth={2} fill="none">
-          <polygon points="0,-16 -10,12 10,12" />
-          <line x1={-6} y1={2} x2={6} y2={2} />
-          <circle cx={0} cy={-16} r={2.5} fill="#dc2626" />
-        </g>
-      );
+      return <RedTowerGlyph x={0} y={2} scale={0.7} />;
     case 'culvert':
       return (
         <g stroke="#0369a1" strokeWidth={2} fill="none">
@@ -132,7 +147,7 @@ function renderCustomSymbolGlyph(kind: AssetSymbolKind) {
       const style = LANDMARK_FILLS[cat];
       return (
         <g>
-          <rect x={-12} y={-10} width={24} height={20} rx={3} fill={style.fill} stroke="#0f172a" strokeWidth={1.2} />
+          <rect x={-12} y={-10} width={24} height={20} rx={3} fill={style.fill} stroke={style.border} strokeWidth={1.3} />
           <circle cx={0} cy={0} r={3.5} fill={style.text} />
         </g>
       );
@@ -142,8 +157,8 @@ function renderCustomSymbolGlyph(kind: AssetSymbolKind) {
 
 /**
  * Renders Sheets 5..(N-1): Deterministic UTM + Douglas-Peucker Left-to-Right Strip-Map CAD Sheets.
- * Supports full interactive Edit Mode (Select, Drag, Place Landmarks/Symbols, Redraw Roads)
- * with persistent `source: 'user-edit'` overrides that are never overwritten on regeneration.
+ * Upgraded with double-lined CAD roads, crisp filled-wedge callout bubbles, dashed site compounds,
+ * non-colliding architectural corridor context, and full interactive CAD Edit Mode & AI Correction support.
  */
 export const StripMapSheetSvg: React.FC<StripMapSheetProps> = ({
   pkg,
@@ -154,6 +169,10 @@ export const StripMapSheetSvg: React.FC<StripMapSheetProps> = ({
   matchOut,
   editCallbacks,
 }) => {
+  const uid = useId();
+  const defsPrefix = `strip-${sheetNumber}-${uid}`;
+  const pat = getCadPatternIds(defsPrefix);
+
   const svgRef = useRef<SVGSVGElement | null>(null);
   const [dragging, setDragging] = useState<{
     id: string;
@@ -166,7 +185,6 @@ export const StripMapSheetSvg: React.FC<StripMapSheetProps> = ({
   } | null>(null);
 
   const isHighway = pkg.meta.draftingStyle === 'HIGHWAY_LONGHAUL';
-  const isIciem = pkg.meta.titleBlockStyle === 'BAYOBAB_ICHIEM';
 
   const scene = useMemo(
     () => buildSheetSceneGraph(pkg, stripGroupIndex, matchIn, matchOut),
@@ -270,12 +288,13 @@ export const StripMapSheetSvg: React.FC<StripMapSheetProps> = ({
 
   const toPointsStr = (pts: Pt2D[]) => pts.map((p) => `${p.x},${p.y}`).join(' ');
 
-  // Parallel road corridor offset cleanly below the left-to-right fiber line
-  const roadNear = offsetPolyline(scene.corridorPoints, 16);
-  const roadMid = offsetPolyline(scene.corridorPoints, isHighway ? 34 : 30);
-  const roadFar = offsetPolyline(scene.corridorPoints, isHighway ? 52 : 44);
+  // Road corridor centerline offset cleanly below the left-to-right fiber shoulder
+  const roadMid = useMemo(
+    () => offsetPolyline(scene.corridorPoints, isHighway ? 34 : 28),
+    [scene.corridorPoints, isHighway]
+  );
 
-  // Label road along road line ONCE per sheet, and repeat whenever road name changes along nodes!
+  // Label road along road line ONCE per sheet, and repeat whenever road name changes along nodes
   const roadLabels = useMemo(() => {
     const labels: Array<{ name: string; x: number; y: number; angle: number }> = [];
     const nodeObjs = scene.objects.filter(
@@ -296,7 +315,7 @@ export const StripMapSheetSvg: React.FC<StripMapSheetProps> = ({
       labels.push({
         name: rName,
         x: Math.round((ax + bx) / 2),
-        y: Math.round((ay + by) / 2) + (isHighway ? 38 : 34),
+        y: Math.round((ay + by) / 2) + (isHighway ? 38 : 31),
         angle: Math.round(ang),
       });
     });
@@ -313,6 +332,98 @@ export const StripMapSheetSvg: React.FC<StripMapSheetProps> = ({
     return labels;
   }, [scene.objects, scene.exitPt, roadMid, groupNodes, isHighway]);
 
+  // Subtle deterministic architectural drafting context (hatched road-edge buildings + rural grass/trees)
+  // Strictly verified outside all road corridors, bubbles, sites, landmarks, crossings, insets, and title block!
+  const ambientContext = useMemo(() => {
+    const buildings: Array<{ x: number; y: number; w: number; h: number; angle: number }> = [];
+    const flora: Array<{ kind: 'grass' | 'tree'; x: number; y: number; scale: number }> = [];
+
+    const isClear = (pt: Pt2D, pad: number): boolean => {
+      if (pt.x < 95 || pt.x > 1300 || pt.y < 115 || pt.y > 690) return false;
+      // Keep bottom-left detail insets and bottom-right title block clear
+      if (pt.x < 610 && pt.y > 675) return false;
+      if (pt.x > 610 && pt.y > 750) return false;
+      // Keep top-right compass & highway inset clear
+      if (pt.x > 1140 && pt.y < 245) return false;
+      // Keep top-left header/gap banner clear
+      if (pt.x < 540 && pt.y < 115) return false;
+
+      // Stay off fiber corridor and road deck
+      for (let i = 0; i < scene.corridorPoints.length - 1; i++) {
+        if (pointToSegmentDist(pt, scene.corridorPoints[i], scene.corridorPoints[i + 1]) < pad + 26) {
+          return false;
+        }
+      }
+      for (let i = 0; i < roadMid.length - 1; i++) {
+        if (pointToSegmentDist(pt, roadMid[i], roadMid[i + 1]) < pad + 32) {
+          return false;
+        }
+      }
+      // Stay off all scene objects (bubbles, sites, landmarks, crossings, symbols)
+      for (const obj of scene.objects) {
+        const objClear =
+          obj.type === 'handhole' || obj.type === 'joint-box'
+            ? 84
+            : obj.type === 'site'
+              ? 130
+              : 80;
+        if (Math.hypot(pt.x - obj.x, pt.y - obj.y) < objClear + pad) return false;
+      }
+      // Stay off already-placed ambient items
+      for (const b of buildings) {
+        if (Math.hypot(pt.x - b.x, pt.y - b.y) < 70) return false;
+      }
+      for (const f of flora) {
+        if (Math.hypot(pt.x - f.x, pt.y - f.y) < 95) return false;
+      }
+      return true;
+    };
+
+    // Place subtle hatched architectural footprints along corridor shoulders where clear
+    for (let i = 1; i < scene.corridorPoints.length - 1 && buildings.length < 4; i++) {
+      const a = scene.corridorPoints[i];
+      const b = scene.corridorPoints[i + 1];
+      const mid = { x: Math.round((a.x + b.x) / 2), y: Math.round((a.y + b.y) / 2) };
+      const n = getNormalAt(scene.corridorPoints, i);
+      const ang = Math.round((Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI);
+      const side = (i + stripGroupIndex) % 2 === 0 ? -1 : 1;
+      const dist = side > 0 ? 86 : 64;
+      const cand = { x: Math.round(mid.x + n.x * side * dist), y: Math.round(mid.y + n.y * side * dist) };
+      if (isClear(cand, 22)) {
+        buildings.push({
+          x: cand.x,
+          y: cand.y,
+          w: 36 + ((i * 7 + stripGroupIndex * 5) % 16),
+          h: 20 + ((i * 5) % 8),
+          angle: ang > 90 || ang < -90 ? ang + 180 : ang,
+        });
+      }
+    }
+
+    // Place a few crisp grass tufts & trees in open whitespace margins
+    const marginCandidates: Array<{ x: number; y: number; kind: 'grass' | 'tree' }> = [
+      { x: 168, y: 184, kind: 'grass' },
+      { x: 1090, y: 174, kind: 'tree' },
+      { x: 1235, y: 580, kind: 'grass' },
+      { x: 162, y: 615, kind: 'tree' },
+      { x: 860, y: 158, kind: 'grass' },
+      { x: 970, y: 635, kind: 'grass' },
+    ];
+    for (let idx = 0; idx < marginCandidates.length && flora.length < 4; idx++) {
+      const cand = marginCandidates[(idx + stripGroupIndex) % marginCandidates.length];
+      if (isClear(cand, 18)) {
+        flora.push({
+          kind: cand.kind,
+          x: cand.x,
+          y: cand.y,
+          scale: cand.kind === 'tree' ? 0.92 : 1,
+        });
+      }
+    }
+
+    return { buildings, flora };
+  }, [scene.corridorPoints, scene.objects, roadMid, stripGroupIndex]);
+
   const count = Math.max(groupNodes.length, 1);
 
   const getObjCoords = (obj: SceneObject): Pt2D =>
@@ -324,9 +435,22 @@ export const StripMapSheetSvg: React.FC<StripMapSheetProps> = ({
     ? 'cursor-default'
     : activeTool === 'select'
       ? 'cursor-move'
-      : activeTool === 'correct'
-        ? 'cursor-crosshair'
-        : 'cursor-crosshair';
+      : 'cursor-crosshair';
+
+  const objectClassName = (objId: string) =>
+    [
+      'cad-scene-object',
+      editMode ? 'cad-scene-object-editable' : '',
+      editMode && selectedId === objId ? 'cad-scene-object-selected' : '',
+      activeTool === 'correct' && editMode ? 'cad-scene-object-correction-target' : '',
+      editMode && activeTool === 'select'
+        ? 'cursor-move'
+        : editMode && activeTool === 'correct'
+          ? 'cursor-crosshair'
+          : '',
+    ]
+      .filter(Boolean)
+      .join(' ');
 
   return (
     <svg
@@ -338,18 +462,7 @@ export const StripMapSheetSvg: React.FC<StripMapSheetProps> = ({
       onPointerUp={handleSvgPointerUp}
       onClick={handleBackgroundClick}
     >
-      <defs>
-        <pattern
-          id="buildingHatch"
-          width="6"
-          height="6"
-          patternUnits="userSpaceOnUse"
-          patternTransform="rotate(45)"
-        >
-          <rect width="6" height="6" fill="#f1f5f9" />
-          <line x1="0" y1="0" x2="0" y2="6" stroke="#64748b" strokeWidth="1.4" />
-        </pattern>
-      </defs>
+      <CadDraftingDefs idPrefix={defsPrefix} />
 
       {/* Outer CAD Drawing Border */}
       <rect x={22} y={22} width={1356} height={946} fill="#ffffff" stroke="#0f172a" strokeWidth={2.4} />
@@ -378,10 +491,11 @@ export const StripMapSheetSvg: React.FC<StripMapSheetProps> = ({
       >
         {pkg.meta.fibreCode} · STRIP {stripGroupIndex} ({groupNodes[0]?.id || 'HH01'}–
         {groupNodes[count - 1]?.id || 'HH01'}) · UTM Z{scene.utmZone}N ·{' '}
-        {scene.simplifiedVertexCount} VERTICES · {pkg.meta.cableSpec}
+        {scene.simplifiedVertexCount} VERTICES
+        {pkg.meta.cableSpec ? ` · ${pkg.meta.cableSpec}` : ''}
       </text>
 
-      {/* Explicit Gap Warning when no landmark exists within 300m of route (Rule 1: Flag gaps, never invent!) */}
+      {/* Explicit Gap Warning when no landmark exists within 300m of route (never fabricate landmarks) */}
       {scene.landmarkGapWarning && (
         <g transform="translate(48, 66)">
           <rect x={0} y={0} width={456} height={24} rx={3} fill="#fffbeb" stroke="#d97706" strokeWidth={1.1} />
@@ -391,40 +505,53 @@ export const StripMapSheetSvg: React.FC<StripMapSheetProps> = ({
         </g>
       )}
 
-      {/* Dynamically Oriented North Compass Arrow (matches left-to-right sheet rotation!) */}
+      {/* Dynamically Oriented North Compass Arrow */}
       <NorthCompassSvg x={1312} y={96} rotationDeg={scene.northRotationDeg} />
 
       {/* Highway Pipe Occupation Inset */}
       {isHighway && <PipeOccupationInset x={1178} y={142} />}
 
-      {/* User-Traced KMZ "Roads" & Custom User-Edited Roads Clipped to ~100m Corridor */}
+      {/* Subtle Non-Colliding Architectural Context (Hatched Buildings + Rural Flora) */}
+      <g pointerEvents="none">
+        {ambientContext.buildings.map((b, idx) => (
+          <HatchedBuildingGlyph
+            key={`amb-bldg-${idx}`}
+            x={b.x}
+            y={b.y}
+            w={b.w}
+            h={b.h}
+            angleDeg={b.angle}
+            hatchPatternId={pat.bldgHatch}
+          />
+        ))}
+        {ambientContext.flora.map((f, idx) =>
+          f.kind === 'tree' ? (
+            <GreenTreeGlyph key={`amb-fl-${idx}`} x={f.x} y={f.y} scale={f.scale} />
+          ) : (
+            <GrassTuftGlyph key={`amb-fl-${idx}`} x={f.x} y={f.y} scale={f.scale} />
+          )
+        )}
+      </g>
+
+      {/* User-Traced KMZ "Roads" & Custom User-Edited Roads Rendered as Crisp Double-Lined CAD Roads */}
       {scene.tracedRoads.map((road) => (
         <g key={road.id}>
-          <polyline
-            points={toPointsStr(road.points)}
-            fill="none"
-            stroke={road.source === 'user-edit' ? '#0284c7' : '#475569'}
-            strokeWidth={14}
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            opacity={0.16}
-          />
-          <polyline
-            points={toPointsStr(road.points)}
-            fill="none"
-            stroke={road.source === 'user-edit' ? '#0284c7' : '#334155'}
-            strokeWidth={1.6}
-            strokeDasharray={road.source === 'user-edit' ? '6 4' : '10 5'}
-            strokeLinecap="round"
-            strokeLinejoin="round"
+          <DoubleLinedRoadSvg
+            points={road.points}
+            width={16}
+            isHighway={false}
+            isUserEdit={road.source === 'user-edit'}
           />
           <text
             x={road.labelPos.x}
             y={road.labelPos.y}
             textAnchor="middle"
-            fontSize={11}
+            fontSize={10.5}
             fontWeight={700}
             fill={road.source === 'user-edit' ? '#0369a1' : '#1e293b'}
+            stroke="#ffffff"
+            strokeWidth={3.5}
+            paintOrder="stroke"
             fontFamily="Public Sans, sans-serif"
             transform={`rotate(${road.labelAngle}, ${road.labelPos.x}, ${road.labelPos.y})`}
           >
@@ -449,40 +576,22 @@ export const StripMapSheetSvg: React.FC<StripMapSheetProps> = ({
         </g>
       )}
 
-      {/* Primary Road Corridor Surface & Parallel Edges */}
-      <polyline
-        points={toPointsStr(roadNear)}
-        fill="none"
-        stroke="#0f172a"
-        strokeWidth={1.5}
-        strokeLinejoin="round"
-      />
-      <polyline
-        points={toPointsStr(roadMid)}
-        fill="none"
-        stroke={isHighway ? '#0284c7' : '#64748b'}
-        strokeWidth={isHighway ? 1.4 : 1.05}
-        strokeDasharray="11 7"
-        strokeLinejoin="round"
-      />
-      <polyline
-        points={toPointsStr(roadFar)}
-        fill="none"
-        stroke="#0f172a"
-        strokeWidth={1.5}
-        strokeLinejoin="round"
-      />
+      {/* Primary Road Corridor Surface (Crisp Double-Lined CAD Road / Dual Carriageway Highway) */}
+      <DoubleLinedRoadSvg points={roadMid} width={26} isHighway={isHighway} />
 
-      {/* Road Name Labels along corridor (once per sheet, repeated on road change) */}
+      {/* Road Name Labels along corridor (with crisp white halo so centerline never clashes) */}
       {roadLabels.map((rl, idx) => (
         <text
           key={`rlabel-${idx}`}
           x={rl.x}
           y={rl.y}
           textAnchor="middle"
-          fontSize={12.5}
-          fontWeight={700}
-          fill="#1e293b"
+          fontSize={12}
+          fontWeight={800}
+          fill="#0f172a"
+          stroke="#ffffff"
+          strokeWidth={4}
+          paintOrder="stroke"
           fontFamily="Public Sans, sans-serif"
           transform={`rotate(${rl.angle}, ${rl.x}, ${rl.y})`}
         >
@@ -520,73 +629,80 @@ export const StripMapSheetSvg: React.FC<StripMapSheetProps> = ({
             );
           })}
 
-      {/* Bold Red UTM-Simplified Fiber Optic Route Line (Left-to-Right) */}
+      {/* Bold Crimson UTM-Simplified Fiber Optic Route Line (Left-to-Right along road shoulder) */}
+      <polyline
+        points={toPointsStr(scene.corridorPoints)}
+        fill="none"
+        stroke="#ffffff"
+        strokeWidth={6.8}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        opacity={0.75}
+      />
       <polyline
         points={toPointsStr(scene.corridorPoints)}
         fill="none"
         stroke="#DC2626"
-        strokeWidth={4.8}
+        strokeWidth={4.4}
         strokeLinecap="round"
         strokeLinejoin="round"
       />
 
-      {/* Perpendicular Matchline Entry (A, B, C...) */}
+      {/* Perpendicular Matchline Entry (A, B, C...) WITH From Page Reference */}
       {matchIn && (
         <g transform={`translate(${scene.entryPt.x}, ${scene.entryPt.y})`}>
           <g transform={`rotate(${scene.entryAngleDeg + 90})`}>
-            <line x1={-64} y1={0} x2={64} y2={0} stroke="#0f172a" strokeWidth={2} />
-            <polygon points="-64,0 -50,-5.5 -50,5.5" fill="#0f172a" />
-            <polygon points="64,0 50,-5.5 50,5.5" fill="#0f172a" />
-            <rect x={-14} y={-10} width={28} height={20} fill="#ffffff" />
+            <line x1={-66} y1={0} x2={66} y2={0} stroke="#0f172a" strokeWidth={2} />
+            <polygon points="-66,0 -52,-5.5 -52,5.5" fill="#0f172a" />
+            <polygon points="66,0 52,-5.5 52,5.5" fill="#0f172a" />
+            <rect x={-14} y={-11} width={28} height={22} rx={3} fill="#ffffff" stroke="#0f172a" strokeWidth={1.3} />
             <text x={0} y={4.5} textAnchor="middle" fontSize={13} fontWeight={800} fill="#0f172a">
               {matchIn}
             </text>
           </g>
-          {isIciem && (
-            <text
-              x={0}
-              y={-46}
-              textAnchor="middle"
-              fontSize={9.5}
-              fontWeight={700}
-              fill="#1e3a8a"
-              fontFamily="JetBrains Mono, monospace"
-            >
-              From Page {sheetNumber - 1}
-            </text>
-          )}
+          <rect x={-44} y={-82} width={88} height={18} rx={3} fill="#eff6ff" stroke="#1e3a8a" strokeWidth={0.9} />
+          <text
+            x={0}
+            y={-69.5}
+            textAnchor="middle"
+            fontSize={9}
+            fontWeight={800}
+            fill="#1e3a8a"
+            fontFamily="JetBrains Mono, monospace"
+          >
+            From Page {sheetNumber - 1}
+          </text>
         </g>
       )}
 
-      {/* Perpendicular Matchline Exit (A, B, C...) */}
+      {/* Perpendicular Matchline Exit (A, B, C...) WITH To Page Reference */}
       {matchOut && (
         <g transform={`translate(${scene.exitPt.x}, ${scene.exitPt.y})`}>
           <g transform={`rotate(${scene.exitAngleDeg + 90})`}>
-            <line x1={-64} y1={0} x2={64} y2={0} stroke="#0f172a" strokeWidth={2} />
-            <polygon points="-64,0 -50,-5.5 -50,5.5" fill="#0f172a" />
-            <polygon points="64,0 50,-5.5 50,5.5" fill="#0f172a" />
-            <rect x={-14} y={-10} width={28} height={20} fill="#ffffff" />
+            <line x1={-66} y1={0} x2={66} y2={0} stroke="#0f172a" strokeWidth={2} />
+            <polygon points="-66,0 -52,-5.5 -52,5.5" fill="#0f172a" />
+            <polygon points="66,0 52,-5.5 52,5.5" fill="#0f172a" />
+            <rect x={-14} y={-11} width={28} height={22} rx={3} fill="#ffffff" stroke="#0f172a" strokeWidth={1.3} />
             <text x={0} y={4.5} textAnchor="middle" fontSize={13} fontWeight={800} fill="#0f172a">
               {matchOut}
             </text>
           </g>
-          {isIciem && (
-            <text
-              x={0}
-              y={-46}
-              textAnchor="middle"
-              fontSize={9.5}
-              fontWeight={700}
-              fill="#1e3a8a"
-              fontFamily="JetBrains Mono, monospace"
-            >
-              To Page {sheetNumber + 1}
-            </text>
-          )}
+          <rect x={-40} y={-82} width={80} height={18} rx={3} fill="#eff6ff" stroke="#1e3a8a" strokeWidth={0.9} />
+          <text
+            x={0}
+            y={-69.5}
+            textAnchor="middle"
+            fontSize={9}
+            fontWeight={800}
+            fill="#1e3a8a"
+            fontFamily="JetBrains Mono, monospace"
+          >
+            To Page {sheetNumber + 1}
+          </text>
         </g>
       )}
 
-      {/* SCENE OBJECTS: Crossings */}
+      {/* SCENE OBJECTS: Crossings (Crisp dashed crossing path + clean white-backed callout card) */}
       {scene.objects
         .filter((o) => o.type === 'crossing')
         .map((obj) => {
@@ -599,6 +715,7 @@ export const StripMapSheetSvg: React.FC<StripMapSheetProps> = ({
           const hdpeSpec = obj.meta?.hdpeSpec ? String(obj.meta.hdpeSpec) : '';
           const isCulvertOrDrain = kind === 'CULVERT' || kind === 'DRAINAGE';
           const accent = isCulvertOrDrain ? '#0369a1' : '#a21caf';
+          const bgTint = isCulvertOrDrain ? '#f0f9ff' : '#fdf4ff';
           const heading =
             kind === 'CULVERT'
               ? `Culvert Crossing, ${boreLen}m`
@@ -608,41 +725,48 @@ export const StripMapSheetSvg: React.FC<StripMapSheetProps> = ({
                   ? `Road Crossing, ${boreLen}m`
                   : `Thrustboring, ${boreLen}m`;
           const isSelected = editMode && selectedId === obj.id;
+          const cardH = hdpeSpec ? 46 : 34;
 
           return (
             <g
               key={obj.id}
               onPointerDown={(e) => handleObjectPointerDown(e, obj)}
-              className={[
-                'cad-scene-object',
-                editMode ? 'cad-scene-object-editable' : '',
-                editMode && selectedId === obj.id ? 'cad-scene-object-selected' : '',
-                activeTool === 'correct' && editMode ? 'cad-scene-object-correction-target' : '',
-                editMode && activeTool === 'select' ? 'cursor-move' : editMode && activeTool === 'correct' ? 'cursor-crosshair' : '',
-              ].filter(Boolean).join(' ')}
+              className={objectClassName(obj.id)}
             >
               <line
                 x1={ax - 18}
-                y1={ay + 20}
+                y1={ay + 22}
                 x2={ax + 16}
                 y2={ay - 14}
                 stroke={accent}
-                strokeWidth={2.5}
+                strokeWidth={2.8}
                 strokeDasharray="4 2"
               />
-              <line x1={ax} y1={ay} x2={pos.x} y2={pos.y} stroke={accent} strokeWidth={1.1} />
+              <circle cx={ax} cy={ay} r={3.5} fill={accent} />
+              <line x1={ax} y1={ay} x2={pos.x} y2={pos.y} stroke={accent} strokeWidth={1.2} />
               <g transform={`translate(${pos.x}, ${pos.y})`}>
                 {isSelected && (
-                  <rect x={-4} y={-18} width={158} height={48} fill="none" stroke="#7c3aed" strokeWidth={1.6} strokeDasharray="4 2" rx={3} />
+                  <rect x={-6} y={-20} width={166} height={cardH + 10} fill="none" stroke="#7c3aed" strokeWidth={1.8} strokeDasharray="4 2" rx={4} />
                 )}
-                <text x={4} y={-4} fontSize={10.5} fontWeight={700} fill={accent} fontFamily="Public Sans, sans-serif">
+                <rect
+                  x={-2}
+                  y={-16}
+                  width={158}
+                  height={cardH}
+                  rx={3}
+                  fill={bgTint}
+                  fillOpacity={0.94}
+                  stroke={accent}
+                  strokeWidth={1.1}
+                />
+                <text x={6} y={-3} fontSize={10} fontWeight={800} fill={accent} fontFamily="Public Sans, sans-serif">
                   {heading}
                 </text>
-                <text x={4} y={10} fontSize={10} fontWeight={700} fill={accent} fontFamily="JetBrains Mono, monospace">
+                <text x={6} y={10} fontSize={9.5} fontWeight={700} fill="#0f172a" fontFamily="JetBrains Mono, monospace">
                   {pvcSpec}
                 </text>
                 {hdpeSpec && (
-                  <text x={4} y={23} fontSize={9.5} fontWeight={600} fill={accent} fontFamily="JetBrains Mono, monospace">
+                  <text x={6} y={23} fontSize={9} fontWeight={600} fill={accent} fontFamily="JetBrains Mono, monospace">
                     {hdpeSpec}
                   </text>
                 )}
@@ -651,7 +775,7 @@ export const StripMapSheetSvg: React.FC<StripMapSheetProps> = ({
           );
         })}
 
-      {/* SCENE OBJECTS: Navigation-Cue Landmarks (TRUE left/right side + short leader line to road edge) */}
+      {/* SCENE OBJECTS: Navigation-Cue Landmarks (TRUE left/right side + crisp leader line to road edge) */}
       {scene.objects
         .filter((o) => o.type === 'landmark')
         .map((obj) => {
@@ -666,34 +790,27 @@ export const StripMapSheetSvg: React.FC<StripMapSheetProps> = ({
 
           const shortLabel = obj.label.length > 26 ? `${obj.label.slice(0, 25)}…` : obj.label;
           const displayText = isSuggestedUnconfirmed ? `? ${shortLabel}` : shortLabel;
-          const w = Math.max(102, displayText.length * 6.4 + 18);
+          const w = Math.max(106, displayText.length * 6.5 + 22);
 
           return (
             <g
               key={obj.id}
               onPointerDown={(e) => handleObjectPointerDown(e, obj)}
-              className={[
-                'cad-scene-object',
-                editMode ? 'cad-scene-object-editable' : '',
-                editMode && selectedId === obj.id ? 'cad-scene-object-selected' : '',
-                activeTool === 'correct' && editMode ? 'cad-scene-object-correction-target' : '',
-                editMode && activeTool === 'select' ? 'cursor-move' : editMode && activeTool === 'correct' ? 'cursor-crosshair' : '',
-              ].filter(Boolean).join(' ')}
+              className={objectClassName(obj.id)}
             >
-              {/* Short leader line from landmark callout to road edge anchor */}
               <line
                 x1={ax}
                 y1={ay}
                 x2={pos.x}
                 y2={pos.y}
                 stroke={isSuggestedUnconfirmed ? '#d97706' : '#475569'}
-                strokeWidth={1.1}
+                strokeWidth={1.15}
                 strokeDasharray={isSuggestedUnconfirmed ? '3 2' : 'none'}
               />
               <circle
                 cx={ax}
                 cy={ay}
-                r={2.8}
+                r={3}
                 fill={isSuggestedUnconfirmed ? '#d97706' : '#0f172a'}
               />
 
@@ -722,11 +839,11 @@ export const StripMapSheetSvg: React.FC<StripMapSheetProps> = ({
                       ? '#d97706'
                       : isUserEdit && editMode
                         ? '#0284c7'
-                        : '#0f172a'
+                        : style.border
                   }
-                  strokeWidth={isSuggestedUnconfirmed ? 1.5 : 1.15}
+                  strokeWidth={isSuggestedUnconfirmed ? 1.5 : 1.25}
                   strokeDasharray={isSuggestedUnconfirmed ? '4 2' : 'none'}
-                  rx={2}
+                  rx={3}
                 />
                 <text
                   x={0}
@@ -755,13 +872,7 @@ export const StripMapSheetSvg: React.FC<StripMapSheetProps> = ({
               key={obj.id}
               transform={`translate(${pos.x}, ${pos.y})`}
               onPointerDown={(e) => handleObjectPointerDown(e, obj)}
-              className={[
-                'cad-scene-object',
-                editMode ? 'cad-scene-object-editable' : '',
-                editMode && selectedId === obj.id ? 'cad-scene-object-selected' : '',
-                activeTool === 'correct' && editMode ? 'cad-scene-object-correction-target' : '',
-                editMode && activeTool === 'select' ? 'cursor-move' : editMode && activeTool === 'correct' ? 'cursor-crosshair' : '',
-              ].filter(Boolean).join(' ')}
+              className={objectClassName(obj.id)}
             >
               {isSelected && (
                 <rect x={-26} y={-24} width={52} height={54} fill="none" stroke="#7c3aed" strokeWidth={1.8} strokeDasharray="4 2" rx={4} />
@@ -774,6 +885,9 @@ export const StripMapSheetSvg: React.FC<StripMapSheetProps> = ({
                 fontSize={9.5}
                 fontWeight={700}
                 fill="#0f172a"
+                stroke="#ffffff"
+                strokeWidth={3}
+                paintOrder="stroke"
                 fontFamily="Public Sans, sans-serif"
               >
                 {obj.label}
@@ -782,7 +896,7 @@ export const StripMapSheetSvg: React.FC<StripMapSheetProps> = ({
           );
         })}
 
-      {/* SCENE OBJECTS: Tower Sites */}
+      {/* SCENE OBJECTS: Tower Site Compounds */}
       {scene.objects
         .filter((o) => o.type === 'site')
         .map((obj) => {
@@ -792,65 +906,29 @@ export const StripMapSheetSvg: React.FC<StripMapSheetProps> = ({
           const lat = Number(obj.meta?.lat ?? 0);
           const lon = Number(obj.meta?.lon ?? 0);
           const isSelected = editMode && selectedId === obj.id;
-          const chainageKmTag = `K0 + ${obj.chainage.toLocaleString()}m`;
 
           return (
             <g
               key={obj.id}
               onPointerDown={(e) => handleObjectPointerDown(e, obj)}
-              className={[
-                'cad-scene-object',
-                editMode ? 'cad-scene-object-editable' : '',
-                editMode && selectedId === obj.id ? 'cad-scene-object-selected' : '',
-                activeTool === 'correct' && editMode ? 'cad-scene-object-correction-target' : '',
-                editMode && activeTool === 'select' ? 'cursor-move' : editMode && activeTool === 'correct' ? 'cursor-crosshair' : '',
-              ].filter(Boolean).join(' ')}
+              className={objectClassName(obj.id)}
             >
-              <polyline
-                points={`${ax},${ay} ${ax},${pos.y + 14} ${pos.x - 44},${pos.y + 14}`}
-                fill="none"
-                stroke="#DC2626"
-                strokeWidth={3.2}
-                strokeLinejoin="round"
+              <SiteCompoundSvg
+                x={pos.x}
+                y={pos.y}
+                ax={ax}
+                ay={ay}
+                label={obj.label}
+                chainage={obj.chainage}
+                lat={lat}
+                lon={lon}
+                isSelected={isSelected}
               />
-              {isSelected && (
-                <rect x={pos.x - 50} y={pos.y - 32} width={230} height={86} fill="none" stroke="#7c3aed" strokeWidth={2} strokeDasharray="4 2" rx={4} />
-              )}
-              <rect
-                x={pos.x - 44}
-                y={pos.y - 26}
-                width={118}
-                height={74}
-                fill="#ffffff"
-                stroke="#0f172a"
-                strokeWidth={1.5}
-              />
-              <text x={pos.x - 34} y={pos.y + 4} fontSize={12} fontWeight={700} fill="#0f172a">
-                ODF
-              </text>
-              <g transform={`translate(${pos.x + 34}, ${pos.y + 12})`} stroke="#DC2626" strokeWidth={2} fill="none">
-                <polygon points="0,-28 -14,22 14,22" />
-                <line x1={-9} y1={4} x2={9} y2={4} />
-                <line x1={-5} y1={-10} x2={5} y2={-10} />
-                <circle cx={0} cy={-28} r={3} fill="#DC2626" />
-              </g>
-              <text x={pos.x + 82} y={pos.y - 12} fontSize={13.5} fontWeight={800} fill="#DC2626" fontFamily="Plus Jakarta Sans, sans-serif">
-                {obj.label}
-              </text>
-              <text x={pos.x + 82} y={pos.y + 4} fontSize={10.5} fontWeight={700} fill="#0f172a" fontFamily="JetBrains Mono, monospace">
-                {chainageKmTag}
-              </text>
-              <text x={pos.x + 82} y={pos.y + 19} fontSize={10.5} fontWeight={700} fill="#DC2626" fontFamily="JetBrains Mono, monospace">
-                {lat.toFixed(6)}°N
-              </text>
-              <text x={pos.x + 82} y={pos.y + 34} fontSize={10.5} fontWeight={700} fill="#DC2626" fontFamily="JetBrains Mono, monospace">
-                {lon.toFixed(6)}°E
-              </text>
             </g>
           );
         })}
 
-      {/* SCENE OBJECTS: Handholes / Joint Boxes + Draggable Callout Bubbles */}
+      {/* SCENE OBJECTS: Handholes / Joint Boxes + Draggable Filled-Wedge Callout Bubbles */}
       {scene.objects
         .filter((o) => o.type === 'handhole' || o.type === 'joint-box')
         .map((obj) => {
@@ -858,8 +936,6 @@ export const StripMapSheetSvg: React.FC<StripMapSheetProps> = ({
           const ax = obj.anchorX ?? pos.x;
           const ay = obj.anchorY ?? pos.y;
           const isJoint = obj.type === 'joint-box';
-          const strokeColor = isJoint ? '#D97706' : '#4338CA';
-          const bgFill = isJoint ? '#FFFBEB' : '#FFFFFF';
           const printedLabel = obj.meta?.printedLabel ? String(obj.meta.printedLabel) : undefined;
           const nodeId = String(obj.meta?.nodeId || obj.label);
           const hasDuplicateWarn = Boolean(printedLabel && printedLabel !== nodeId);
@@ -872,85 +948,53 @@ export const StripMapSheetSvg: React.FC<StripMapSheetProps> = ({
           const isSelected = editMode && selectedId === obj.id;
 
           const ang = Math.atan2(ay - pos.y, ax - pos.x);
-          const lx1 = pos.x + Math.cos(ang + 0.34) * 60;
-          const ly1 = pos.y + Math.sin(ang + 0.34) * 60;
-          const lx2 = pos.x + Math.cos(ang - 0.34) * 60;
-          const ly2 = pos.y + Math.sin(ang - 0.34) * 60;
-          const joX = ax - Math.cos(ang) * 52;
-          const joY = ay - Math.sin(ang) * 52;
+          const joX = Math.round(ax - Math.cos(ang) * 56);
+          const joY = Math.round(ay - Math.sin(ang) * 56);
 
           return (
             <g
               key={obj.id}
               onPointerDown={(e) => handleObjectPointerDown(e, obj)}
-              className={[
-                'cad-scene-object',
-                editMode ? 'cad-scene-object-editable' : '',
-                editMode && selectedId === obj.id ? 'cad-scene-object-selected' : '',
-                activeTool === 'correct' && editMode ? 'cad-scene-object-correction-target' : '',
-                editMode && activeTool === 'select' ? 'cursor-move' : editMode && activeTool === 'correct' ? 'cursor-crosshair' : '',
-              ].filter(Boolean).join(' ')}
+              className={objectClassName(obj.id)}
             >
-              <line x1={ax} y1={ay} x2={lx1} y2={ly1} stroke={strokeColor} strokeWidth={1.2} />
-              <line x1={ax} y1={ay} x2={lx2} y2={ly2} stroke={strokeColor} strokeWidth={1.2} />
-
-              <rect
-                x={ax - 9.5}
-                y={ay - 9.5}
-                width={19}
-                height={19}
-                fill="#0f172a"
-                stroke={isJoint ? '#f59e0b' : '#ffffff'}
-                strokeWidth={1.6}
+              <CalloutBubbleSvg
+                bx={pos.x}
+                by={pos.y}
+                ax={ax}
+                ay={ay}
+                label={obj.label}
+                intervalMeters={intervalMeters}
+                cumulativeMeters={cumulativeMeters}
+                lat={lat}
+                lon={lon}
+                isJoint={isJoint}
+                hasDuplicateWarn={hasDuplicateWarn}
+                isSelected={isSelected}
               />
 
+              {/* Solid Black Manhole Square on the Red Fiber Line */}
+              <rect
+                x={ax - 8.5}
+                y={ay - 8.5}
+                width={17}
+                height={17}
+                rx={1.5}
+                fill="#0f172a"
+                stroke={isJoint ? '#f59e0b' : '#ffffff'}
+                strokeWidth={isJoint ? 2.2 : 1.6}
+              />
+
+              {/* Orange Dotted-Leader Joint Box Badge */}
               {isJoint && jointCode && (
-                <g>
-                  <line x1={ax} y1={ay} x2={joX} y2={joY} stroke="#0f172a" strokeWidth={1} strokeDasharray="3 2" />
-                  <circle cx={joX} cy={joY} r={14.5} fill="#ffffff" stroke="#0f172a" strokeWidth={1.3} />
-                  <text x={joX} y={joY + 4} textAnchor="middle" fontSize={9.5} fontWeight={800} fill="#0f172a" fontFamily="JetBrains Mono, monospace">
-                    {jointCode}
-                  </text>
-                  {jointSerial && (
-                    <text x={joX} y={joY + 25} textAnchor="middle" fontSize={9} fontWeight={700} fill="#334155" fontFamily="JetBrains Mono, monospace">
-                      {jointSerial}
-                    </text>
-                  )}
-                </g>
-              )}
-
-              <g transform={`translate(${pos.x}, ${pos.y})`}>
-                {isSelected && (
-                  <circle cx={0} cy={0} r={68} fill="none" stroke="#7c3aed" strokeWidth={2.2} strokeDasharray="5 3" />
-                )}
-                <circle
-                  cx={0}
-                  cy={0}
-                  r={62}
-                  fill={hasDuplicateWarn ? '#fef2f2' : bgFill}
-                  stroke={hasDuplicateWarn ? '#dc2626' : strokeColor}
-                  strokeWidth={2}
+                <JointBoxBadgeSvg
+                  ax={ax}
+                  ay={ay}
+                  joX={joX}
+                  joY={joY}
+                  jointCode={jointCode}
+                  jointSerial={jointSerial}
                 />
-                <line x1={-58} y1={-19} x2={58} y2={-19} stroke={strokeColor} strokeWidth={1.1} />
-                <line x1={-61} y1={6} x2={61} y2={6} stroke={strokeColor} strokeWidth={1.1} />
-                <line x1={0} y1={-19} x2={0} y2={6} stroke={strokeColor} strokeWidth={1.1} />
-
-                <text x={0} y={-28} textAnchor="middle" fontSize={13.5} fontWeight={800} fill={hasDuplicateWarn ? '#dc2626' : strokeColor} fontFamily="Plus Jakarta Sans, sans-serif">
-                  {obj.label}
-                </text>
-                <text x={-28} y={-3} textAnchor="middle" fontSize={11} fontWeight={700} fill={strokeColor} fontFamily="JetBrains Mono, monospace">
-                  {intervalMeters}m
-                </text>
-                <text x={29} y={-3} textAnchor="middle" fontSize={11} fontWeight={700} fill={strokeColor} fontFamily="JetBrains Mono, monospace">
-                  {cumulativeMeters.toLocaleString()}m
-                </text>
-                <text x={0} y={24} textAnchor="middle" fontSize={10.5} fontWeight={700} fill={strokeColor} fontFamily="JetBrains Mono, monospace">
-                  {lat.toFixed(6)}°N
-                </text>
-                <text x={0} y={40} textAnchor="middle" fontSize={10.5} fontWeight={700} fill={strokeColor} fontFamily="JetBrains Mono, monospace">
-                  {lon.toFixed(6)}°E
-                </text>
-              </g>
+              )}
             </g>
           );
         })}

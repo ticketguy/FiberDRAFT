@@ -627,6 +627,19 @@ export interface GlobeFieldNote {
   updatedAt: string;
 }
 
+export interface AiDesignReasoningEntry {
+  id: string;
+  timestamp: string;
+  action: 'generate' | 'refine' | 'sheet-change' | 'audit' | 'kmz-import';
+  modelUsed: string;
+  prompt?: string;
+  sheetRef?: string;
+  summary: string;
+  modelUnderstanding: string;
+  designDecisions: string[];
+  inputsConsidered?: string[];
+}
+
 export interface EngineeringPackage {
   id: string;
   meta: ProjectMeta;
@@ -643,6 +656,7 @@ export interface EngineeringPackage {
   parseDiagnostics?: CoordinateValidationIssue[];
   coordinateSystem?: CoordinateSystemReport;
   sceneEdits?: Record<number, SheetEditState>;
+  excludedSheetKeys?: string[];
   qaIssues: QaIssue[];
   cableConfig?: CableCalculatorConfig; // Legacy editable candidate; never sufficient to authorize engineering calculations.
   engineeringRuleProfile?: EngineeringRuleProfile;
@@ -660,6 +674,7 @@ export interface EngineeringPackage {
   customBoqItems?: BoqLineItem[];
   revisionLabel?: string;
   aiSummary?: string;
+  aiReasoningHistory?: AiDesignReasoningEntry[];
   sourceFileName?: string;
   updatedAt: string;
 }
